@@ -1,0 +1,42 @@
+{
+  "_why": "SU-2 (2026-11-26): the real-app E2E scripts that cover the first Store UAT's financial and invoice journeys. Each signs in only through e2e/_signin.mjs (enrollment, never a published PIN) and runs against a fresh mkdtemp ALZABT_POS_USER_DATA profile. Run them only through e2e/run-store-uat-subset.mjs, under an allowlisted isolated Windows account (ISO-1), after e2e/store-uat-preflight.mjs passes.",
+  "scripts": [
+    "smoke.mjs",
+    "invoice-drafts.mjs",
+    "manual-invoice.mjs",
+    "invoice-pay-method.mjs",
+    "sell-split.mjs",
+    "sell-credit.mjs",
+    "whish-sale.mjs",
+    "void-cash.mjs",
+    "daily-money.mjs",
+    "backup-restore.mjs"
+  ],
+  "_trackedWhy": "Every OTHER e2e script that launches Electron without the sign-in helper, with its class. None may run under the shop account; none is part of the Store UAT gate until moved into `scripts`.",
+  "tracked": {
+    "operator-accounts.mjs": {
+      "class": "store-uat-required-rewrite",
+      "note": "Cashier accounts, PINs and roles ARE Store UAT scope. The script tests the legacy owner-first ceremony with 1111/2222, which O-1 Phase 1 replaced by «محل جديد». Needs a rewrite to enrollment before it can join the subset."
+    },
+    "photo-codec.mjs": {
+      "class": "store-uat-relevant-not-guarded",
+      "note": "Re-measures the product-photo normalization premises in a real Electron process. Product photos are Store UAT scope; it does not import the ISO-1 interlock yet, so it stays out of the subset until it does."
+    },
+    "demo-journey-j1.mjs": {
+      "class": "demo-only",
+      "note": "Dev-gated J1 Demo journey. The Store UAT build excludes the Demo."
+    },
+    "demo-onboarding.mjs": {
+      "class": "demo-only",
+      "note": "Demo onboarding. The Store UAT build excludes the Demo."
+    },
+    "preview-demo-smoke.mjs": {
+      "class": "demo-only",
+      "note": "Owner-preview installed smoke; runs only in the hosted preview workflow, as alzabt-test."
+    },
+    "upgrade.mjs": {
+      "class": "forbidden-uses-real-profile",
+      "note": "Drives the app against the machine's REAL default profile (no ALZABT_POS_USER_DATA) and types 1111/2222. Recorded as never to be run here (shop-release plan §3). Must not be run under any account until rewritten onto a disposable profile."
+    }
+  }
+}

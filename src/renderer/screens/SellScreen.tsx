@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LbpEquivalent } from "../lbpDisplay";
+import { DisplayCurrencyToggle, LbpEquivalent } from "../lbpDisplay";
+import { appModalOwner } from "../appModal";
 import { CustomerFinder } from "./CustomerFinder";
 import type { CustomerDto } from "../../shared/ipcContract";
 import { type CartLine, type PricedCart, addProduct, decrement, priceCart, removeProduct } from "../../domain/cart";
@@ -1274,6 +1275,12 @@ export function SellScreen({
             </strong>
             {/* M5: outside cart-total, so its text (read by tests and e2e) stays the USD total exactly. */}
             {priced && <LbpEquivalent minor={priced.total.minor} currency={priced.total.currency} testid="cart-total-lbp" />}
+          </div>
+          {/* SU-1 / UX-1 (owner + client, 2026-11-26): the «ل.ل.» toggle lives HERE, beside the total it explains, and no
+              longer in the global header. Same component, same testid, same F8 refusal and remembered preference;
+              display only. The guard is the one the header used: no flip while an app-level modal owns the screen. */}
+          <div className="cart-display-currency">
+            <DisplayCurrencyToggle beforeChange={() => appModalOwner() === null} />
           </div>
           <button className="btn primary big wide" disabled={!priced} data-testid="complete-sale" onClick={() => setPaying(true)}>
             {t("sell.complete")}

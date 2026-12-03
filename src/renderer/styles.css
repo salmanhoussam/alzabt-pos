@@ -596,6 +596,8 @@ table.inv-diff td, table.inv-diff th { padding: 4px 8px; }
 /* Totals and the primary stay pinned to the bottom of the cart region, so the one number the
    operator looks for is in the same place whether the sale has two lines or twenty. */
 .cart-foot { margin-top: auto; padding-top: var(--space-2); border-top: 1px solid var(--border); }
+/* SU-1: the ل.ل. display toggle sits under the total it explains, at the total's end. */
+.cart-display-currency { display: flex; justify-content: flex-end; }
 .cart-count { text-align: start; }
 .line-remove { margin-inline-start: auto; color: var(--muted); border-color: transparent; }
 .line-remove:hover { color: var(--danger); border-color: var(--danger); }

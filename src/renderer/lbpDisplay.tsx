@@ -97,7 +97,7 @@ export function LbpEquivalent(props: { readonly minor: bigint; readonly currency
   );
 }
 
-/** The header toggle: «ل.ل.» turns the indicative line on, «$» turns it off. Remembered across restarts. */
+/** The Sell-screen toggle (SU-1: moved from the header): «ل.ل.» turns the indicative line on, «$» turns it off. Remembered across restarts. */
 export function DisplayCurrencyToggle(props: { readonly beforeChange?: () => boolean }) {
   const { t } = useT();
   const lbp = useLbpDisplay();

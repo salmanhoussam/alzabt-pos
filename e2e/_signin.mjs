@@ -1,123 +1,187 @@
 /**
- * Signing in to the INSTALLED app: mandatory setup, the owner-first ceremony, and the 6–8 digit rule.
+ * Signing in to the INSTALLED or built app for E2E — through the SUPPORTED paths only (SU-2, 2026-11-26).
  *
  * ════════════════════════════════════════════════════════════════════════════════════════════════
- * 🔴 WHY THIS FILE EXISTS. Migration 8 seeds `operators` with `must_reset_pin = 1` for both
- * accounts — on an upgraded ledger AND on a fresh one, because the seed is an unconditional
- * INSERT. So `login('cashier-01', '1111')` does not open a session: it returns a SETUP ticket and
- * the app shows SetupScreen. The unit harness clears that flag through the repository; an E2E
- * script cannot, because it drives the real executable and the flag is on real disk.
+ * 🔴 WHY THIS FILE CHANGED (E2E-P1). The published bootstrap PINs 1111 / 2222 are now refused on every ledger
+ * (O-1 Phase 1, `e09f57c`): an empty, unclaimed shop gets its first owner ONLY through Welcome → «إنشاء حساب» →
+ * «محل جديد» (`enrollOwner`), which keeps the seeded owner row (`cashier-01`), gives it the chosen name and PIN,
+ * claims the terminal, and DEACTIVATES the seeded «Cashier Two» (`cashier-02`, D-O2). The old helper typed 1111/2222
+ * and walked the legacy setup ceremony; that door is closed by design, so the helper walks the new ones:
  *
- * 🔴 AND THE PIN IT CHOOSES IS NOT 1111 ANY MORE. A newly chosen PIN must be 6–8 digits
- * (`domain/pinRule.ts`), so the old trick of re-setting the same bootstrap value is now refused by
- * the service. Every script therefore ends up on `E2E_PIN` after setup, and anything that signs in
- * again has to know that.
+ *   owner   («Cashier One»)  fresh shop → enroll with E2E_PIN; claimed shop → E2E_PIN.
+ *   cashier («Cashier Two»)  the OWNER re-activates `cashier-02` and resets its PIN to a temporary value (the
+ *            owner-side path of the operator screen, which arms the cashier's OWN setup — `resetPin` sets
+ *            must_reset_pin); the cashier then signs in with it, lands on SetupScreen and chooses E2E_PIN.
  *
- * 🔴 WHICH IT DISCOVERS BY TRYING, NOT BY REMEMBERING. An earlier design kept a Set of operators
- * already carried through setup — and that was wrong for `invoice-logo.mjs`, which creates a SECOND
- * profile part way through: the same operator NAME is past setup in one profile and untouched in
- * the other, so remembering by name would type the wrong PIN at a fresh door. Attempting the
- * bootstrap credential first and falling back on refusal is profile-agnostic and cannot get this
- * wrong. It costs one failed attempt, and the lockout allows five before it bites, with a success
- * resetting the count.
+ * 🔴 NO PUBLISHED PIN IS EVER TYPED HERE. `legacyPin` is accepted only so the existing call sites keep their shape;
+ * it is never used. A script that must PROVE a published PIN is refused does that itself, on purpose.
  *
- * One consequence every caller inherits: completing setup writes ONE `OPERATOR_PIN_RESET` audit row
- * per profile (one, not two, because the name is kept). A script asserting an absolute
- * audit_events total must account for it — and must name its old value rather than loosen.
+ * 🔴 ISO-1. Importing this file refuses to continue unless the process runs under an allowlisted, isolated Windows
+ * account (`_isolation.mjs`): the app locks its default profile before it applies the test profile.
+ *
+ * Consequences callers inherit (an absolute audit total must NAME its new value, never loosen):
+ *   enrollment writes OPERATOR_PIN_RESET (owner) + OPERATOR_DEACTIVATED (cashier-02); no OPERATOR_RENAMED, because the
+ *   owner keeps the name «Cashier One»;
+ *   provisioning the cashier adds OPERATOR_ACTIVATED + OPERATOR_PIN_RESET (owner action) + OPERATOR_PIN_RESET (the
+ *   cashier's own setup).
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
+import { requireIsolatedAccount } from "./_isolation.mjs";
 
-/**
- * The disposable PIN every E2E profile ends up on. Six digits, so it satisfies the real rule, and
- * deliberately not a bootstrap value — `1111` is now invalid as a NEW PIN and the product refuses
- * it, which is the point of rule 3.
- */
+requireIsolatedAccount();
+
+/** The disposable PIN every E2E operator ends up on: 6 digits, satisfies the real rule, never a published value. */
 export const E2E_PIN = "246813";
+/** The owner-set temporary PIN that only opens the cashier's own setup form. Different from E2E_PIN on purpose. */
+export const E2E_CASHIER_TEMP_PIN = "135790";
+
+export const OWNER = Object.freeze({ id: "cashier-01", name: "Cashier One" });
+export const CASHIER = Object.freeze({ id: "cashier-02", name: "Cashier Two" });
 
 const keypad = async (page, pin) => {
   for (const d of pin) await page.locator(".keypad").getByRole("button", { name: d, exact: true }).click();
   await page.locator('[data-testid="login-submit"]').click();
 };
 
-/** Fills the mandatory-setup form with E2E_PIN, keeping the operator's existing name. */
-async function completeSetup(page) {
-  await page.locator('[data-testid="setup-pin"]').fill(E2E_PIN);
-  await page.locator('[data-testid="setup-confirm"]').fill(E2E_PIN);
-  await page.locator('[data-testid="setup-submit"]').click();
+/** On timeout, say WHY — a bare «waiting for cart» once cost a whole gate cycle to diagnose. */
+async function waitOrExplain(page, selector, label) {
   try {
-    await page.waitForSelector('[data-testid="cart"]', { timeout: 30000 });
+    await page.waitForSelector(selector, { timeout: 30000 });
   } catch (err) {
-    // 🔴 ON TIMEOUT, SAY WHY. The first Windows gate this helper ever ran failed exactly here and
-    // the log said only "waiting for [data-testid=cart]" — true, useless, and worth a whole gate
-    // cycle to diagnose. The cause was a renderer defect (a live session losing to a spent setup
-    // ticket, see screenFor in App.tsx) and any of these facts would have named it immediately.
     const diag = await page
       .evaluate(() => ({
-        stillOnSetup: !!document.querySelector('[data-testid="setup-screen"]'),
-        error: document.querySelector('[data-testid="setup-error"]')?.textContent ?? null,
-        mismatch: !!document.querySelector('[data-testid="setup-mismatch"]'),
-        pinInvalid: !!document.querySelector('[data-testid="setup-pin-invalid"]'),
-        submitDisabled: document.querySelector('[data-testid="setup-submit"]')?.disabled ?? null,
-        root: document.getElementById("root")?.innerHTML?.slice(0, 1500) ?? "NO ROOT",
+        screens: Array.from(document.querySelectorAll("[data-testid]"))
+          .map((e) => e.getAttribute("data-testid"))
+          .filter((t) => /screen|cart|select-cashier|error|mismatch|invalid/.test(t))
+          .slice(0, 40),
+        errors: Array.from(document.querySelectorAll(".error, [role=alert]")).map((e) => e.textContent).slice(0, 5),
       }))
       .catch((e) => ({ evaluateFailed: String(e) }));
-    console.log("SETUP STUCK:", JSON.stringify(diag));
-    await page.screenshot({ path: "e2e-output/setup-stuck.png" }).catch(() => {});
+    console.log(`${label} STUCK:`, JSON.stringify(diag));
+    await page.screenshot({ path: `e2e-output/${label.toLowerCase()}-stuck.png` }).catch(() => {});
     throw err;
   }
 }
 
+/** A fresh, unclaimed shop: Welcome → «إنشاء حساب» → «محل جديد»; the owner keeps the name «Cashier One». */
+async function enrollOwner(page) {
+  await page.locator('[data-testid="welcome-create"]').click();
+  await waitOrExplain(page, '[data-testid="new-shop-screen"]', "NEW-SHOP");
+  await page.locator('[data-testid="new-shop-name"]').fill(OWNER.name);
+  await page.locator('[data-testid="new-shop-pin"]').fill(E2E_PIN);
+  await page.locator('[data-testid="new-shop-confirm"]').fill(E2E_PIN);
+  await page.locator('[data-testid="new-shop-submit"]').click();
+  await waitOrExplain(page, '[data-testid="cart"]', "ENROLL");
+}
+
+/** The cashier's own first sign-in after the owner's reset: SetupScreen, where they choose E2E_PIN. */
+async function completeSetup(page) {
+  await page.locator('[data-testid="setup-pin"]').fill(E2E_PIN);
+  await page.locator('[data-testid="setup-confirm"]').fill(E2E_PIN);
+  await page.locator('[data-testid="setup-submit"]').click();
+  await waitOrExplain(page, '[data-testid="cart"]', "SETUP");
+}
+
 /**
- * Clicks an operator and lands on the till, whatever state this profile is in:
- * a bootstrap account needing setup, or one already carried through it by an earlier launch.
- *
- * Returns "setup" when it went through SetupScreen, "session" when the bootstrap credential opened
- * the door directly, and "resumed" when the profile was already past setup — so a caller that
- * cares can assert which path it took instead of guessing.
+ * OWNER SESSION REQUIRED. Re-activates the seeded cashier (enrollment deactivated it) and resets its PIN to the
+ * temporary value, which arms the cashier's own setup. Ends on the operator screen, still signed in as the owner.
  */
-export async function signIn(page, name, bootstrapPin) {
-  // J1: a fresh real profile opens the joint-C1 Welcome first. Take its plain «Sign in» — NEVER welcome-demo.
-  await page.waitForSelector('[data-testid="select-cashier"], [data-testid="welcome-screen"]', { timeout: 30000 });
+export async function provisionCashier(page) {
+  await page.locator('[data-testid="tab-tools"]').click();
+  await waitOrExplain(page, '[data-testid="operators-section"]', "OPERATORS");
+  const row = page.locator(`[data-testid="ops-row"][data-operator-id="${CASHIER.id}"]`);
+  await row.waitFor({ timeout: 30000 });
+  if ((await row.locator('[data-testid="ops-row-status"].warn').count()) > 0) {
+    await row.locator('[data-testid="ops-toggle-active"]').click();
+    await page.waitForFunction(
+      (id) => document.querySelector(`[data-testid="ops-row"][data-operator-id="${id}"] [data-testid="ops-row-status"].ok`) !== null,
+      CASHIER.id,
+      { timeout: 30000 },
+    );
+  }
+  await row.locator('[data-testid="ops-reset-pin"]').click();
+  await page.waitForSelector('[data-testid="ops-dialog"]');
+  await page.locator('[data-testid="ops-pin"]').fill(E2E_CASHIER_TEMP_PIN);
+  await page.locator('[data-testid="ops-dialog-save"]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="ops-dialog"]'), null, { timeout: 30000 });
+  await row.locator('[data-testid="ops-row-pending"]').waitFor({ timeout: 30000 });
+}
+
+async function logout(page) {
+  await page.locator('[data-testid="logout"]').click();
+  await waitOrExplain(page, '[data-testid="select-cashier"]', "LOGOUT");
+}
+
+/** Selects `name` and types `pin`; returns which screen answered. */
+async function tryPin(page, name, pin) {
+  await page.getByRole("button", { name, exact: true }).click();
+  await keypad(page, pin);
+  await page.waitForSelector('[data-testid="cart"], [data-testid="setup-screen"], .login .error', { timeout: 30000 });
+  if (await page.locator('[data-testid="cart"]').count()) return "cart";
+  if (await page.locator('[data-testid="setup-screen"]').count()) return "setup";
+  return "refused";
+}
+
+/**
+ * Lands `name` on the till, whatever state this profile is in. Returns how it got there:
+ *   "enrolled"    — fresh shop, the owner was enrolled now;
+ *   "provisioned" — the cashier was re-activated by the owner and went through its own setup now;
+ *   "setup"       — the cashier's setup was already armed and was completed now;
+ *   "resumed"     — the operator already had E2E_PIN.
+ * Only «Cashier One» (owner) and «Cashier Two» (cashier) are known; any other name is refused loudly.
+ */
+export async function signIn(page, name, legacyPin) {
+  void legacyPin; // never typed — see the header
+  if (name !== OWNER.name && name !== CASHIER.name) throw new Error(`signIn: unknown E2E operator «${name}»`);
+
+  await page.waitForSelector('[data-testid="welcome-screen"], [data-testid="select-cashier"]', { timeout: 30000 });
+  // FIRST REAL-APP RUN (alzabt-test, 2026-11-26, smoke.mjs exit 1): several scripts' own launch() already pressed
+  // Welcome's plain «تسجيل الدخول». That leaves an UNCLAIMED shop on the login list, where any PIN is refused by design —
+  // so the helper reported «Cashier One could not sign in». The login list of an unclaimed, first-run-eligible shop
+  // offers «رجوع» (welcome-back, App.tsx) and nothing else does; take it back to Welcome and enroll there. No PIN is ever
+  // tried on an unclaimed shop.
+  if (!(await page.locator('[data-testid="welcome-screen"]').count()) && (await page.locator('[data-testid="welcome-back"]').count())) {
+    await page.locator('[data-testid="welcome-back"]').click();
+    await waitOrExplain(page, '[data-testid="welcome-screen"]', "WELCOME-BACK");
+  }
+  let provisioned = false;
   if (await page.locator('[data-testid="welcome-screen"]').count()) {
-    await page.locator('[data-testid="welcome-login"]').click();
-    await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+    // Welcome is drawn only for an unclaimed, first-run-eligible shop (entryState.preLoginScreen).
+    await enrollOwner(page);
+    if (name === OWNER.name) return "enrolled";
+    await provisionCashier(page);
+    provisioned = true;
+    await logout(page);
   }
-  await page.getByRole("button", { name }).click();
-  await keypad(page, bootstrapPin);
+  await waitOrExplain(page, '[data-testid="select-cashier"]', "LOGIN");
 
-  // Whichever arrives first decides. Waiting for the cart alone is what used to hang.
-  await page.waitForSelector('[data-testid="cart"], [data-testid="setup-screen"], .login .error', {
-    timeout: 30000,
-  });
-  if (await page.locator('[data-testid="setup-screen"]').count()) {
+  if (name === CASHIER.name && !provisioned) {
+    const listed = await page.getByRole("button", { name: CASHIER.name, exact: true }).count();
+    if (listed === 0) {
+      if ((await tryPin(page, OWNER.name, E2E_PIN)) !== "cart") throw new Error("signIn: the owner could not sign in to provision the cashier");
+      await provisionCashier(page);
+      provisioned = true;
+      await logout(page);
+    }
+  }
+
+  const first = await tryPin(page, name, provisioned ? E2E_CASHIER_TEMP_PIN : E2E_PIN);
+  if (first === "cart") {
+    if (provisioned) throw new Error("ASSERTION FAILED: the owner's temporary PIN opened a SESSION — it must open the cashier's setup only");
+    return "resumed";
+  }
+  if (first === "setup") {
     await completeSetup(page);
-    return "setup";
+    return provisioned ? "provisioned" : "setup";
   }
-  if (await page.locator('[data-testid="cart"]').count()) {
-    // 🔴 THIS OUTCOME IS THE DEFECT, NOT A PATH. A 4-digit bootstrap credential reaching the till
-    // means either mandatory setup was skipped or a legacy PIN became a real one — the two things
-    // the PIN rule and the ceremony exist to prevent. The helper used to return "session" here and
-    // carry on, which would have turned exactly that defect into a silent pass.
-    throw new Error(
-      `ASSERTION FAILED: the bootstrap PIN "${bootstrapPin}" opened a SESSION for ${name} — ` +
-        "mandatory setup was bypassed, or a legacy credential is valid as a real PIN",
-    );
+  // Refused with E2E_PIN: a cashier whose setup the owner armed earlier (temporary PIN still pending).
+  if (name === CASHIER.name && !provisioned) {
+    const again = await tryPin(page, name, E2E_CASHIER_TEMP_PIN);
+    if (again === "setup") {
+      await completeSetup(page);
+      return "setup";
+    }
   }
-
-  // Refused. Two very different reasons look identical here — this profile is already past setup,
-  // or the terminal is still waiting for its owner — so the message is read rather than assumed.
-  // Guessing cost a 30-second timeout reported as a PIN problem when it was a ceremony refusal.
   const refusal = (await page.locator(".login .error").innerText().catch(() => "")).trim();
-  if (/owner/i.test(refusal)) {
-    throw new Error(
-      `ASSERTION FAILED: ${name} cannot sign in because the terminal is unclaimed — ` +
-        `the OWNER must complete setup first ("${refusal}")`,
-    );
-  }
-
-  // Already past setup, so the live credential is E2E_PIN. The PIN field clears itself on a
-  // refusal, so the operator stays selected and only the digits are retyped.
-  await keypad(page, E2E_PIN);
-  await page.waitForSelector('[data-testid="cart"]', { timeout: 30000 });
-  return "resumed";
+  throw new Error(`ASSERTION FAILED: ${name} could not sign in through a supported path («${refusal}»)`);
 }

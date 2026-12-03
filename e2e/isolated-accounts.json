@@ -1,0 +1,4 @@
+{
+  "_why": "ISO-1 (Abu Abbas, 2026-11-20): the product takes its single-instance lock BEFORE the test profile override (pinned by tests/main/startupLockOrder.test.ts). A real-app E2E therefore locks against the CURRENT Windows account's default profile. It may run only under a Windows account that holds no real shop profile. ALLOWLIST (secure-delivery §B): an account not listed here is refused before Electron starts. Adding an account is an owner decision.",
+  "accounts": ["alzabt-test"]
+}

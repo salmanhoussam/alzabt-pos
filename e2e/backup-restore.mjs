@@ -347,7 +347,13 @@ try {
     // TRANSITION (DEC-35z+ COL): 96 -> 99 (the three COL- document channels — owner). The old value was 96.
     // TRANSITION (OCR × Advances integration, DEC-35zz+): 99 -> 100 = the advances chain's 99 + OCR's readInvoicePhoto. Old values: 99 (advances) / 82 (OCR).
     // TRANSITION (DEC-35zz++ TILL-PRINT): 100 -> 103 (getSaleReceipt, printSaleReceipt, saveSaleReceiptPdf — session reads). The old value was 100.
-    check(keys.length === 103, "window.pos exposes exactly 103 business methods", { got: keys.length });
+    // TRANSITION (SU-2, 2026-11-26 — this count had not followed the contract since X1; the second real-app run under
+    // alzabt-test failed HERE, before any backup or restore assertion ran): 103 -> 109 = getEntryState (X1, 104),
+    // listPhoneInvoices + releasePhoneInvoice (M1, 106), setDisplayCurrency + setLbpRate (M5, 108), enrollOwner (O-1
+    // Phase 1, 109). Same six as src/shared/ipcContract.ts CHANNELS and smoke.mjs's by-name list. The old value was 103.
+    check(keys.length === 109, "window.pos exposes exactly 109 business methods", { got: keys.length });
+    for (const k of ["getEntryState", "listPhoneInvoices", "releasePhoneInvoice", "setDisplayCurrency", "setLbpRate", "enrollOwner"])
+      check(keys.includes(k), `window.pos has ${k} (one of the six channels added since 103)`);
     for (const k of ["exportFullBackup", "inspectRestoreBackup", "applyRestore"]) check(keys.includes(k), `window.pos has ${k}`);
     // settings.json is written only once a language is CHOSEN; choose one, so the package has it.
     await ok(page, "setTerminalLanguage", { language: "ar" });

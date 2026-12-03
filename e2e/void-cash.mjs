@@ -61,7 +61,9 @@ const voidCount = () => n("SELECT count(*) AS n FROM voids");
 
 const app = await electron.launch({ executablePath: ELECTRON, args: [...EXTRA_ARGS, ...APP_ARGS], env });
 const page = await app.firstWindow();
-await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+// SECOND REAL-APP RUN (alzabt-test, 2026-11-26, exit 1 here): a fresh profile opens Welcome, not the login list (O-1
+// Phase 1: an unclaimed shop gets its owner through «محل جديد»). Wait for EITHER first screen; signIn() below enrolls.
+await page.waitForSelector('[data-testid="select-cashier"], [data-testid="welcome-screen"]', { timeout: 30000 });
 assert((await app.evaluate(({ app }) => app.getPath("userData"))) === env.ALZABT_POS_USER_DATA, "throw-away profile, never a real ledger");
 
 const testid = (id) => page.locator(`[data-testid="${id}"]`);

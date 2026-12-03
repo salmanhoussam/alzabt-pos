@@ -301,7 +301,10 @@ await app.close();
   // 🔴 TRANSITION 17 -> 18 with migration 18 (external_receipt_allocation). The old value was 17.
   // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
   // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
-  assert(f.schema === 20, `the ledger is at schema v20 (got ${f.schema})`);
+  // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity, M21 — merged by M1 57339f3). The old
+  // value was 20; the first real-app run on alzabt-test (2026-11-26) failed here with «got 21», the true chain length.
+  // A unit pin (storeUatE2eHarness.test.ts) now ties this literal to MIGRATIONS so the next migration fails loudly there.
+  assert(f.schema === 21, `the ledger is at schema v21 (got ${f.schema})`);
   assert(f.invoices === 0 && f.invoiceLines === 0 && f.reconciliation === 0, "no invoice exists yet");
   assert(count("company_profile") === 1, "exactly one company_profile row, however many saves happened");
   assert(Number(one("SELECT next_invoice_number AS n FROM company_profile").n) === 61, "the sequence starts at 61 as configured");
@@ -513,9 +516,13 @@ await app.close();
   // and completing it writes exactly ONE OPERATOR_PIN_RESET row — one, not two, because the sign-in
   // helper keeps the operator's name, so no OPERATOR_RENAMED is written. The total stays EXACT
   // rather than becoming "at least 2": the point of this line is that finalizing audits nothing.
+  // 🔴 TRANSITION 3 -> 4 (SU-2 / E2E-P1, 2026-11-26), not a weakened assertion. The owner is now enrolled through
+  // «محل جديد» (OperatorService.enrollOwner), which writes ONE OPERATOR_PIN_RESET (the owner's own PIN) and ONE
+  // OPERATOR_DEACTIVATED (the seeded «Cashier Two», D-O2) — and no OPERATOR_RENAMED, because the helper keeps the
+  // name «Cashier One». The old value 3 counted the legacy mandatory-setup row. Still EXACT.
   assert(
-    f.audit === 3 && f.auditTypes === "OPERATOR_PIN_RESET=1,PRODUCT_CREATED=2",
-    `only my two products, plus the one mandatory-setup row, are audited (${f.auditTypes})`,
+    f.audit === 4 && f.auditTypes === "OPERATOR_DEACTIVATED=1,OPERATOR_PIN_RESET=1,PRODUCT_CREATED=2",
+    `only my two products, plus the two owner-enrollment rows, are audited (${f.auditTypes})`,
   );
 }
 
@@ -738,7 +745,8 @@ await app.close();
   // 🔴 TRANSITION 17 -> 18 with migration 18 (external_receipt_allocation). The old value was 17.
   // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
   // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
-  assert(f.schema === 20 && f.integrity === "ok" && f.foreignKeys === "[]", "the ledger is sound at v20");
+  // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity, M21). The old value was 20.
+  assert(f.schema === 21 && f.integrity === "ok" && f.foreignKeys === "[]", "the ledger is sound at v21");
   assert(f.invoices === 1 && f.invoiceLines === 4, "the invoice and its lines survived the restart");
   assert(f.highestNumber === 61, "the invoice number is unchanged");
   assert(f.reconciliation === 4, "every reconciliation row survived");

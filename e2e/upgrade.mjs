@@ -46,6 +46,11 @@
 // assert what the INSTALLED app did, so deriving it from the build under test would make the check
 // circular.
 // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
+// 🔴 SU-2 (2026-11-26): this script drives the REAL default profile. On a shared PC that may be a real shop's own,
+// so it refuses to run outside an allowlisted isolated account (ISO-1). It stays OUT of the Store UAT
+// subset (tracked as forbidden-uses-real-profile in e2e/store-uat-subset.json).
+import { requireIsolatedAccount } from "./_isolation.mjs";
+requireIsolatedAccount();
 const SCHEMA = 19;
 
 import { _electron as electron } from "playwright-core";
