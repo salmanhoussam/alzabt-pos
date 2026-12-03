@@ -11,13 +11,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DomainError } from "../../src/domain/errors";
-import { MAX_MINOR, formatDecimal, money, parseDecimal } from "../../src/domain/money";
+import { MAX_MINOR, currencyExponent, formatDecimal, money, parseDecimal } from "../../src/domain/money";
+import { rowsFromPositioned } from "../../src/domain/invoiceOcrRows";
 import { amountInWordsAr } from "../../src/domain/amountInWords";
 import { emptyCatalog } from "../../src/domain/catalog";
 import { printDecimalOf, printMoney, renderInvoiceDocument } from "../../src/main/invoiceDocument";
-import { createIpcHandlers } from "../../src/main/ipcHandlers";
 import { toInvoiceViewDto } from "../../src/shared/dto";
-import type { IpcResult, ReadInvoicePhotoResponse } from "../../src/shared/ipcContract";
 import { type Harness, type TempDir, makeHarness, tempDir } from "../helpers/harness";
 
 const MINORS = [0n, 1n, 99n, 100n, 150000n, 123456789n, MAX_MINOR];
@@ -99,22 +98,14 @@ describe("an LBP invoice end to end (synthetic LBP terminal + catalog)", () => {
   // exponent 0 and 2 alike): a whole-number line («2 1500 3000») or one with thousands separators («1,500») yields NO
   // row and NO unexplained line from `rowsFromLines`/`rowsFromPositioned`. Not changed here — reported in the hand-off.
   // Negative control (baseline `LBP ? 0 : 2`): this same line produced supplierPriceMinor "1500" — 15.00 LBP.
-  it("photo reading builds LBP minor units with the domain exponent: a read 1,500 is 150000 minor, not 1500", async () => {
-    const handlers = createIpcHandlers(h.service, {
-      readInvoicePhoto: async () => ({
-        lines: [{ text: "1 مسامير تجريبية PCS 2 1500.00 3000.00", y: 100, h: 30, x0: 0, x1: 1000, source: "original" as const, kind: "engine" as const }],
-        ms: 5,
-        preview: null,
-        crop: () => null,
-      }),
-    });
-    const r = (await handlers.readInvoicePhoto(undefined)) as IpcResult<ReadInvoicePhotoResponse>;
-    if (!r.ok) throw new Error(r.error.code);
-    if (r.data.status !== "read") throw new Error(r.data.status);
-    expect(r.data.currency).toBe("LBP");
-    expect(r.data.rows).toHaveLength(1);
-    expect(r.data.rows[0]).toMatchObject({ quantityMilli: 2000, supplierPriceMinor: "150000", lineTotalMinor: "300000" });
-    // and the review screen's own formatter shows exactly what was read
-    expect(formatDecimal(money(BigInt(r.data.rows[0]!.supplierPriceMinor!), "LBP"))).toBe("1500.00");
+  it("the dormant photo parser builds LBP minor units using the domain exponent", () => {
+    // Photo IPC is disabled in this build; retain the currency regression at the parser boundary.
+    const r = rowsFromPositioned(
+      [{ text: "1 مسامير تجريبية PCS 2 1500.00 3000.00", y: 100, h: 30, x0: 0, x1: 1000, source: "original", kind: "engine" }],
+      currencyExponent("LBP"),
+    );
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0]).toMatchObject({ quantityMilli: 2000, supplierPriceMinor: 150000n, lineTotalMinor: 300000n });
+    expect(formatDecimal(money(r.rows[0]!.supplierPriceMinor!, "LBP"))).toBe("1500.00");
   });
 });

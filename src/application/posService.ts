@@ -780,7 +780,7 @@ export class PosService {
    * existing TOTAL_MISMATCH / PRODUCT_NOT_FOUND guards, so a mid-sale import cannot mis-charge.
    */
   importCatalogCsv(fileName: string, bytes: Uint8Array): CatalogImportResult {
-    return this.importCatalogCsvAs(this.requireCashier(), fileName, bytes);
+    return this.importCatalogCsvAs(this.requireOwner(), fileName, bytes);
   }
 
   /** Shared body; callers must establish authority before entering it. */

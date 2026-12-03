@@ -334,12 +334,12 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
             {t("phone.add")}
           </button>
         )}
-        {mayCreate && phoneInvoiceCount > 0 && (
+        {false && mayCreate && phoneInvoiceCount > 0 && (
           <button className="btn primary" onClick={() => setPhoneQueueOpen(true)} data-testid="phone-invoice-queue-open">
             {t("phoneInv.queue").replace("{n}", String(phoneInvoiceCount))}
           </button>
         )}
-        {mayCreate && products && (
+        {false && mayCreate && products && (
           <button className="btn" onClick={() => setPhotoFlow(true)} data-testid="photo-invoice">
             من صورة فاتورة
           </button>

@@ -121,21 +121,17 @@ describe("listener: the selection-only stage and the lock", () => {
       await running.stop("cancelled");
     }
   });
-  it("🔴 choose invoice → locked; then uploads work, the product save does not, and the other choice is refused", async () => {
+  it("🔴 invoice choice is refused without locking, and the phone may still choose product", async () => {
     const { running, session, chosen } = await companionServer();
     try {
       const c = await req(running.port, "POST", `/m/${TOKEN}/choose/invoice`);
-      expect(c.status).toBe(200);
-      expect(session.purpose).toBe("INVOICE_BATCH");
-      expect((await req(running.port, "GET", `/m/${TOKEN}`)).body).toContain("INVOICE_BATCH");
-      expect((await req(running.port, "POST", `/m/${TOKEN}/invoice`, "phone", JPEG, "1".repeat(32))).status).toBe(200);
-      expect((await req(running.port, "POST", `/m/${TOKEN}`, "phone", Buffer.from("{}"))).status).toBe(404);
-      const again = await req(running.port, "POST", `/m/${TOKEN}/choose/invoice`);
-      expect(again.status).toBe(200); // a double tap: no-op
-      const other = await req(running.port, "POST", `/m/${TOKEN}/choose/product`);
-      expect(other.status).toBe(409);
-      expect(JSON.parse(other.body).code).toBe("PURPOSE_LOCKED");
-      expect(chosen).toEqual(["INVOICE_BATCH"]); // prepared exactly once
+      expect(c.status).toBe(503);
+      expect(JSON.parse(c.body).code).toBe("NOT_AVAILABLE");
+      expect(session.purpose).toBeNull();
+      expect(chosen).toEqual([]);
+      expect((await req(running.port, "POST", `/m/${TOKEN}/choose/product`)).status).toBe(200);
+      expect(session.purpose).toBe("NEW_PRODUCT");
+      expect(chosen).toEqual(["NEW_PRODUCT"]);
     } finally {
       await running.stop("cancelled");
     }

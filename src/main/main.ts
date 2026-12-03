@@ -1012,8 +1012,8 @@ function startSyntheticTill(selected: import("./demoRuntime").SelectedDemoStart 
 function startTill(): void {
   const userData = app.getPath("userData");
   const backupDir = join(userData, BACKUP_DIR_NAME);
-  // DEC-35z16 (PILOT): the phone-invoice staging folder, and the crash/restart recovery of any batch
-  // a session left open (kept as `incomplete`, never dropped). Counts only are logged.
+  // Keep the staging object wired for the phone-product companion, but leave
+  // all legacy invoice and reading files untouched while invoice processing is disabled.
   try {
     phoneInvoiceStaging = new PhoneInvoiceStaging(join(userData, "phone-invoices"), {
       decodes: (bytes) => {
@@ -1024,9 +1024,7 @@ function startTill(): void {
       },
       logger: log,
     });
-    phoneInvoiceStaging.recover();
-    // A reading copy left by a crash mid-reading is removed (it is only ever a temporary upright copy).
-    rmSync(join(userData, "reading-tmp"), { recursive: true, force: true });
+    // Supplier invoice recovery and reading cleanup deferred while disabled.
   } catch (err) {
     phoneInvoiceStaging = null;
     log.error("phone-invoice-staging-unavailable", { error: err });

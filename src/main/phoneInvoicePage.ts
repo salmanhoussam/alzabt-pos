@@ -340,7 +340,7 @@ export function renderPhoneLandingPage(): string {
 <h1>عالضبط — من الهاتف</h1>
 <p class="muted">ماذا تريد أن تفعل؟ اختر مرة واحدة لهذا الرمز.</p>
 <button type="button" class="choice" id="p" data-testid="companion-choose-product">إضافة صنف<small>اسم، سعر، باركود وصورة صنف جديد</small></button>
-<button type="button" class="choice" id="i" data-testid="companion-choose-invoice">تصوير فواتير مورّدين<small>صورة لكل فاتورة، وتراجعها على الكمبيوتر</small></button>
+<button type="button" class="choice" id="i" data-testid="companion-choose-invoice" hidden aria-hidden="true">تصوير فواتير مورّدين<small>صورة لكل فاتورة، وتراجعها على الكمبيوتر</small></button>
 <p class="err" id="e" role="status" data-testid="companion-status"></p>
 <script>
 (function(){

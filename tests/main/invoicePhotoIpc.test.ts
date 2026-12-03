@@ -28,7 +28,9 @@ describe("readInvoicePhoto", () => {
     expect(accessFor("readInvoicePhoto")).toBe("create-products");
   });
 
-  it("returns explained rows + unexplained lines and writes NOTHING", async () => {
+  // The original photo-IPC behavior is retained for a future owner-authorized re-enable.
+  // The current build must refuse before invoking the reader; supplierInvoiceDisabled.test.ts pins that boundary.
+  it.skip("returns explained rows + unexplained lines and writes NOTHING", async () => {
     const before = footprint();
     const handlers = createIpcHandlers(h.service, {
       readInvoicePhoto: async () => ({
@@ -51,7 +53,7 @@ describe("readInvoicePhoto", () => {
 
   // OCR-REVIEW-UX (handwritten invoices): an optional { mode }. Absent = "read" (unchanged); "photo-only" reaches the
   // reader as such (main shows the photo and runs NO OCR); anything else is refused BEFORE any picker opens.
-  it("mode: absent = read, photo-only is passed through and echoed, nothing written; a wrong mode is refused unread", async () => {
+  it.skip("mode: absent = read, photo-only is passed through and echoed, nothing written; a wrong mode is refused unread", async () => {
     const before = footprint();
     const seen: string[] = [];
     const handlers = createIpcHandlers(h.service, {
@@ -77,7 +79,7 @@ describe("readInvoicePhoto", () => {
 
   // DEC-35zzzz: a REFUSED reading is logged in main (code + the engine's short reason, never the invoice text) and
   // still answered as a refusal with its code — the screen turns the code into a bilingual sentence.
-  it("a refused reading is logged with its code and still refused; nothing written", async () => {
+  it.skip("a refused reading is logged with its code and still refused; nothing written", async () => {
     const before = footprint();
     const logged: Array<{ event: string; fields?: Record<string, unknown> }> = [];
     const logger = { info() {}, error() {}, warn: (event: string, fields?: Record<string, unknown>) => void logged.push({ event, fields }), file: null };
@@ -95,7 +97,7 @@ describe("readInvoicePhoto", () => {
     expect(footprint()).toBe(before);
   });
 
-  it("cancelled picker → cancelled; no reader wired → unavailable; a payload is refused", async () => {
+  it.skip("cancelled picker → cancelled; no reader wired → unavailable; a payload is refused", async () => {
     const cancelled = await createIpcHandlers(h.service, { readInvoicePhoto: async () => null }).readInvoicePhoto(undefined);
     expect(cancelled).toEqual({ ok: true, data: { status: "cancelled" } });
     expect(await createIpcHandlers(h.service).readInvoicePhoto(undefined)).toEqual({ ok: true, data: { status: "unavailable" } });

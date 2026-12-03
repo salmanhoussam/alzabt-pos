@@ -9,7 +9,7 @@
  *   changed product with no audit row — which is what proves these tests can detect the failure
  *   they claim is prevented. Without it, B and C would pass against a no-op.
  */
-import { TEST_FIXTURE_CASHIERS, TEST_OWNER_PIN } from "../helpers/testCredentials";
+import { TEST_CREDENTIALS, TEST_FIXTURE_CASHIERS, TEST_OWNER_PIN } from "../helpers/testCredentials";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosService } from "../../src/application/posService";
 import type { AuditDraft, AuditRow } from "../../src/domain/audit";
@@ -23,6 +23,8 @@ import { type Db, openDatabase } from "../../src/persistence/db";
 import { MIGRATIONS } from "../../src/persistence/migrations";
 import { PinStateRepository } from "../../src/persistence/pinStateRepository";
 import { SaleRepository } from "../../src/persistence/saleRepository";
+import { OperatorRepository } from "../../src/persistence/operatorRepository";
+import { OperatorService } from "../../src/application/operatorService";
 import { TestClock, type TempDir, tempDir } from "../helpers/harness";
 
 /** Writes the row, then throws — the audit "succeeded" and the commit must still not happen. */
@@ -190,6 +192,19 @@ describe("NEGATIVE CONTROL · without the transaction, the hole is real", () => 
 
 describe("fail closed · product management refuses to run unaudited", () => {
   it("a terminal with a catalog but no audit trail cannot change master data", () => {
+    // Wire a real owner account so authorization does not mask the audit-trail check.
+    // The product service below still deliberately has neither auditStore nor transact.
+    const store = new OperatorRepository(db);
+    const credential = TEST_CREDENTIALS["cashier-01"]!;
+    store.setPin("cashier-01", credential.pinSaltHex, credential.pinHashHex, clock.now().toISOString(), { mustResetPin: false });
+    store.claimTerminal("cashier-01", clock.now().toISOString());
+    const operators = new OperatorService({
+      operators: store,
+      audit: new AuditRepository(db, { appVersion: "test", schemaVersion: MIGRATIONS.length }),
+      transact: (fn) => db.transaction(fn).immediate(),
+      terminal: FIXTURE_TERMINAL,
+      now: clock.now,
+    });
     const service = new PosService({
       repository: new SaleRepository(db),
       pinStates: new PinStateRepository(db),
@@ -197,10 +212,12 @@ describe("fail closed · product management refuses to run unaudited", () => {
       catalogStore: new CatalogRepository(db),
       // auditStore and transact deliberately absent
       cashiers: TEST_FIXTURE_CASHIERS, // TRANSITION (O-1 P1): the published fixture PINs never sign in; same ids and names, test credentials
+      operators,
       terminal: FIXTURE_TERMINAL,
       now: clock.now,
     });
     service.login("cashier-01", TEST_OWNER_PIN);
+    expect(service.requireLiveRole()).toBe("owner");
     for (const act of [
       () => service.createProduct(draft),
       () => service.updateProduct("manual:000001", draft, true),

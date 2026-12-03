@@ -46,6 +46,12 @@ import type { NormalizedPhoto } from "./photoNormalize";
 import type { Logger } from "./logger";
 import type { PhoneSessionDto, PhoneSessionState } from "../shared/ipcContract";
 
+function refuseInvoiceSession(action: PhoneSessionAction): void {
+  if (action === "INVOICE_BATCH") {
+    throw new DomainError("NOT_AVAILABLE", "Supplier invoices from a phone are not available on this terminal");
+  }
+}
+
 /**
  * The pairing-only page, for a terminal wired without a service.
  *
@@ -136,6 +142,8 @@ export class PhoneSessionBridge {
   }
 
   async start(spec: PhoneSessionSpec): Promise<PhoneSessionDto> {
+    // Refuse before cancelling an existing product session or opening a listener.
+    refuseInvoiceSession(spec.action);
     // Replace, never accumulate. See the header.
     await this.cancel();
 
@@ -294,6 +302,9 @@ export class PhoneSessionBridge {
         ? {
             ...this.invoiceCallbacks(staging, () => this.batch),
             choosePurpose: (purpose: "NEW_PRODUCT" | "INVOICE_BATCH") => {
+              if (purpose === "INVOICE_BATCH") {
+                return { ok: false as const, code: "NOT_AVAILABLE", message: "تصوير الفواتير غير متاح على هذا الصندوق." };
+              }
               if (purpose === "NEW_PRODUCT") {
                 if (!service) return { ok: false as const, code: "NOT_AVAILABLE", message: "إدخال الأصناف غير متاح على هذا الصندوق." };
                 try {

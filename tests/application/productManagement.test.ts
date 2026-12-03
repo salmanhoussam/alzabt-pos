@@ -17,7 +17,7 @@ import { CatalogRepository } from "../../src/persistence/catalogRepository";
 import { type Db, openDatabase } from "../../src/persistence/db";
 import { PinStateRepository } from "../../src/persistence/pinStateRepository";
 import { SaleRepository } from "../../src/persistence/saleRepository";
-import { TestClock, type TempDir, newKey, tempDir } from "../helpers/harness";
+import { TestClock, type TempDir, makeHarness, newKey, tempDir } from "../helpers/harness";
 
 let t: TempDir;
 let db: Db;
@@ -279,6 +279,19 @@ describe("deactivation", () => {
 });
 
 describe("imported catalogs stay compatible", () => {
+  // Catalog import requires a real owner; the legacy outer harness deliberately has no operator service.
+  let ownerTemp: TempDir;
+  let ownerDb: Db;
+  beforeEach(() => {
+    ownerTemp = tempDir();
+    const owner = makeHarness(ownerTemp.dbPath);
+    ownerDb = owner.db;
+    service = owner.service;
+  });
+  afterEach(() => {
+    ownerDb.close();
+    ownerTemp.cleanup();
+  });
   const csv = [
     "source_id,name_ar,name_en,price,currency,base_unit,price_needs_review",
     "7,صنف مستورد ألف,,1.30,USD,piece,0",

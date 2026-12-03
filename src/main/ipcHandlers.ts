@@ -94,6 +94,12 @@ import { type Logger, nullLogger } from "./logger";
 import { CONFIRMATION_DIGEST_MAX } from "../shared/invoiceConfirmation";
 import { accessFor } from "./channelPolicy";
 
+// Supplier-invoice photo processing is unavailable in this build. Keep this
+// refusal in main, before a picker, OCR engine or staged invoice is accessed.
+function refuseSupplierInvoiceProcessing(): void {
+  throw new DomainError("NOT_AVAILABLE", "Supplier invoice photo processing is not available on this terminal");
+}
+
 /**
  * A handler answers synchronously, or with a promise for the two channels that genuinely cannot:
  * printing and PDF generation are asynchronous in Electron. `ipcMain.handle` accepts either, and
@@ -1524,6 +1530,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     startPhoneSession: wrapAsync("startPhoneSession", async (p) => {
       const o = objectWithOptional(p, ["action"], ["productId"]);
       const action = phoneAction(o.action);
+      if (action === "INVOICE_BATCH") refuseSupplierInvoiceProcessing();
       const productId =
         "productId" in o && o.productId !== undefined && o.productId !== null
           ? str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH)
@@ -2119,6 +2126,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       return saved ? { status: "saved" as const, fileName: saved.fileName } : { status: "cancelled" as const };
     }),
     readInvoicePhoto: wrapAsync("readInvoicePhoto", async (p) => {
+      refuseSupplierInvoiceProcessing();
       // OCR-REVIEW-UX: an optional { mode } — absent = "read" (unchanged); "photo-only" = the photo beside manual rows.
       let mode: "read" | "photo-only" = "read";
       let phoneInvoice: { batchId: string; id: string } | undefined;
@@ -2186,11 +2194,13 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     }),
     // DEC-35z16 (PILOT): the phone-invoice queue. Lists and releases staged FILES; no ledger write.
     listPhoneInvoices: wrap("listPhoneInvoices", (p) => {
+      refuseSupplierInvoiceProcessing();
       noPayload(p);
       if (!options.phoneInvoices) throw new DomainError("NOT_AVAILABLE", "Supplier invoices from a phone are not available on this terminal");
       return options.phoneInvoices.list();
     }),
     releasePhoneInvoice: wrap("releasePhoneInvoice", (p) => {
+      refuseSupplierInvoiceProcessing();
       const o = objectWithOptional(p, ["batchId", "id", "why"], []);
       const ref = phoneInvoiceRef({ batchId: o.batchId, id: o.id });
       if (o.why !== "reviewed" && o.why !== "discarded") invalid("'why' must be reviewed or discarded");

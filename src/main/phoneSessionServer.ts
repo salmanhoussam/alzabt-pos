@@ -300,6 +300,11 @@ export async function startPhoneSessionServer(
       return;
     }
     const purpose = effectiveAction(session);
+    if (purpose === "INVOICE_BATCH" && route.kind === "page" && method !== "POST") {
+      drain(req);
+      json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: MEDIA_UNAVAILABLE_AR });
+      return;
+    }
     if (purpose === null && !(route.kind === "page" && method !== "POST")) {
       drain(req);
       spendMalformed(res, "unchosen");
@@ -312,6 +317,7 @@ export async function startPhoneSessionServer(
       spendMalformed(res, "action");
       return;
     }
+    if (invoiceRoute && refuseInvoiceRoute(req, res)) return;
     if (invoiceRoute) {
       if (method !== "POST") {
         drain(req);
@@ -596,6 +602,9 @@ export async function startPhoneSessionServer(
    * only then is the session locked, and an invoice lock re-arms the expiry for its 30-minute cap.
    */
   function handleChoose(res: ServerResponse, chosen: PhonePurpose): void {
+    if (chosen === "INVOICE_BATCH") {
+      return void json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: MEDIA_UNAVAILABLE_AR });
+    }
     const current = effectiveAction(session);
     if (current !== null) {
       if (current === chosen) return void json(res, 200, { ok: true, purpose: chosen, same: true });
@@ -618,6 +627,13 @@ export async function startPhoneSessionServer(
     armExpiry();
     log?.info("phone-companion-locked", { purpose: chosen });
     json(res, 200, { ok: true, purpose: chosen });
+  }
+
+  /** The disabled routes remain unavailable even if callbacks are supplied. */
+  function refuseInvoiceRoute(req: IncomingMessage, res: ServerResponse): boolean {
+    drain(req);
+    json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: MEDIA_UNAVAILABLE_AR });
+    return true;
   }
 
   /** Consume a body we are not going to use, so the socket closes instead of stalling. */

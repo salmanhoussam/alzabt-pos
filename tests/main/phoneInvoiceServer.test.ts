@@ -15,7 +15,6 @@ import { PhoneInvoiceStaging } from "../../src/main/phoneInvoiceStaging";
 const HOST = "127.0.0.1";
 const TOKEN = "e".repeat(64);
 const KEY1 = "1".repeat(32);
-const KEY2 = "2".repeat(32);
 const JPEG = (s: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(s)]);
 const dirs: string[] = [];
 afterEach(() => {
@@ -42,13 +41,6 @@ const post = (port: number, path: string, body = Buffer.alloc(0), key?: string) 
     `POST ${path} HTTP/1.1\r\nHost: x\r\nUser-Agent: phone\r\nConnection: close\r\nContent-Length: ${body.length}\r\n${key ? `X-Capture-Key: ${key}\r\n` : ""}\r\n`,
     body,
   );
-const listening = (port: number) =>
-  new Promise<boolean>((resolve) => {
-    const s = connect({ host: HOST, port });
-    s.on("connect", () => (s.destroy(), resolve(true)));
-    s.on("error", () => resolve(false));
-  });
-
 async function invoiceServer() {
   const root = mkdtempSync(join(tmpdir(), "pos-phone-inv-srv-"));
   dirs.push(root);
@@ -73,41 +65,35 @@ async function invoiceServer() {
 }
 
 describe("invoice routes on an INVOICE_BATCH session", () => {
-  it("serves the invoice page with blob: thumbnails allowed (and nothing else added)", async () => {
+  it("does not serve an invoice page even for a directly constructed invoice session", async () => {
     const { running } = await invoiceServer();
     try {
       const page = await get(running.port, `/m/${TOKEN}`);
-      expect(page.status).toBe(200);
-      expect(page.body).toContain("تصوير فواتير المورّدين");
-      expect(page.headers).toMatch(/img-src 'self' data: blob:;/);
-      expect(page.headers).toMatch(/connect-src 'self';/);
+      expect(page.status).toBe(503);
+      expect(JSON.parse(page.body)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
     } finally {
       await running.stop("cancelled");
     }
   });
-  it("several uploads, a retry, a duplicate, a delete, then finish spends the token and closes the port", async () => {
+  it("invoice upload, deletion and finish are unavailable and do not change the batch", async () => {
     const { running, staging, batchId } = await invoiceServer();
-    const a = await post(running.port, `/m/${TOKEN}/invoice`, JPEG("one"), KEY1);
-    expect(a.status).toBe(200);
-    const idA = JSON.parse(a.body).id as string;
-    expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("one"), KEY1)).status).toBe(200); // retry → same id
-    expect(JSON.parse((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("one"), KEY1)).body).id).toBe(idA);
-    expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("one"), KEY2)).status).toBe(409); // same bytes → refused
-    const b = await post(running.port, `/m/${TOKEN}/invoice`, JPEG("two"), KEY2);
-    expect(JSON.parse(b.body)).toMatchObject({ ok: true, count: 2 });
-    expect((await post(running.port, `/m/${TOKEN}/invoice/${idA}/delete`)).status).toBe(200);
-    expect(staging.items(batchId)).toHaveLength(1);
-    const fin = await post(running.port, `/m/${TOKEN}/finish`);
-    expect(JSON.parse(fin.body)).toMatchObject({ ok: true, count: 1 });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(await listening(running.port)).toBe(false);
-    expect(staging.pending()).toHaveLength(1);
+    try {
+      for (const path of [`/m/${TOKEN}/invoice`, `/m/${TOKEN}/invoice/${"a".repeat(32)}/delete`, `/m/${TOKEN}/finish`]) {
+        const result = await post(running.port, path, JPEG("one"), KEY1);
+        expect(result.status).toBe(503);
+        expect(JSON.parse(result.body)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+      }
+      expect(staging.items(batchId)).toHaveLength(0);
+      expect(staging.pending()).toHaveLength(0);
+    } finally {
+      await running.stop("cancelled");
+    }
   });
   it("🔴 an upload without a valid capture key is refused and stores nothing", async () => {
     const { running, staging, batchId } = await invoiceServer();
     try {
-      expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("x"))).status).toBe(400);
-      expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("x"), "../../etc")).status).toBe(400);
+      expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("x"))).status).toBe(503);
+      expect((await post(running.port, `/m/${TOKEN}/invoice`, JPEG("x"), "../../etc")).status).toBe(503);
       expect(staging.items(batchId)).toHaveLength(0);
     } finally {
       await running.stop("cancelled");
@@ -125,7 +111,7 @@ describe("invoice routes on an INVOICE_BATCH session", () => {
   it("🔴 a second phone is refused and a wrong token learns nothing", async () => {
     const { running } = await invoiceServer();
     try {
-      expect((await get(running.port, `/m/${TOKEN}`)).status).toBe(200);
+      expect((await get(running.port, `/m/${TOKEN}`)).status).toBe(503);
       const other = await raw(running.port, `POST /m/${TOKEN}/invoice HTTP/1.1\r\nHost: x\r\nUser-Agent: other-phone\r\nConnection: close\r\nContent-Length: 4\r\nX-Capture-Key: ${KEY1}\r\n\r\n`, JPEG(""));
       expect(other.status).toBe(404);
       expect((await post(running.port, `/m/${"f".repeat(64)}/invoice`, JPEG("z"), KEY1)).status).toBe(404);
