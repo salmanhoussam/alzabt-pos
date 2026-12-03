@@ -7,6 +7,8 @@
 // Uses throw-away profiles (ALZABT_POS_USER_DATA): this proves the failure path, the upgrade E2E
 // proves the real default profile. The error box is modal, so the process stays alive showing it;
 // the test reads the log, checks the window title on Windows, then kills the process tree.
+// ISO-1 (H2, 2026-12-03): this script launches the app, so it loads the same pre-launch interlock as every other.
+import { requireIsolatedAccount } from "./_isolation.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createOwned, endOwned } from "./_owned.mjs";
+requireIsolatedAccount();
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGED = process.env.E2E_EXECUTABLE;

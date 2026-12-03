@@ -33,11 +33,18 @@
  * Run under the dedicated test identity (alzabt-test) with synthetic profiles only. No shop profile, printer,
  * phone or network.
  */
+// ISO-1 (Abbas re-review H2, 2026-12-03): this script launches a CALLER-SELECTED executable (E2E_EXECUTABLE), which may be
+// a standard-identity «Alzabt POS» build whose single-instance lock, auto-start and default profile are machine-level.
+// A temp profile does not change that. So it FAILS CLOSED before anything else: it runs only where the hosted-only
+// OIDC guard passes (a verified GitHub-hosted runner in windows-delivery), and nowhere else until a separately
+// reviewed safe invocation exists. The local alzabt-test allowlist does NOT open it.
+import { requireVerifiedHostedRunner } from "./_isolation.mjs";
 import { _electron as electron, chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+requireVerifiedHostedRunner();
 
 const need = ["E2E_EXECUTABLE", "E2E_CDP_PORT", "E2E_CONFIRM_HELPER", "E2E_DEMO_MAPPING"];
 const missing = need.filter((k) => !process.env[k]);

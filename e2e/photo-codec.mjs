@@ -31,6 +31,8 @@
  *      Playwright here, and a minimal main-only app exercises the identical `app.evaluate` body.
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
+// ISO-1 (H2, 2026-12-03): this script launches the app, so it loads the same pre-launch interlock as every other.
+import { requireIsolatedAccount } from "./_isolation.mjs";
 import { _electron as electron } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -38,6 +40,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+requireIsolatedAccount();
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURES = join(APP, "tests", "fixtures", "photos");

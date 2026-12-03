@@ -29,6 +29,13 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    # ISO-1 (H1, 2026-12-03): only this repository, only a GitHub-HOSTED runner. `id-token: write` lets each guarded step
+    # ask GitHub for a SIGNED OIDC token whose runner_environment claim says hosted vs self-hosted (e2e/_isolation.mjs).
+    # No cloud provider trusts this repository's tokens, so the permission grants access to nothing else.
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' }}
+    permissions:
+      contents: read
+      id-token: write
     # Raised from 90 when scenario G (a seventh prior-release build) and the rollback proof landed.
     # A timeout reads like a product failure, which is the most misleading red this gate can show.
     timeout-minutes: 130
@@ -39,11 +46,58 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the upgrade test builds the previous releases from their exact commits
+          persist-credentials: false # nothing later needs the checkout token on disk
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm # caches the npm download cache only — never node_modules or build output
+
+      # ISO-1 (H1/M5, corrected 2026-12-03). The forgeable env + marker attestation is GONE. Two separate things now:
+      #  1. HOST IDENTITY — e2e/ci-host-guard.mjs verifies a GitHub-SIGNED OIDC token for this run (hosted runner, this
+      #     repository, this workflow, this run id/attempt). It is repeated at the top of EVERY machine-level step below
+      #     (install, E2E launch, uninstall, upgrade, rollback, profile removal), and every E2E script loads the same
+      #     verifier itself. Any doubt -> the step throws before it touches the machine.
+      #  2. CLEAN-HOST PRECONDITION — not a proof that the machine is disposable (GitHub's hosted VM is; the token proves
+      #     we are on one). It checks a STATED scope and treats every query error as a failure.
+      - name: ISO-1 host guard (GitHub OIDC — hosted runner, this repository, this run)
+        id: hostguard
+        run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
+
+      - name: ISO-1 clean-host precondition (stated scope; any query error fails)
+        id: cleanhost
+        run: |
+          $ErrorActionPreference = "Stop"
+          # SCOPE (exactly this, nothing implied beyond it): the «Alzabt POS» per-user profile of EVERY folder under
+          # C:\Users; the per-user and per-machine install folders; HKCU + HKLM (64- and 32-bit) Uninstall entries; HKCU +
+          # HKLM Run auto-start values; the current user's Startup folder; running «Alzabt POS» processes.
+          function Assert-Absent([string]$path) {
+            try { $null = Get-Item -LiteralPath $path -Force -ErrorAction Stop; throw "ISO-1 clean-host: already present: $path" }
+            catch [System.Management.Automation.ItemNotFoundException] { }
+          }
+          foreach ($u in Get-ChildItem -LiteralPath "C:\Users" -Directory -Force -ErrorAction Stop) {
+            Assert-Absent (Join-Path $u.FullName "AppData\Roaming\Alzabt POS")
+          }
+          Assert-Absent (Join-Path $env:APPDATA "Alzabt POS")
+          Assert-Absent (Join-Path $env:LOCALAPPDATA "Programs\alzabt-pos")
+          Assert-Absent (Join-Path $env:ProgramFiles "Alzabt POS")
+          Assert-Absent (Join-Path ${env:ProgramFiles(x86)} "Alzabt POS")
+          foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+            $hits = @(Get-ChildItem -LiteralPath $key -ErrorAction Stop | Where-Object { "$($_.GetValue('DisplayName'))" -like "*Alzabt*" })
+            if ($hits.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt uninstall entry already exists under $key" }
+          }
+          foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")) {
+            $names = @((Get-Item -LiteralPath $key -ErrorAction Stop).GetValueNames() | Where-Object { $_ -like "*lzabt*" })
+            if ($names.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt auto-start value already exists under $key" }
+          }
+          $startup = @()
+          try { $startup = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath("Startup")) -Force -ErrorAction Stop | Where-Object Name -like "*lzabt*") }
+          catch [System.Management.Automation.ItemNotFoundException] { } # no Startup folder = nothing in it; any OTHER error fails
+          if ($startup.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt Startup-folder entry already exists" }
+          $procs = @(Get-Process | Where-Object ProcessName -eq "Alzabt POS")
+          if ($procs.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt POS process is already running" }
+          Write-Host "Clean-host precondition passed for the stated scope (run $env:GITHUB_RUN_ID attempt $env:GITHUB_RUN_ATTEMPT)"
 
       - name: Build identity (embedded in the app and the installer name)
         run: |
@@ -113,7 +167,9 @@ jobs:
           "path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
 
       - name: Silent install (per-user, no admin)
+        id: install
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $p = Start-Process -FilePath "${{ steps.installer.outputs.path }}" -ArgumentList "/S" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Alzabt POS.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -128,48 +184,74 @@ jobs:
           "INSTALLED_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
           "INSTALL_DIR=$($exe.DirectoryName)" >> $env:GITHUB_ENV
 
+      # FAILURE PROPAGATION (M4; fail-fast after Abbas's re-review, 2026-12-03).
+      #  * EVERY step from here to the rollback runs only if NOTHING before it failed (success()) AND its prerequisite
+      #    succeeded: the installed-app tests need «install»; «uninstall» needs «install»; then a strict chain
+      #    old builds -> A -> B -> C -> D -> E -> F -> G -> rollback, each on its immediate predecessor.
+      #  * So one failed installed-app test stops every later test, the uninstall, every upgrade and the rollback. A
+      #    separate temp profile is NOT treated as isolation: the installed executable, its single-instance lock, its
+      #    processes and its auto-start entry are shared by every step.
+      #  * On failure, a READ-ONLY diagnostics step reports what is left on the VM; it changes nothing.
+      #  * The job is red if ANY step failed (no continue-on-error anywhere); the installer artifact uploads only after
+      #    every step passed; screenshots upload always(), on purpose, as evidence of a red run.
       - name: Crash recovery against the INSTALLED app (kill main / tree, merchant relaunch, ledger)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/crash-recovery.mjs
 
       - name: E2E smoke test against the INSTALLED app
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/smoke.mjs
 
       # DEMO-FALLBACK (RISK-24, owner D-DF1 = A): a shop with no active product gets an EMPTY till, never the
       # sample café catalog; the sample only under ALZABT_POS_DEMO_CATALOG=1 on a ledger with no merchant data.
       - name: Demo fallback against the INSTALLED app (empty till, explicit demo only, switch ignored for a shop)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/demo-fallback.mjs
 
       # UX-REF-NUMBERS (DEC-33 #2): a debt reads by its invoice / sale-receipt number, never its id.
       - name: Statement references against the INSTALLED app (invoice number, not the sale receipt, not an id)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/ux-ref-numbers.mjs
 
       - name: Whish Money at the till against the INSTALLED app (reference + confirmation, duplicate refused, cash intact)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/whish-sale.mjs
 
       # Operator accounts (migration 8). Placed immediately after the smoke test because it is about
       # the DOOR: mandatory setup, the two roles, and a cashier reaching window.pos directly.
       - name: Operator accounts against the INSTALLED app (setup, two roles, direct-bridge refusals)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/operator-accounts.mjs
 
       - name: Local catalog import (synthetic Arabic CSV) against the INSTALLED app
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/catalog-import.mjs
 
       - name: Offline product management against the INSTALLED app (bilingual, RTL/LTR, screenshots)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/product-management.mjs
 
@@ -178,7 +260,9 @@ jobs:
       # the cart, its total and the product search exactly as they were. No DOM-less unit test can
       # assert that React kept its state across a panel opening.
       - name: Customer directory against the INSTALLED app (owner, cashier, cart survival, restart)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/customers.mjs
 
@@ -188,47 +272,65 @@ jobs:
       # here and no unit test can see it — they run against a model codec by necessity. So this runs
       # before the two scripts that depend on it, and its failure stops the gate early.
       - name: Photo codec premises re-measured in the INSTALLED app
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/photo-codec.mjs
 
       - name: Desktop product photo against the INSTALLED app (real files through the real picker)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/product-photo.mjs
 
       - name: Product Master against the INSTALLED app (thumbnails, sections, categories, barcode, screenshots)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/product-master.mjs
 
       - name: Online Catalogue export against the INSTALLED app (three origins, package on disk)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/online-catalog.mjs
 
       - name: Phone entry against the INSTALLED app (QR decoded from the screen, LAN save, screenshots)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/phone-entry.mjs
 
       - name: Manual invoice against the INSTALLED app (draft -> finalize -> review -> PDF -> restart)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/manual-invoice.mjs
 
       - name: Safe draft exit against the INSTALLED app (save -> leave -> reopen -> restart -> discard)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/invoice-drafts.mjs
 
       - name: Invoice line UNIT control against the INSTALLED app (dropdown + Other, survives finalize)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/invoice-units.mjs
 
       - name: Invoice LOGO frozen and embedded in the PDF (INSTALLED app)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/invoice-logo.mjs
 
@@ -236,16 +338,21 @@ jobs:
       # lock with an in-flight burst, a SIMULATED mid-engine interruption, a damaged journal, and a
       # REAL Windows file lock. Its evidence JSON and screenshots land in e2e-output/ (uploaded below).
       - name: Full backup and restore against the INSTALLED app (relaunch, lock, interruption, file lock)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/backup-restore.mjs
 
       - name: Startup failure is visible and leaves the ledger untouched (INSTALLED app)
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $env:E2E_EXECUTABLE = $env:INSTALLED_EXE
           node e2e/startup-failure.mjs
 
       - name: Auto-start registered by the installed app
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
           $run = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name AlzabtPOS -ErrorAction SilentlyContinue
           if (-not $run) { throw "Auto-start entry AlzabtPOS not found in HKCU Run" }
@@ -256,7 +363,10 @@ jobs:
           if (@($all).Count -ne 1) { throw "Expected exactly one auto-start entry, found $(@($all).Count)" }
 
       - name: Silent uninstall cleans up
+        id: uninstall
+        if: ${{ success() && steps.install.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           Get-Process -Name "Alzabt POS" -ErrorAction SilentlyContinue | Stop-Process -Force
           $uninstaller = Get-ChildItem $env:INSTALL_DIR -Filter "Uninstall*.exe" | Select-Object -First 1
           if (-not $uninstaller) { throw "Uninstaller not found" }
@@ -276,6 +386,8 @@ jobs:
       # 6699f97 (offline product management — schema v3, manual products, Arabic by default; the
       # last build before migration 4, and so the one a real shop would be upgrading FROM).
       - name: Build previous releases for the upgrade test
+        id: oldbuilds
+        if: ${{ success() && steps.uninstall.outcome == 'success' }}
         run: |
           # 69f1a22 is the REAL legal v5 main (migration 5 merged); 6e3984f is the REAL released v6
           # main (migration 6, manual invoices). b18b5b4 is the REAL released v7 main — the unit
@@ -298,7 +410,10 @@ jobs:
           }
 
       - name: "Upgrade A: Gate 2.1 (schema v2) -> this build, real %APPDATA% profile"
+        id: upA
+        if: ${{ success() && steps.oldbuilds.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           Write-Host "Real profile: $posProfile"
           if (Test-Path (Join-Path $posProfile "alzabt-pos-ledger.sqlite")) { throw "Real profile already has a ledger before the upgrade test" }
@@ -328,7 +443,10 @@ jobs:
           Remove-Item $posProfile -Recurse -Force
 
       - name: "Upgrade B: field-pilot (schema v3, imported catalog) -> this build, real %APPDATA% profile"
+        id: upB
+        if: ${{ success() && steps.upA.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           $old = Get-ChildItem ..\old-24bdc22\release -Filter "*Setup*.exe" | Select-Object -First 1
           $p = Start-Process -FilePath $old.FullName -ArgumentList "/S" -Wait -PassThru
@@ -351,7 +469,10 @@ jobs:
           Write-Host "Final uninstall: app removed, ledger kept in $posProfile"
 
       - name: "Upgrade C: product management (schema v3, manual products) -> this build, real %APPDATA% profile"
+        id: upC
+        if: ${{ success() && steps.upB.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           # Scenario B keeps its ledger deliberately, so clear the profile before this one seeds.
           if (Test-Path $posProfile) { Remove-Item $posProfile -Recurse -Force }
@@ -371,7 +492,10 @@ jobs:
           Get-ChildItem $posProfile -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - name: "Upgrade D: canonical current main (schema v4, exact quantity) -> this build, real %APPDATA% profile"
+        id: upD
+        if: ${{ success() && steps.upC.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           if (Test-Path $posProfile) { Remove-Item $posProfile -Recurse -Force }
           # 68fdf03 is the canonical main installer a shop would really be upgraded from.
@@ -392,7 +516,10 @@ jobs:
           Get-ChildItem $posProfile -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - name: "Upgrade E: real legal v5 main (69f1a22, schema v5) -> this build · MANUAL INVOICES"
+        id: upE
+        if: ${{ success() && steps.upD.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           if (Test-Path $posProfile) { Remove-Item $posProfile -Recurse -Force }
           # The real v5 installer — the build a shop would be upgraded FROM for this feature.
@@ -413,7 +540,10 @@ jobs:
           Get-ChildItem $posProfile -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - name: "Upgrade F: real released v6 main (6e3984f, schema v6) -> this build · INVOICE SALES"
+        id: upF
+        if: ${{ success() && steps.upE.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           if (Test-Path $posProfile) { Remove-Item $posProfile -Recurse -Force }
           # 🔴 The build the shop ran until b18b5b4 shipped. Kept because it is the one that carries
@@ -436,7 +566,10 @@ jobs:
           Get-ChildItem $posProfile -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - name: "Upgrade G: real released v7 main (b18b5b4, schema v7) -> this build · OPERATOR ACCOUNTS"
+        id: upG
+        if: ${{ success() && steps.upF.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           $posProfile = Join-Path $env:APPDATA "Alzabt POS"
           if (Test-Path $posProfile) { Remove-Item $posProfile -Recurse -Force }
           # 🔴 THE BUILD THE SHOP IS RUNNING TODAY (b18b5b4), so v7 -> v8 is the ONLY upgrade path a
@@ -460,7 +593,10 @@ jobs:
           Get-ChildItem $posProfile -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
 
       - name: "Rollback: OLD EXE ALONE IS NOT ROLLBACK (v7 refuses v8, then snapshot + v7 EXE)"
+        id: rollback
+        if: ${{ success() && steps.upG.outcome == 'success' }}
         run: |
+          node e2e/ci-host-guard.mjs; if ($LASTEXITCODE -ne 0) { throw "ISO-1 host guard refused" }
           # Continues on the SAME profile scenario G just migrated to v8. Three phases, and the
           # installs between them are the point: this is the sequence a shop would actually perform
           # on a bad upgrade day.
@@ -495,6 +631,18 @@ jobs:
           $p = Start-Process -FilePath "${{ steps.installer.outputs.path }}" -ArgumentList "/S" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "reinstalling this build after the rollback proof exit $($p.ExitCode)" }
           Write-Host "Reinstalled this build; the rolled-back v7 ledger stays in place for inspection."
+
+      - name: Failure diagnostics (READ-ONLY; runs only when an earlier step failed)
+        if: failure()
+        run: |
+          # Reports state only. It ends no process, removes nothing, installs nothing and launches no app.
+          Write-Host "Alzabt POS processes still running:"
+          Get-Process | Where-Object ProcessName -eq "Alzabt POS" | Select-Object Id, StartTime | Format-Table -AutoSize | Out-String | Write-Host
+          $run = Get-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          Write-Host "HKCU Run values mentioning Alzabt: $(@($run.GetValueNames() | Where-Object { $_ -like '*lzabt*' }) -join ', ')"
+          Write-Host "Installed executable present: $(if ($env:INSTALLED_EXE) { Test-Path -LiteralPath $env:INSTALLED_EXE } else { 'not installed by this job' })"
+          $posProfile = Join-Path $env:APPDATA "Alzabt POS"
+          Write-Host "Default profile present: $(Test-Path -LiteralPath $posProfile)"
 
       - name: Upload E2E screenshots
         if: always()
