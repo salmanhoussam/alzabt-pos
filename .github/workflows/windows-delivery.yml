@@ -83,12 +83,29 @@ jobs:
           Assert-Absent (Join-Path $env:LOCALAPPDATA "Programs\alzabt-pos")
           Assert-Absent (Join-Path $env:ProgramFiles "Alzabt POS")
           Assert-Absent (Join-Path ${env:ProgramFiles(x86)} "Alzabt POS")
+          # >>> registry helpers (M5, corrected after run 47186063356: a fresh runner has NO per-user Uninstall key at all)
+          # A registry key that does not exist holds no entries. ONLY "not found" (ItemNotFoundException) is read as an
+          # empty list; access denied, security and every other error still stop the step.
+          function Get-RegistryKeyOrNull([string]$key) {
+            try { Get-Item -LiteralPath $key -ErrorAction Stop }
+            catch [System.Management.Automation.ItemNotFoundException] { $null }
+          }
+          function Get-AlzabtUninstallEntries([string]$key) {
+            if ($null -eq (Get-RegistryKeyOrNull $key)) { return @() }
+            @(Get-ChildItem -LiteralPath $key -ErrorAction Stop | Where-Object { "$($_.GetValue('DisplayName'))" -like "*Alzabt*" })
+          }
+          function Get-AlzabtRunValues([string]$key) {
+            $k = Get-RegistryKeyOrNull $key
+            if ($null -eq $k) { return @() }
+            @($k.GetValueNames() | Where-Object { $_ -like "*lzabt*" })
+          }
+          # <<< registry helpers
           foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
-            $hits = @(Get-ChildItem -LiteralPath $key -ErrorAction Stop | Where-Object { "$($_.GetValue('DisplayName'))" -like "*Alzabt*" })
+            $hits = @(Get-AlzabtUninstallEntries $key)
             if ($hits.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt uninstall entry already exists under $key" }
           }
           foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")) {
-            $names = @((Get-Item -LiteralPath $key -ErrorAction Stop).GetValueNames() | Where-Object { $_ -like "*lzabt*" })
+            $names = @(Get-AlzabtRunValues $key)
             if ($names.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt auto-start value already exists under $key" }
           }
           $startup = @()
