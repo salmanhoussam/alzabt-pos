@@ -23,6 +23,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { _electron as electron } from "playwright-core";
+import { E2E_PIN, E2E_CASHIER_TEMP_PIN, signIn } from "./_signin.mjs";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -52,10 +53,10 @@ const OWNER_NAME = "حسين رقا";
 // scrypt here runs ~41.8 ms/guess, so the whole four-digit space is ~418 s and an independent
 // review recovered the seeded owner's 1111 from its real salt in 46 s. These were 4321 / 5678 /
 // 1357 and every one of them is now refused as a new PIN — which this script proves below.
-const OWNER_PIN = "431987";
+const OWNER_PIN = E2E_PIN;
 const CASHIER_NAME = "جعفر صالح";
-const CASHIER_BOOTSTRAP = "567812";
-const CASHIER_PIN = "135790";
+const CASHIER_BOOTSTRAP = E2E_CASHIER_TEMP_PIN;
+const CASHIER_PIN = "431987";
 
 const log = (...a) => console.log("•", ...a);
 const assert = (cond, msg) => {
@@ -94,7 +95,11 @@ function writeLedger(sql) {
 async function open() {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...EXTRA_ARGS, ...APP_ARGS], env });
   const page = await app.firstWindow();
-  await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+  await page.waitForSelector('[data-testid="welcome-screen"], [data-testid="select-cashier"]', { timeout: 30000 });
+  if (await page.locator('[data-testid="welcome-screen"]').count()) {
+    await page.locator('[data-testid="welcome-login"]').click();
+    await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+  }
   return { app, page };
 }
 
@@ -181,92 +186,40 @@ assert(beforeLogin.ok === false, "listOperators is refused with no session at al
 assert(beforeLogin.error.code === "NOT_LOGGED_IN", `and the reason is NOT_LOGGED_IN (${beforeLogin.error.code})`);
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
-// 2 · Mandatory setup stands between the bootstrap PIN and the till
-// ════════════════════════════════════════════════════════════════════════════════════════════════
-// ════════════════════════════════════════════════════════════════════════════════════════════════
-// 🔴 OWNER SETUP REQUIRED — nobody else may enter, on the real installed app
-// ════════════════════════════════════════════════════════════════════════════════════════════════
-// The published bootstrap credentials make an unclaimed terminal claimable by whoever reaches it
-// first, and whoever claims the owner row sets its PIN permanently with no in-product recovery. So
-// the second account cannot sign in, cannot reach setup, and learns nothing — until the owner has
-// claimed the installation. Proven here with the CORRECT credential for cashier-02, which is the
-// only version of this test that means anything.
-await page.getByRole("button", { name: "Cashier Two" }).click();
-await keypad(page, "2222");
-await page.waitForSelector(".login .error", { timeout: 20000 });
-{
-  const shown = (await page.locator(".login .error").innerText()).trim();
-  assert(/owner|المالك/.test(shown), `the refusal explains the ceremony rather than blaming the PIN ("${shown}")`);
-  assert((await page.locator('[data-testid="setup-screen"]').count()) === 0, "🔴 and it does NOT reach setup");
-  assert((await page.locator('[data-testid="cart"]').count()) === 0, "nor the till");
+// 2 · A fresh installation rejects both published PINs and uses new-shop enrollment.
+// Both attempts reach the main-process login boundary; they must not arm setup or a session.
+for (const [cashierId, pin] of [["cashier-01", "1111"], ["cashier-02", "2222"]]) {
+  const r = await direct(page, "login", { cashierId, pin });
+  assert(r.ok === false && r.error.code === "INVALID_CREDENTIALS", `published PIN is refused generically for ${cashierId}`);
 }
-// And through the bridge, with no session, the same refusal by code.
-{
-  const r = await direct(page, "login", { cashierId: "cashier-02", pin: "2222" });
-  assert(r.ok === false, "🔴 the same refusal through window.pos.login directly");
-  assert(r.error.code === "OWNER_SETUP_REQUIRED", `  …as OWNER_SETUP_REQUIRED (${r.error.code})`);
-}
-// A WRONG PIN still answers the generic refusal — the state is not an enumeration oracle.
-{
-  const r = await direct(page, "login", { cashierId: "cashier-02", pin: "999999" });
-  assert(r.ok === false && r.error.code !== "OWNER_SETUP_REQUIRED",
-    `a wrong PIN learns nothing about the terminal's state (${r.error.code})`);
-}
-await page.screenshot({ path: SHOTS + "OP0-owner-setup-required.png" });
-
-await page.locator('[data-testid="change-cashier"]').click().catch(() => {});
-await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 20000 });
-await page.getByRole("button", { name: "Cashier One" }).click();
-await keypad(page, "1111");
-await page.waitForSelector('[data-testid="setup-screen"]', { timeout: 30000 });
-await page.screenshot({ path: SHOTS + "OP1-mandatory-setup.png" });
-assert(true, "the bootstrap PIN opens MANDATORY SETUP, not the till");
-assert((await page.locator('[data-testid="cart"]').count()) === 0, "the till is not rendered behind it");
-assert((await page.locator('[data-testid="setup-no-skip"]').count()) === 1, "the screen says there is no way to skip");
-
-// There is no session yet, so every other channel must still refuse.
 const duringSetup = await direct(page, "getCatalog");
-assert(duringSetup.ok === false && duringSetup.error.code === "NOT_LOGGED_IN",
-  `a setup ticket is NOT a session — getCatalog is still refused (${duringSetup.error.code})`);
+assert(duringSetup.ok === false && duringSetup.error.code === "NOT_LOGGED_IN", "refused PINs create no session");
+const bogusTicket = await direct(page, "completeBootstrapSetup", { ticket: "f".repeat(48), name: "x", pin: "4321" });
+assert(bogusTicket.ok === false && bogusTicket.error.code === "SETUP_REQUIRED", "a bogus setup ticket is refused before the PIN is considered");
 
-// A mismatched confirmation and a too-short PIN are refused by the screen before any call.
-await page.locator('[data-testid="setup-pin"]').fill(OWNER_PIN);
-await page.locator('[data-testid="setup-confirm"]').fill("9999");
-await page.waitForSelector('[data-testid="setup-mismatch"]');
-assert(await page.locator('[data-testid="setup-submit"]').isDisabled(), "a mismatched confirmation cannot be submitted");
-await page.locator('[data-testid="setup-pin"]').fill("12");
-await page.locator('[data-testid="setup-confirm"]').fill("12");
-await page.waitForSelector('[data-testid="setup-pin-invalid"]');
-assert(await page.locator('[data-testid="setup-submit"]').isDisabled(), "a 2-digit PIN cannot be submitted");
-
-// 🔴 FOUR DIGITS IS THE REAL BOUNDARY, and the one a shop would actually try: it is what the
-// bootstrap credential looks like. Refused by the screen, and — because a screen is not a rule —
-// refused by the service when the bridge is called directly with the live setup ticket.
-await page.locator('[data-testid="setup-pin"]').fill("4321");
-await page.locator('[data-testid="setup-confirm"]').fill("4321");
-await page.waitForSelector('[data-testid="setup-pin-invalid"]');
-assert(await page.locator('[data-testid="setup-submit"]').isDisabled(), "🔴 a 4-digit PIN cannot be submitted either");
-{
-  const ticket = await page.evaluate(() => document.querySelector('[data-testid="setup-screen"]') && null);
-  // The renderer holds the ticket in React state, so it is not readable from the DOM. Call the
-  // channel with a deliberately wrong ticket: INVALID_PIN must not be what comes back, because the
-  // ticket is checked first — this asserts the ORDER, so the next check proves the PIN rule itself.
-  const r = await direct(page, "completeBootstrapSetup", { ticket: "f".repeat(48), name: "x", pin: "4321" });
-  assert(r.ok === false, "a bogus ticket is refused");
-  assert(r.error.code === "SETUP_REQUIRED", `  …on the TICKET, before the PIN is even read (${r.error.code})`);
-  void ticket;
+// Exercise first-run form validation, then use the shared supported enrollment helper.
+await page.locator('[data-testid="welcome-back"]').click();
+await page.locator('[data-testid="welcome-create"]').click();
+await page.waitForSelector('[data-testid="new-shop-screen"]');
+await page.locator('[data-testid="new-shop-name"]').fill(OWNER_NAME);
+await page.locator('[data-testid="new-shop-pin"]').fill(OWNER_PIN);
+await page.locator('[data-testid="new-shop-confirm"]').fill("9999");
+await page.waitForSelector('[data-testid="new-shop-mismatch"]');
+assert(await page.locator('[data-testid="new-shop-submit"]').isDisabled(), "a mismatched confirmation cannot be submitted");
+for (const pin of ["12", "4321"]) {
+  await page.locator('[data-testid="new-shop-pin"]').fill(pin);
+  await page.locator('[data-testid="new-shop-confirm"]').fill(pin);
+  await page.waitForSelector('[data-testid="new-shop-pin-invalid"]');
+  assert(await page.locator('[data-testid="new-shop-submit"]').isDisabled(), `a ${pin.length}-digit PIN cannot be submitted`);
 }
-
-/** The claim instant, captured here so section 7 can prove it was never rewritten. */
+const weakEnrollment = await direct(page, "enrollOwner", { name: OWNER_NAME, pin: "4321" });
+assert(weakEnrollment.ok === false && weakEnrollment.error.code === "INVALID_PIN", "the main process refuses weak enrollment PINs");
+await page.locator('[data-testid="new-shop-back"]').click();
+assert((await signIn(page, "Cashier One")) === "enrolled", "owner enrolled through the supported new-shop flow");
+// Preserve the later name/snapshot checks through the ordinary owner-only bridge.
+const renamed = await direct(page, "renameOperator", { operatorId: "cashier-01", name: OWNER_NAME });
+assert(renamed.ok === true, "the enrolled owner sets the name used by the snapshot tests");
 let claimedAt = null;
-
-// The real thing: a real name and a credential nobody else knows.
-await page.locator('[data-testid="setup-name"]').fill(OWNER_NAME);
-await page.locator('[data-testid="setup-pin"]').fill(OWNER_PIN);
-await page.locator('[data-testid="setup-confirm"]').fill(OWNER_PIN);
-await page.locator('[data-testid="setup-submit"]').click();
-await page.waitForSelector('[data-testid="cart"]', { timeout: 30000 });
-assert(true, "setup completes and lands on the till");
 
 {
   const row = ledger((_all, get) => get("SELECT name, role, must_reset_pin AS flag FROM operators WHERE id = 'cashier-01'"));
@@ -289,7 +242,7 @@ assert(true, "setup completes and lands on the till");
 {
   const rows = ledger((all) => all("SELECT event_type AS t, changed_json AS j FROM audit_events WHERE entity_type = 'operator' ORDER BY seq"));
   const types = rows.map((r) => r.t).join(",");
-  assert(types === "OPERATOR_RENAMED,OPERATOR_PIN_RESET", `setup wrote exactly the rename and the PIN reset (${types})`);
+  assert(types === "OPERATOR_PIN_RESET,OPERATOR_DEACTIVATED,OPERATOR_RENAMED", `enrollment and rename wrote exactly the expected three events (${types})`);
 
   // 🔴 ASSERTED ON THE PAYLOAD'S KEYS, NOT ON THE WHOLE ROW — and this is the SECOND time this
   // exact mistake has been made in this repository. A blanket /pin_/ over the serialised row
@@ -406,6 +359,11 @@ await page.getByRole("button", { name: CASHIER_NAME }).click();
 await keypad(page, CASHIER_BOOTSTRAP);
 await page.waitForSelector('[data-testid="setup-screen"]', { timeout: 30000 });
 assert(true, "a newly created operator must also set their own PIN before selling");
+assert((await page.locator('[data-testid="cart"]').count()) === 0, "cashier setup does not render the till");
+assert((await page.locator('[data-testid="setup-no-skip"]').count()) === 1, "cashier setup cannot be skipped");
+const cashierSetupCatalog = await direct(page, "getCatalog");
+assert(cashierSetupCatalog.ok === false && cashierSetupCatalog.error.code === "NOT_LOGGED_IN", "a cashier setup ticket is not a session");
+await page.screenshot({ path: SHOTS + "OP1-mandatory-setup.png" });
 await page.locator('[data-testid="setup-pin"]').fill(CASHIER_PIN);
 await page.locator('[data-testid="setup-confirm"]').fill(CASHIER_PIN);
 await page.locator('[data-testid="setup-submit"]').click();
@@ -756,6 +714,16 @@ await page.waitForFunction(() => !document.querySelector('[data-testid="ops-dial
     "🔴 and the PIN the owner chose no longer works at all",
   );
 }
+
+// The previous rejected temporary PIN was attempt one. Four more wrong attempts lock this
+// synthetic operator, and even the correct final PIN must not bypass that lock.
+for (let attempt = 2; attempt <= 5; attempt++) {
+  const r = await direct(page, "login", { cashierId: "cashier-01", pin: "000000" });
+  const expected = attempt === 5 ? "CASHIER_LOCKED" : "INVALID_CREDENTIALS";
+  assert(r.ok === false && r.error.code === expected, `wrong PIN attempt ${attempt} gives ${expected}`);
+}
+const locked = await direct(page, "login", { cashierId: "cashier-01", pin: "778899" });
+assert(locked.ok === false && locked.error.code === "CASHIER_LOCKED", "the correct PIN cannot bypass the lockout");
 
 await app.close();
 log("");
