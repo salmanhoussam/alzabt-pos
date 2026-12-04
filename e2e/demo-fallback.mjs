@@ -12,6 +12,7 @@
 // Offline: nothing here opens a network connection. Real exit codes; screenshots in e2e-output/.
 import { _electron as electron } from "playwright-core";
 import { signIn } from "./_signin.mjs";
+import { expectEntryScreen } from "./_entryScreen.mjs";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -47,10 +48,14 @@ function baseEnv(userData, demo) {
   return env;
 }
 
-async function launch(userData, demo) {
+// C7: every launch states the screen it must open on. A brand-new profile opens on the first-run Welcome (the owner
+// is enrolled by `signIn`); a relaunch of the profile enrolled in B opens on the cashier list. This used to wait for
+// the cashier list on every launch, which the two brand-new launches can never show (third GitHub run 47324803476,
+// same defect as crash-recovery D). Either screen in the wrong place fails — nothing is loosened.
+async function launch(userData, demo, expected) {
   const app = await electron.launch({ executablePath: ELECTRON, args: [...EXTRA_ARGS, ...APP_ARGS], env: baseEnv(userData, demo) });
   const page = await app.firstWindow();
-  await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+  await expectEntryScreen(page, expected);
   return { app, page };
 }
 
@@ -74,7 +79,7 @@ const cards = (page) => page.locator("button.product");
 // ── A · merchant default ──────────────────────────────────────────────────────────────────────
 {
   const p = profile();
-  const { app, page } = await launch(p.userData, false);
+  const { app, page } = await launch(p.userData, false, "welcome"); // a brand-new profile
   await signIn(page, "Cashier One", "1111");
   await testid(page, "sell-empty-catalog").waitFor({ state: "visible", timeout: 30000 });
   assert((await testid(page, "sell-empty-catalog").getAttribute("data-role")) === "owner", "A: the owner gets the owner's empty-state guidance");
@@ -113,7 +118,7 @@ const cards = (page) => page.locator("button.product");
 // ── B · explicit demo on an empty ledger ─────────────────────────────────────────────────────
 const demoProfile = profile();
 {
-  const { app, page } = await launch(demoProfile.userData, true);
+  const { app, page } = await launch(demoProfile.userData, true, "welcome"); // a brand-new profile
   await signIn(page, "Cashier One", "1111");
   await testid(page, "demo-banner").waitFor({ state: "visible", timeout: 30000 });
   assert((await testid(page, "demo-banner").innerText()).includes("وضع العرض التجريبي"), "B: the permanent demo banner is shown in Arabic");
@@ -136,7 +141,7 @@ const demoProfile = profile();
   await app.close();
 }
 {
-  const { app, page } = await launch(demoProfile.userData, true);
+  const { app, page } = await launch(demoProfile.userData, true, "login"); // relaunch: enrolled in B
   await signIn(page, "Cashier One", "1111");
   await testid(page, "demo-banner").waitFor({ state: "visible", timeout: 30000 });
   assert((await cards(page).count()) === 8, "B: after a relaunch the demo profile is still a demo, warning shown (its own sample sales are not merchant data)");
@@ -147,7 +152,7 @@ const demoProfile = profile();
 
 // ── C · the switch cannot turn a shop into a demo ────────────────────────────────────────────
 {
-  const { app, page } = await launch(demoProfile.userData, true);
+  const { app, page } = await launch(demoProfile.userData, true, "login"); // relaunch: enrolled in B
   await signIn(page, "Cashier One", "1111");
   const made = await page.evaluate(() =>
     window.pos.createProduct({ draft: { nameAr: "صنف حقيقي", nameEn: "Real item", sku: "DF-REAL-1", price: "3.00", baseUnit: "piece" } }),
@@ -155,7 +160,7 @@ const demoProfile = profile();
   assert(made.ok, `C: the owner creates a real product (${JSON.stringify(made.ok ? made.data.id : made)})`);
   await app.close();
 
-  const r = await launch(demoProfile.userData, true);
+  const r = await launch(demoProfile.userData, true, "login"); // relaunch: enrolled in B
   await signIn(r.page, "Cashier One", "1111");
   await r.page.locator("button.product").first().waitFor({ state: "visible", timeout: 30000 });
   assert((await testid(r.page, "demo-banner").count()) === 0, "🔴 C: with a real product the switch is IGNORED — no banner");
@@ -175,7 +180,7 @@ const demoProfile = profile();
   await r.page.screenshot({ path: SHOTS + "DF-C-all-inactive-empty.png" });
   await r.app.close();
 
-  const again = await launch(demoProfile.userData, true);
+  const again = await launch(demoProfile.userData, true, "login"); // relaunch: enrolled in B
   await signIn(again.page, "Cashier One", "1111");
   await testid(again.page, "sell-empty-catalog").waitFor({ state: "visible", timeout: 30000 });
   assert((await testid(again.page, "demo-banner").count()) === 0 && (await cards(again.page).count()) === 0, "🔴 C: a relaunch WITH the switch stays empty — an inactive product is still merchant data");

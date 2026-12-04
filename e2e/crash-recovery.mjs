@@ -27,6 +27,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
 import { signIn } from "./_signin.mjs";
+import { expectEntryScreen } from "./_entryScreen.mjs";
 import { createOwned, endOwned, identifyStartedNear, identifyTree, stillRunning } from "./_owned.mjs";
 import { observedSyntheticLockRefusal } from "./_crashRefusal.mjs";
 
@@ -272,8 +273,13 @@ for (const [name, action] of [
     () => readDiag(diagFile).some((e) => e.event === "window-ready"),
     30000,
   );
+  // C7 (third GitHub run 47324803476, D failed here): this profile is brand new, so the app correctly opens on the
+  // first-run Welcome screen, never on the cashier list this line used to wait for. The diagnostics proved it: the
+  // ledger opened, the window was ready, and the page WAS Welcome. The wait now expects exactly that screen (the cashier
+  // list here would itself be a failure); `signIn` below enrolls the owner through «محل جديد». Every D assertion after
+  // it — the real sale, the kill of the proven main process, recovery, and `sales === 1` — is unchanged.
   try {
-    await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
+    await expectEntryScreen(page, "welcome");
   } catch (err) {
     const dom = await page.evaluate(() => document.getElementById("root")?.innerHTML?.slice(0, 2000) ?? "NO ROOT");
     const url = page.url();
