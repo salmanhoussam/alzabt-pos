@@ -335,13 +335,32 @@ await app.close();
     // where that boundary is proven, column by column, on a real migrated ledger.
     const operatorRows = rows.filter((r) => r.entity_type === "operator");
     const otherRows = rows.filter((r) => r.entity_type !== "operator");
+    // 🔴 TRANSITION (C9, GitHub run 47343947963). Was: exactly ONE operator row, OPERATOR_PIN_RESET — the trail of the
+    // retired «1111 → mandatory setup» path. Since C1 (5381ee0) `signIn` reaches a fresh shop ONLY through «محل جديد»
+    // (OperatorService.enrollOwner, O-1 P1), which writes, in one transaction and in this order: the owner's own PIN
+    // (OPERATOR_PIN_RESET on cashier-01) and the retirement of the seeded «Cashier Two», whose published PIN is public
+    // (OPERATOR_DEACTIVATED on cashier-02, D-O2). No OPERATOR_RENAMED: the helper keeps the name «Cashier One». The same
+    // pair is pinned in tests/application/ownerEnrollment.test.ts and manual-invoice.mjs:524. The total is NAMED, never
+    // loosened: event, target and order are exact, and anything extra or missing fails.
+    const operatorTrail = operatorRows.map((r) => `${r.event_type}:${r.entity_id}`);
     assert(
-      operatorRows.length === 1 && operatorRows[0].event_type === "OPERATOR_PIN_RESET",
-      `mandatory setup left exactly one operator row (${operatorRows.map((r) => r.event_type).join(",")})`,
+      JSON.stringify(operatorTrail) === JSON.stringify(["OPERATOR_PIN_RESET:cashier-01", "OPERATOR_DEACTIVATED:cashier-02"]),
+      `owner enrollment left exactly its two operator rows, in order (${operatorTrail.join(",")})`,
     );
     assert(
+      operatorRows.every((r) => JSON.parse(r.metadata_json ?? "{}").origin === "owner_enrollment"),
+      `both operator rows say WHY: owner_enrollment (${operatorRows.map((r) => r.metadata_json).join(" | ")})`,
+    );
+    {
+      const retired = JSON.parse(operatorRows[1].changed_json ?? "{}");
+      assert(
+        Number(retired.is_active?.before) === 1 && Number(retired.is_active?.after) === 0,
+        `the retirement of «Cashier Two» is recorded as active 1 -> 0 (${JSON.stringify(retired)})`,
+      );
+    }
+    assert(
       operatorRows.every((r) => r.actor_tier === "owner"),
-      `an operator event records the REAL role, known since migration 8 (${operatorRows[0].actor_tier})`,
+      `an operator event records the REAL role, known since migration 8 (${operatorRows.map((r) => r.actor_tier).join(",")})`,
     );
     // 🔴 The composition, not a hand-counted total. My first version said `length === 3` and the
     // gate answered "unspecified,unspecified,unspecified,unspecified" — four, because this script
