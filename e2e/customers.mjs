@@ -491,7 +491,8 @@ try {
     // 🔴 TRANSITION 17 -> 18 with migration 18 (external_receipt_allocation). The old value was 17.
     // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
     // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
-    assert(n("SELECT max(version) AS n FROM schema_migrations") === 20, "the installed app's ledger is at schema v20");
+    // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity). The old value was 20.
+    assert(n("SELECT max(version) AS n FROM schema_migrations") === 21, "the installed app's ledger is at schema v21");
     assert(n("SELECT count(*) AS n FROM parties") === 5, "five party rows, and no more");
     assert(n("SELECT count(*) AS n FROM party_contact_history") === 0, "and zero contact-history rows — nothing was edited");
     assert(n("SELECT count(*) AS n FROM sales") === 0, "🔴 and still not one sale, obligation or payment anywhere");
@@ -842,7 +843,8 @@ try {
     // 🔴 TRANSITION 17 -> 18 with migration 18 (external_receipt_allocation). The old value was 17.
     // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
     // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
-    assert(n("SELECT count(*) AS n FROM schema_migrations") === 20, "the ledger is still at schema v20");
+    // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity). The old value was 20.
+    assert(n("SELECT count(*) AS n FROM schema_migrations") === 21, "the ledger is still at schema v21");
     db.close();
   }
 

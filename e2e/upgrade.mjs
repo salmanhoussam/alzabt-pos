@@ -51,7 +51,9 @@
 // subset (tracked as forbidden-uses-real-profile in e2e/store-uat-subset.json).
 import { requireIsolatedAccount } from "./_isolation.mjs";
 requireIsolatedAccount();
-const SCHEMA = 19;
+// 🔴 TRANSITION 19 -> 21 (migrations 20 advance_safety_attempts_voids and 21 invoice_confirmed_request_identity).
+// The old value was 19: this pin was already one migration stale before migration 21 landed.
+const SCHEMA = 21;
 
 import { _electron as electron } from "playwright-core";
 import { spawn, execFileSync } from "node:child_process";
