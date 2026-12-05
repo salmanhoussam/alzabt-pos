@@ -93,6 +93,7 @@
       "shortcutName": "Alzabt POS SG1",
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
+      "script": "build/installer-hold.nsi",
       "artifactName": "Alzabt-POS-SG1-Setup-${version}.${ext}"
     },
     "publish": null

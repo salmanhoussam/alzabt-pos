@@ -10,8 +10,8 @@
 ;
 ; Phase 1: never proceed to the template's old-uninstaller or file extraction until the final
 ; destination, registry and profile preflight has been implemented and reviewed. The template's
-; preInit is earlier than those actions, but it is NOT a complete no-write installer guard: the
-; template executes SetOutPath before preInit. Package/install evidence must verify that footprint.
+; stock template executes SetOutPath before preInit. The configured development hold script
+; invokes this hook without that template; compiled/runtime footprints still require verification.
 !macro preInit
   !ifndef BUILD_UNINSTALLER
     SetErrorLevel 1
