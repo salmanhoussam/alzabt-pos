@@ -74,6 +74,7 @@ import { type LedgerFs, planLedgerOpen, recordLedger } from "./ledgerGuard";
 import { type Logger, createFileLogger, nullLogger } from "./logger";
 import { SettingsStore, memorySettingsFs } from "./settingsStore";
 import { classifyStartupError, startupFailureMessage } from "./startupFailure";
+import { admitGeneration } from "./generationAdmission";
 
 const RENDERER_INDEX = join(__dirname, "..", "..", "renderer", "index.html");
 const RENDERER_URL = pathToFileURL(RENDERER_INDEX).toString();
@@ -877,6 +878,23 @@ if (!gotSingleInstanceLock) {
     console.error(`[pos] synthetic handover unavailable (${handoverReason || "gate:environment"}); exiting`);
     app.exit(1);
   } else {
+  let generationRefused = false;
+  if (app.isPackaged && !isOwnerPreviewBuild()) {
+    try {
+      if (process.platform !== "win32" || process.env.ALZABT_POS_USER_DATA) throw new Error("unsupported packaged profile");
+      admitGeneration({
+        appData: app.getPath("appData"),
+        expectedAppData: join(app.getPath("home"), "AppData", "Roaming"),
+        userData: app.getPath("userData"),
+      });
+    } catch (err) {
+      console.error("[pos] generation admission refused", err instanceof Error ? err.message : "unknown error");
+      generationRefused = true;
+    }
+  }
+  if (generationRefused) {
+    app.exit(1);
+  } else {
   const userDataOverride = syntheticEnvironment ? undefined : process.env.ALZABT_POS_USER_DATA;
   if (userDataOverride) app.setPath("userData", userDataOverride);
 
@@ -932,6 +950,7 @@ if (!gotSingleInstanceLock) {
     db?.close();
     db = null;
   });
+  }
   }
 }
 
@@ -1183,6 +1202,7 @@ function startTill(): void {
     restoreLock,
     backupRestore: createBackupRestoreActions({
       userDataDir: userData,
+      allowRestore: !app.isPackaged || isOwnerPreviewBuild(),
       ledger: () => db,
       appVersion: BUILD_INFO.version,
       now: () => new Date(),

@@ -63,7 +63,7 @@ describe("auto-start application", () => {
     expect(applyAutoStart({ ...base, app: f.app, store: f.store })).toEqual({ status: "registered" });
     expect(f.calls).toEqual([{ openAtLogin: true, name: AUTO_START_ENTRY_NAME, path: base.executablePath }]);
     expect(JSON.parse(f.files.get(base.markerPath)!)).toEqual({
-      entry: "AlzabtPOS",
+      entry: "AlzabtPOS-SG1",
       configuredAt: "2026-10-04T09:00:00.000Z",
     });
   });

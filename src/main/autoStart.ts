@@ -23,7 +23,7 @@
  * This module imports nothing from Electron so the decision logic is tested in plain Node.
  */
 
-export const AUTO_START_ENTRY_NAME = "AlzabtPOS";
+export const AUTO_START_ENTRY_NAME = "AlzabtPOS-SG1";
 export const AUTO_START_MARKER_FILE = "autostart.json";
 
 export interface AutoStartEnvironment {

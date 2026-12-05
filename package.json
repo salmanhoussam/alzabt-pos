@@ -1,6 +1,6 @@
 {
-  "name": "alzabt-pos",
-  "productName": "Alzabt POS",
+  "name": "alzabt-pos-sg1",
+  "productName": "Alzabt POS SG1",
   "version": "0.1.1",
   "private": true,
   "description": "Alzabt POS — local, offline-first Windows point of sale.",
@@ -45,8 +45,8 @@
     "vitest": "^5.0.3"
   },
   "build": {
-    "appId": "com.alzabt.pos",
-    "productName": "Alzabt POS",
+    "appId": "com.alzabt.pos.sg1",
+    "productName": "Alzabt POS SG1",
     "npmRebuild": false,
     "directories": {
       "output": "release"
@@ -88,9 +88,12 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
+      "guid": "1b772de9-c3cb-5d02-95d9-85ea757941b1",
+      "shortcutName": "Alzabt POS SG1",
+      "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
-      "artifactName": "Alzabt-POS-Setup-${version}.${ext}"
+      "artifactName": "Alzabt-POS-SG1-Setup-${version}.${ext}"
     },
     "publish": null
   },

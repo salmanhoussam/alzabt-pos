@@ -59,6 +59,8 @@ export interface BackupRestoreDeps {
   readonly log: Logger;
   readonly fs?: BackupFs;
   readonly migrations?: ReadonlyArray<Migration>;
+  /** SG1 restore is held until its generation binding and crash recovery are supported. */
+  readonly allowRestore?: boolean;
 }
 
 export interface BackupRestoreActions {
@@ -174,6 +176,7 @@ export function createBackupRestoreActions(deps: BackupRestoreDeps): BackupResto
     },
 
     inspectRestoreBackup() {
+      if (deps.allowRestore === false) throw new DomainError("NOT_AVAILABLE", "Restore is not available for this generation yet");
       // A new look always forgets the old one: consent can only ever be for the latest preview.
       previewed = null;
       const dir = deps.chooseFolder("restore-backup");
@@ -195,6 +198,7 @@ export function createBackupRestoreActions(deps: BackupRestoreDeps): BackupResto
     },
 
     applyRestore(req) {
+      if (deps.allowRestore === false) throw new DomainError("NOT_AVAILABLE", "Restore is not available for this generation yet");
       const p = previewed;
       if (!p) return { status: "refused", reason: "NO_PREVIEW", detail: null };
       if (req.manifestSha256 !== p.manifestSha256) return { status: "refused", reason: "PREVIEW_MISMATCH", detail: null };
