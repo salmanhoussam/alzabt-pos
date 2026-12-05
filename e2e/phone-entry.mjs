@@ -28,6 +28,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { _electron as electron } from "playwright-core";
+import { savePhoneArtifact, redactPhoneDiagnostic } from "./phone-artifact-privacy.mjs";
 import { signIn } from "./_signin.mjs";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -47,6 +48,9 @@ const EXTRA_ARGS = process.platform === "linux" && process.getuid?.() === 0 ? ["
 const home = mkdtempSync(join(tmpdir(), "pos-e2e-phone-"));
 const env = { ...process.env, ALZABT_POS_USER_DATA: join(home, "userData") };
 
+// Protect diagnostics even when an unexpected error contains a URL or a bare token.
+const originalLog = console.log.bind(console);
+console.log = (...args) => originalLog(...args.map(redactPhoneDiagnostic));
 const log = (...a) => console.log("•", ...a);
 let step = 0;
 let failures = 0;
@@ -158,7 +162,7 @@ async function phoneUpload(url, path, file, type) {
  * readable by anyone who can see the run, and a diagnostic that leaks the thing the whole slice
  * exists to protect would be a worse defect than the one it is chasing.
  */
-const redact = (text) => String(text).replace(/\/m\/[0-9a-f]{16,}/gi, "/m/<token>");
+const redact = redactPhoneDiagnostic;
 
 /** A bounded, sanitised record of what the phone page did. Diagnostics only — nothing asserts on it. */
 function recordPhone(phone) {
@@ -365,7 +369,7 @@ async function withPhoneWindow(app, url, body) {
     // nothing about a mobile failure — that gap is why two rounds of this went undiagnosed.
     // The original error is preserved and re-thrown either way.
     try {
-      await phone.screenshot({ path: SHOTS + "I2-DIAGNOSTIC-phone-failure.png", timeout: 15000 });
+      await savePhoneArtifact(phone, SHOTS + "I2-DIAGNOSTIC-phone-failure.png", reader.readBarcodes, { timeout: 15000 });
       console.log("  (phone window photographed to I2-DIAGNOSTIC-phone-failure.png)");
     } catch (shotErr) {
       console.log("  (the phone window could NOT be photographed: " + String(shotErr).split("\n")[0] + ")");
@@ -501,7 +505,7 @@ async function phoneHealth(app, phone, id) {
  */
 async function phoneShot(app, phone, id, name) {
   try {
-    await phone.screenshot({ path: SHOTS + name + ".png", timeout: 20000 });
+    await savePhoneArtifact(phone, SHOTS + name + ".png", reader.readBarcodes, { timeout: 20000 });
   } catch (err) {
     console.log(`  ✗ DIAGNOSTIC ${name}: ${String(err).split("\n")[0]}`);
     console.log("    phone window at the failed capture: " + JSON.stringify(await phoneHealth(app, phone, id)));
@@ -578,8 +582,9 @@ async function openPairing(page, shotName, opener) {
   // Give the SVG a frame to lay out before it is photographed.
   await page.waitForTimeout(400);
 
-  await page.screenshot({ path: SHOTS + shotName + ".png" });
-  const png = await qr.screenshot({ path: SHOTS + shotName + "-qr.png" });
+  // The actual on-screen QR is decoded in memory. Never persist its unredacted bytes.
+  const png = await qr.screenshot();
+  await savePhoneArtifact(page, SHOTS + shotName + ".png", reader.readBarcodes);
 
   const dialogText = (await dialog.innerText()).trim();
   const address = (await testid(page, "phone-address").innerText()).trim();
@@ -856,7 +861,7 @@ try {
   // The dialog's own success state, photographed BEFORE it is dismissed.
   const savedBanner = testid(page, "phone-dialog-saved");
   await savedBanner.waitFor({ state: "visible", timeout: 30000 });
-  await page.screenshot({ path: SHOTS + "H2-phone-saved-arabic.png" });
+  await savePhoneArtifact(page, SHOTS + "H2-phone-saved-arabic.png", reader.readBarcodes);
   const savedText = (await savedBanner.innerText()).trim();
   check(savedText.includes("تم إضافة الصنف من الهاتف"), `the dialog reports the save in Arabic ("${savedText}")`);
 
@@ -895,7 +900,7 @@ try {
   });
   check(thumb !== null, "🔴 the phone-uploaded photo appears as a thumbnail on the desktop row");
   check(thumb !== null && thumb.src.startsWith("data:image/"), `the thumbnail is a local data URL (${thumb?.src}…)`);
-  await page.screenshot({ path: SHOTS + "H3-desktop-list-after-phone-save.png" });
+  await savePhoneArtifact(page, SHOTS + "H3-desktop-list-after-phone-save.png", reader.readBarcodes);
 
   // ── 5 · Replay is refused and the listener is gone ───────────────────────────────────────────
   let replayRefused = false;
@@ -967,7 +972,7 @@ try {
 
   const editBanner = testid(page, "phone-dialog-saved");
   await editBanner.waitFor({ state: "visible", timeout: 30000 });
-  await page.screenshot({ path: SHOTS + "H5-phone-saved-edit-arabic.png" });
+  await savePhoneArtifact(page, SHOTS + "H5-phone-saved-edit-arabic.png", reader.readBarcodes);
   check(
     (await editBanner.innerText()).includes("تم تحديث الصنف من الهاتف"),
     "the dialog reports an UPDATE, with its own sentence — not the add message",
@@ -985,7 +990,7 @@ try {
   check(afterEdit.includes("معدّل"), "🔴 the edited product's new name appears in the desktop list");
   check(afterEdit.includes("99.00"), "with the price the phone submitted");
   check(afterEdit.includes("Alz-7781-A"), "🔴 the Code 128 barcode reached storage with its case intact");
-  await page.screenshot({ path: SHOTS + "H6-desktop-list-after-phone-edit.png" });
+  await savePhoneArtifact(page, SHOTS + "H6-desktop-list-after-phone-edit.png", reader.readBarcodes);
 
   // ── 6b · Restart durability: the phone's photo and barcode survive a real app restart ────────
   log("restarting the installed app to prove the phone's work is durable");
@@ -1011,7 +1016,7 @@ try {
     return img ? { ok: (img.getAttribute("src") ?? "").startsWith("data:image/"), w: img.naturalWidth } : null;
   });
   check(thumb2?.ok === true, "🔴 …and the phone-uploaded photo is still decoded and drawn after restart");
-  await page2.screenshot({ path: SHOTS + "I1-desktop-after-restart.png" });
+  await savePhoneArtifact(page2, SHOTS + "I1-desktop-after-restart.png", reader.readBarcodes);
   const pid1 = pidOf(restarted);
   await restarted.close().catch(() => undefined);
   log(`instance 2 pid=${pid1} after close: exitCode=${exitOf(restarted)}`);
@@ -1055,7 +1060,7 @@ try {
     closed = true; // connection refused — the port is shut
   }
   check(closed, "🔴 Cancel really closes the surface — the URL no longer serves");
-  await page.screenshot({ path: SHOTS + "H8-desktop-after-cancel.png" });
+  await savePhoneArtifact(page, SHOTS + "H8-desktop-after-cancel.png", reader.readBarcodes);
 
   // ── 7b · The WHOLE journey in a real browser, on its own session ─────────────────────────────
   //
@@ -1238,7 +1243,7 @@ try {
     );
     // Supplementary only — the whole form in one frame. It does not replace the focused shots,
     // whose point is that the state is legible at a readable size.
-    await phone.screenshot({ path: SHOTS + "I2-mobile-full-page.png", fullPage: true, timeout: 20000 });
+    await savePhoneArtifact(phone, SHOTS + "I2-mobile-full-page.png", reader.readBarcodes, { fullPage: true, timeout: 20000 });
 
     const bcWait = expectPost(phone, "/barcode");
     await phone.locator('[data-testid="phone-barcode-input"]').setInputFiles(
@@ -1282,7 +1287,7 @@ try {
 
   // The desktop dialog should now report the save and close cleanly.
   await testid(page, "phone-dialog-saved").waitFor({ state: "visible", timeout: 30000 });
-  await page.screenshot({ path: SHOTS + "I2-desktop-saved-from-ui.png" });
+  await savePhoneArtifact(page, SHOTS + "I2-desktop-saved-from-ui.png", reader.readBarcodes);
   await testid(page, "phone-dialog-close").click();
   await testid(page, "phone-dialog").waitFor({ state: "detached", timeout: 30000 });
 
@@ -1290,7 +1295,7 @@ try {
   const uiList = await page.locator(".catalog-admin").innerText();
   check(uiList.includes("صنف من واجهة الهاتف"), "🔴 the product created through the mobile UI is on the desktop");
   check(uiList.includes("4006381333931"), "…with the hand-corrected barcode");
-  await page.screenshot({ path: SHOTS + "I2-desktop-list-after-ui-save.png" });
+  await savePhoneArtifact(page, SHOTS + "I2-desktop-list-after-ui-save.png", reader.readBarcodes);
 
   // ── 8 · The cashier has no mutation capability ───────────────────────────────────────────────
   //
@@ -1396,7 +1401,7 @@ try {
     cashierSees.editProduct === 0 && cashierSees.editOnPhone === 0 && cashierSees.deactivate === 0,
     "🔴 …nor any control that acts on a product that already exists",
   );
-  await page.screenshot({ path: SHOTS + "H9-cashier-refused.png" });
+  await savePhoneArtifact(page, SHOTS + "H9-cashier-refused.png", reader.readBarcodes);
 
   // ── 9 · The SAME cashier, once the owner grants the create capability ────────────────────────
   //
@@ -1415,7 +1420,7 @@ try {
   await grantRow.locator('[data-testid="ops-toggle-create"]').click();
   await grantRow.locator('[data-testid="ops-row-may-create"]').waitFor({ state: "visible", timeout: 20000 });
   check(true, "🔴 the owner grants «السماح بإضافة أصناف» through the operators list");
-  await page.screenshot({ path: SHOTS + "J1-owner-grants-create.png" });
+  await savePhoneArtifact(page, SHOTS + "J1-owner-grants-create.png", reader.readBarcodes);
 
   await page.locator('[data-testid="logout"]').click();
   await page.waitForSelector('[data-testid="select-cashier"]', { timeout: 30000 });
@@ -1444,7 +1449,7 @@ try {
     "🔴 …and STILL no control over a product that already exists — the grant is create-only",
   );
   check(grantedSees.manageCategories === 0, "🔴 …and still no category administration");
-  await page.screenshot({ path: SHOTS + "J2-granted-cashier-products.png" });
+  await savePhoneArtifact(page, SHOTS + "J2-granted-cashier-products.png", reader.readBarcodes);
 
   // The bridge agrees with the screen, which is the half that matters.
   const grantedBridge = await page.evaluate(async () => {
@@ -1480,12 +1485,12 @@ try {
     listAfterCashier.includes("صنف من الكاشير"),
     "🔴 the GRANTED cashier's product is really created and listed",
   );
-  await page.screenshot({ path: SHOTS + "J3-cashier-created-product.png" });
+  await savePhoneArtifact(page, SHOTS + "J3-cashier-created-product.png", reader.readBarcodes);
 } catch (err) {
   failures += 1;
   console.log("  ✗ UNCAUGHT: " + String(err).split("\n")[0]);
   try {
-    await page.screenshot({ path: SHOTS + "H0-phone-entry-failure.png" });
+    await savePhoneArtifact(page, SHOTS + "H0-phone-entry-failure.png", reader.readBarcodes);
     console.log("  (screen dump written to H0-phone-entry-failure.png)");
     console.log((await page.locator("body").innerText()).slice(0, 2000));
   } catch {
