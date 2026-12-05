@@ -1,0 +1,44 @@
+# REVIEW DRAFT ONLY. The existing ISO-1 guard pins a different workflow and push
+# event, so it refuses this workflow. Separate security review and an explicit
+# policy decision are required before any hosted machine action can be run.
+name: SG1 synthetic prototype validation (review draft)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-prototype:
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify existing ISO-1 boundary (currently refuses this workflow)
+        shell: pwsh
+        run: |
+          node e2e/ci-host-guard.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'ISO-1 refused' }
+      - name: Build synthetic prototype
+        shell: pwsh
+        run: |
+          $makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
+          ./experiments/sg1-nsis/build.ps1 -Makensis $makensis
+      - name: Validate synthetic namespace
+        shell: pwsh
+        run: |
+          ./experiments/sg1-nsis/hosted-validation.ps1
+      - name: Upload synthetic snapshots only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sg1-prototype-synthetic-evidence
+          path: ${{ runner.temp }}/sg1-prototype-evidence
+          if-no-files-found: ignore
