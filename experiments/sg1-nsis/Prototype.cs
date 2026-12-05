@@ -46,8 +46,8 @@ internal static class Prototype {
     if (e == 2 || e == 3) return true;
     throw new Win32Exception(e, "Path is not observable: " + p);
   }
-  static SafeFileHandle CheckedHandle(string p, bool directory, bool delete) {
-    var h = CreateFile(p, ReadAttributes | (directory ? 0 : GenericRead) | (delete ? Delete : 0), ShareRead | ShareWrite, IntPtr.Zero,
+  static SafeFileHandle CheckedHandle(string p, bool directory, bool delete, bool denyWrites = false) {
+    var h = CreateFile(p, ReadAttributes | (directory ? 0 : GenericRead) | (delete ? Delete : 0), ShareRead | (denyWrites ? 0 : ShareWrite), IntPtr.Zero,
       OpenExisting, OpenReparse | (directory ? BackupSemantics : 0), IntPtr.Zero);
     if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open " + p);
     try {
@@ -76,10 +76,15 @@ internal static class Prototype {
     }
   }
   static void Principal() {
+    if (!Environment.Is64BitOperatingSystem) Refuse("64-bit Windows required");
     using (WindowsIdentity id = WindowsIdentity.GetCurrent()) {
       if (id.User == null || id.IsAnonymous || !id.IsAuthenticated || id.User.IsWellKnown(WellKnownSidType.LocalSystemSid)) Refuse("unsupported principal");
+      if (!id.Groups.Contains(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null))) Refuse("interactive principal required");
       int elevated, used;
       if (!GetTokenInformation(id.Token, 20, out elevated, 4, out used) || elevated != 0) Refuse("elevated or unknown token");
+      string profile = Normalize(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+      var owner = (SecurityIdentifier)Directory.GetAccessControl(profile, System.Security.AccessControl.AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+      if (owner == null || !owner.Equals(id.User)) Refuse("profile owner does not match current SID");
       Console.WriteLine("principal SID: " + id.User.Value);
     }
   }
@@ -98,15 +103,41 @@ internal static class Prototype {
     PinParents(roaming);
     string programs = Path.Combine(local, "Programs");
     if (!Absent(programs)) held.Add(CheckedHandle(programs, true, false));
-    foreach (string p in new [] { Path.Combine(roaming,"Alzabt POS"), Path.Combine(roaming,"alzabt-pos"), Path.Combine(roaming,"Alzabt POS SG1"), Path.Combine(local,"Programs", "alzabt-pos"), Path.Combine(local,"Programs", "Alzabt POS SG1") })
+    foreach (string p in new [] { Path.Combine(roaming,"Alzabt POS"), Path.Combine(roaming,"alzabt-pos"), Path.Combine(roaming,"Alzabt POS SG1"), Path.Combine(roaming,"Alzabt POS R5 PREVIEW"), Path.Combine(roaming,"Alzabt POS TRIAL TEST ONLY"), Path.Combine(roaming,Product + "-Data"), Path.Combine(local,"Programs", "alzabt-pos"), Path.Combine(local,"Programs", "Alzabt POS SG1") })
       if (!Absent(p)) Refuse("conflicting profile or installation: " + p);
+    // Only the named machine paths and immediate shell entries are in scope; no
+    // inference is made about unrelated profiles or about machine-wide absence.
+    foreach (Environment.SpecialFolder folder in new [] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData }) {
+      string basePath = Normalize(Environment.GetFolderPath(folder));
+      PinParents(basePath);
+      foreach (string name in new [] { "Alzabt POS", "alzabt-pos", "Alzabt POS SG1", Product })
+        if (!Absent(Path.Combine(basePath, name))) Refuse("machine path conflict");
+    }
+    foreach (Environment.SpecialFolder folder in new [] { Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.CommonStartup, Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Startup }) {
+      string basePath = Normalize(Environment.GetFolderPath(folder));
+      PinParents(basePath);
+      Eligibility.RequireAbsent(true, Directory.GetFileSystemEntries(basePath).Any(x => Eligibility.Relevant(Path.GetFileName(x))));
+    }
     foreach (var hive in new [] { RegistryHive.CurrentUser, RegistryHive.LocalMachine }) foreach (var view in new [] { RegistryView.Registry32, RegistryView.Registry64 })
       using (var root = RegistryKey.OpenBaseKey(hive, view)) using (var k = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall")) {
         if (k == null) continue;
         foreach (string sub in k.GetSubKeyNames()) using (var entry = k.OpenSubKey(sub)) {
           if (entry == null) Refuse("unreadable uninstall entry");
-          string display = entry.GetValue("DisplayName") as string;
-          if (display != null && display.IndexOf("alzabt", StringComparison.OrdinalIgnoreCase) >= 0) Refuse("conflicting uninstall registration");
+          Eligibility.RequireAbsent(true, Eligibility.Relevant(sub));
+          foreach (string value in new [] { "DisplayName", "InstallLocation", "UninstallString", "QuietUninstallString", "DisplayIcon" }) {
+            object raw = entry.GetValue(value, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (raw != null && !(raw is string)) Refuse("unrecognized registration value");
+            string text = raw as string;
+            Eligibility.RequireAbsent(true, Eligibility.Relevant(text));
+          }
+        }
+      }
+    foreach (var hive in new [] { RegistryHive.CurrentUser, RegistryHive.LocalMachine }) foreach (var view in new [] { RegistryView.Registry32, RegistryView.Registry64 })
+      using (var root = RegistryKey.OpenBaseKey(hive, view)) foreach (string path in new [] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce" }) using (var k = root.OpenSubKey(path)) {
+        if (k != null) foreach (string name in k.GetValueNames()) {
+          object raw = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+          if (!(raw is string)) Refuse("unrecognized autorun value");
+          Eligibility.RequireAbsent(true, Eligibility.Relevant(name) || Eligibility.Relevant((string)raw));
         }
       }
   }
@@ -124,8 +155,35 @@ internal static class Prototype {
     Console.WriteLine("installed synthetic payload: " + target);
   }
   static void MarkDelete(SafeFileHandle h) { int yes = 1; if (!SetFileInformationByHandle(h, 4, ref yes, 4)) throw new Win32Exception(Marshal.GetLastWin32Error(), "delete by handle failed"); }
+  static string[] SnapshotData() {
+    string roaming = Normalize(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+    string profile = Normalize(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    if (!Same(roaming, Path.Combine(profile, "AppData", "Roaming"))) Refuse("redirected synthetic data parent");
+    PinParents(roaming);
+    string data = Path.Combine(roaming, Product + "-Data");
+    if (Absent(data)) return new [] { "absent" };
+    var result = new List<string>();
+    var pending = new Stack<string>(); pending.Push(data);
+    while (pending.Count != 0) {
+      string d = pending.Pop(); held.Add(CheckedHandle(d, true, false));
+      result.Add("D:" + d.Substring(data.Length));
+      foreach (string p in Directory.GetFileSystemEntries(d)) {
+        if (result.Count + pending.Count > 256) Refuse("synthetic data snapshot too large");
+        var attrs = File.GetAttributes(p);
+        if ((attrs & FileAttributes.ReparsePoint) != 0) Refuse("synthetic data reparse point");
+        if ((attrs & FileAttributes.Directory) != 0) pending.Push(p);
+        else {
+          held.Add(CheckedHandle(p, false, false));
+          if (new System.IO.FileInfo(p).Length > 32 * 1024 * 1024) Refuse("synthetic data file too large");
+          result.Add("F:" + p.Substring(data.Length) + ":" + BitConverter.ToString(Hash(File.ReadAllBytes(p))));
+        }
+      }
+    }
+    return result.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+  }
   static void Uninstall() {
     Principal(); string target = Target();
+    string[] beforeData = SnapshotData();
     if (Absent(target)) Refuse("prototype destination missing");
     using (var dir = CheckedHandle(target, true, true)) {
       string[] names = Directory.GetFileSystemEntries(target).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
@@ -134,31 +192,74 @@ internal static class Prototype {
       using (var p = CheckedHandle(payload, false, true)) using (var u = CheckedHandle(exe, false, true)) {
         using (var ps = new FileStream(p, FileAccess.Read)) using (var us = new FileStream(u, FileAccess.Read)) using (var digest = SHA256.Create()) {
           if (!digest.ComputeHash(ps).SequenceEqual(Hash(Encoding.UTF8.GetBytes(Data))) || !digest.ComputeHash(us).SequenceEqual(Hash(File.ReadAllBytes(CurrentExe)))) Refuse("artifact contents differ");
-          MarkDelete(p); MarkDelete(u);
+          MarkDelete(u); MarkDelete(p);
         }
       }
       MarkDelete(dir);
     }
+    if (!Absent(target)) Refuse("installation removal incomplete");
+    if (!beforeData.SequenceEqual(SnapshotData())) Refuse("synthetic data or backup changed during uninstall");
     Console.WriteLine("removed verified synthetic installation; user data untouched");
+  }
+  static FileInfo Identity(SafeFileHandle h) {
+    FileInfo x; if (!GetFileInformationByHandle(h, out x)) Refuse("temporary identity unavailable"); return x;
+  }
+  static bool IdenticalObject(FileInfo x, FileInfo y) {
+    return x.volume == y.volume && x.indexHigh == y.indexHigh && x.indexLow == y.indexLow && x.creationHigh == y.creationHigh && x.creationLow == y.creationLow;
+  }
+  static int LaunchCleanupWorker(string target) {
+    string[] beforeData = SnapshotData();
+    string temp = Normalize(Path.GetTempPath());
+    PinParents(temp);
+    string dir = Path.Combine(temp, "sg1-prototype-" + Guid.NewGuid().ToString("N"));
+    if (!CreateDirectory(dir, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), "temporary reservation failed");
+    bool tempRemoved = false; int result = Completion.Failure;
+    FileInfo dirIdentity;
+    using (var tmpdir = CheckedHandle(dir, true, false)) {
+      dirIdentity = Identity(tmpdir);
+      string copy = Path.Combine(dir, "worker.exe");
+      WriteNew(copy, File.ReadAllBytes(CurrentExe));
+      FileInfo identity;
+      using (var original = CheckedHandle(copy, false, false, true)) {
+        identity = Identity(original);
+        result = Completion.WaitForWorker(new ProcessStartInfo(copy, "cleanup-worker") { UseShellExecute = false, CreateNoWindow = true }, 30000);
+      }
+      using (var cleanup = CheckedHandle(copy, false, true, true)) {
+        if (!IdenticalObject(identity, Identity(cleanup))) Refuse("temporary worker was substituted");
+        using (var stream = new FileStream(cleanup, FileAccess.Read)) using (var digest = SHA256.Create()) {
+          if (!digest.ComputeHash(stream).SequenceEqual(Hash(File.ReadAllBytes(CurrentExe)))) Refuse("temporary worker content changed");
+          MarkDelete(cleanup);
+        }
+      }
+    }
+    using (var cleanupDir = CheckedHandle(dir, true, true)) {
+      if (!IdenticalObject(dirIdentity, Identity(cleanupDir))) Refuse("temporary directory was substituted");
+      MarkDelete(cleanupDir);
+    }
+    tempRemoved = Absent(dir);
+    bool removed = false, retained = false;
+    try { removed = Absent(target); retained = beforeData.SequenceEqual(SnapshotData()); } catch { }
+    if (!tempRemoved) Console.Error.WriteLine("Temporary worker remains: " + dir);
+    return Completion.Decide(result, removed, retained, tempRemoved);
   }
   static int Main(string[] args) {
     try {
       if (args.Any(x => x.Equals("--delete-app-data", StringComparison.OrdinalIgnoreCase))) Refuse("--delete-app-data unsupported");
       if (args.Length == 1 && args[0] == "install") { Install(); return 0; }
-      // A separate worker runs from TEMP after the installed uninstaller exits, so it can delete the image.
+      // The installed executable cannot assume that Windows will let a worker
+      // unlink a running image. Wait for its result and report residuals honestly.
       if (args.Length == 0 && Path.GetFileName(CurrentExe).Equals("Uninstall.exe", StringComparison.OrdinalIgnoreCase)) {
         Principal(); string target = Target();
         if (!Same(CurrentExe, Path.Combine(target, "Uninstall.exe"))) Refuse("unexpected uninstaller location");
         using (var check = CheckedHandle(target, true, false)) using (var executable = CheckedHandle(CurrentExe, false, false)) {
-          string copy = Path.Combine(Path.GetTempPath(), "sg1-prototype-" + Guid.NewGuid().ToString("N") + ".exe");
-          WriteNew(copy, File.ReadAllBytes(CurrentExe));
-          Process.Start(new ProcessStartInfo(copy, "worker " + Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true });
+          // Validate before starting an external worker, then release these handles.
         }
-        return 0;
+        return LaunchCleanupWorker(target);
       }
-      if (args.Length == 2 && args[0] == "worker") {
-        int pid; if (!Int32.TryParse(args[1], out pid)) Refuse("bad worker parent");
-        try { if (!Process.GetProcessById(pid).WaitForExit(30000)) Refuse("uninstaller parent did not exit"); } catch (ArgumentException) { }
+      if (args.Length == 1 && (args[0] == "cleanup-worker" || args[0] == "--complete-uninstall")) {
+        if (args[0] == "--complete-uninstall" && !Path.GetFileName(CurrentExe).Equals("Uninstall.exe", StringComparison.OrdinalIgnoreCase)) Refuse("unexpected completion executable");
+        PinParents(Path.GetDirectoryName(CurrentExe));
+        held.Add(CheckedHandle(CurrentExe, false, false));
         Uninstall(); return 0;
       }
       Refuse("unsupported command"); return 2;
