@@ -119,9 +119,26 @@ jobs:
         run: |
           node e2e/ci-host-guard.mjs
           if ($LASTEXITCODE -ne 0) { throw 'ISO-1 refused' }
-          $nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
-          if ($null -eq $nsis) { throw 'makensis.exe unavailable; no installation attempted' }
-          ./experiments/sg1-nsis/build.ps1 -Makensis $nsis.Source
+          $ErrorActionPreference = 'Stop'
+          # The runner's 7-Zip extracts a fixed publisher bundle only after its bytes are verified.
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          if (!(Test-Path -LiteralPath $sevenZip -PathType Leaf)) { throw 'Hosted 7-Zip unavailable' }
+          $toolRoot = Join-Path $env:RUNNER_TEMP 'sg1-nsis-toolchain'
+          if (Test-Path -LiteralPath $toolRoot) { throw 'NSIS toolchain directory already exists' }
+          New-Item -ItemType Directory -Path $toolRoot -ErrorAction Stop | Out-Null
+          $archive = Join-Path $toolRoot 'nsis-3.0.4.1.7z'
+          $url = 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -cne '9877DF902530F96357D13A7A31AE2B9DF67F48B11FFC9A1700A7C961574EC5FA') { throw 'NSIS archive hash mismatch' }
+          $extracted = Join-Path $toolRoot 'extracted'
+          & $sevenZip x -y "-o$extracted" $archive | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS archive extraction failed' }
+          $makensis = Join-Path $extracted 'Bin/makensis.exe'
+          if (!(Test-Path -LiteralPath $makensis -PathType Leaf)) { throw 'Pinned NSIS compiler unavailable' }
+          $version = (& $makensis /VERSION | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -cne 'v3.04') { throw 'Unexpected NSIS compiler version' }
+          Write-Host 'Verified NSIS bundle 3.0.4.1; compiler v3.04'
+          ./experiments/sg1-nsis/build.ps1 -Makensis $makensis
       - name: Validate synthetic prototype
         id: validate
         run: |
