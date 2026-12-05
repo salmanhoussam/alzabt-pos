@@ -126,7 +126,7 @@ jobs:
         id: validate
         run: |
           $harness = Join-Path $env:GITHUB_WORKSPACE 'sg1-review/experiments/sg1-nsis/hosted-validation.ps1'
-          if ((Get-FileHash -LiteralPath $harness -Algorithm SHA256).Hash -cne 'C450D1B79121E0424817307570EC9175D28A12DF964F1D2CA3CAD93001AD24D7') { throw 'Unexpected validation harness' }
+          if ((Get-FileHash -LiteralPath $harness -Algorithm SHA256).Hash -cne '509E4910FB0371B9A969027B04E7A465728E56CD7AD1BC3BB65CB0F034CD0572') { throw 'Unexpected validation harness' }
           & $harness
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic validation failed' }
       - name: Validate and stage sanitized synthetic evidence

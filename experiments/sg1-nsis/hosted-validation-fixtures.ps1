@@ -1,4 +1,4 @@
-# Local, synthetic-only checks of the comparison and evidence helpers. No installer or registry access.
+# Local, synthetic-only checks of the comparison and evidence helpers. No installer is executed.
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'hosted-validation.ps1'
 $tokens = $null; $errors = $null
@@ -59,6 +59,60 @@ try {
   $failed = $false; try { Assert-Cleanup $tempBaseline @($tempRoot) } catch { $failed = $true }
   if (!$failed) { throw 'nonstandard extraction leftover was not detected' }
   Write-Output 'PASS: NSIS and nonstandard extraction leftovers rejected by production cleanup check.'
+
+  # Simulate the reviewed post-install regression through the real process boundary.
+  # The payload is outside the temporary scan and remains a legitimate installed file.
+  Remove-Item -LiteralPath (Join-Path $tempRoot 'unusual-name') -Recurse -Force
+  $savedTemp = $env:TEMP; $savedTmp = $env:TMP
+  $env:TEMP = $tempRoot; $env:TMP = $tempRoot
+  $env:SG1_FIXTURE_ROOT = $tempRoot
+  $env:SG1_FIXTURE_PAYLOAD = Join-Path $fixture 'installed-payload'
+  $simulator = Join-Path $fixture 'simulated-install.cjs'
+  @'
+const fs = require('fs'), path = require('path');
+fs.mkdirSync(process.env.SG1_FIXTURE_PAYLOAD, {recursive:true});
+fs.writeFileSync(path.join(process.env.SG1_FIXTURE_PAYLOAD, 'payload.txt'), 'synthetic payload');
+if (process.env.SG1_FIXTURE_LEAVE === 'true') {
+  const dir = path.join(process.env.SG1_FIXTURE_ROOT, 'ns-regression.tmp');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'prototype.exe'), 'synthetic extraction');
+}
+'@ | Set-Content -LiteralPath $simulator -Encoding UTF8
+  try {
+    if ([IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') -ine $tempRoot.TrimEnd('\')) { throw 'fixture temp root not isolated' }
+    $workerBaseline = @(WorkerState)
+    Assert-Equal @() $workerBaseline
+    $node = (Get-Command node -ErrorAction Stop).Source
+    $env:SG1_FIXTURE_LEAVE = 'true'
+    $failed = $false
+    try {
+      Run-Checked $node @("`"$simulator`"") 0
+      $installedSnapshot = @(WorkerState) # previously this could hide the leftover
+      Record 'post-install-regression'
+    } catch {
+      if ($_.Exception.Message -cne 'state mismatch') { throw }
+      $failed = $true
+      $installedSnapshot = @(WorkerState) # demonstrate what the old baseline would have captured
+    }
+    if (!$failed -or $installedSnapshot.Count -eq 0) { throw 'post-install boundary did not reject extraction leftover' }
+    Assert-Equal $installedSnapshot @(WorkerState)
+    Remove-Item -LiteralPath (Join-Path $tempRoot 'ns-regression.tmp') -Recurse -Force
+    Assert-Cleanup $workerBaseline # later cleanup alone would have passed
+    if (Test-Path -LiteralPath (Join-Path $evidence 'post-install-regression.json')) { throw 'failed install emitted PASS evidence' }
+    $env:SG1_FIXTURE_LEAVE = 'false'
+    Run-Checked $node @("`"$simulator`"") 0
+    if (!(Test-Path -LiteralPath (Join-Path $env:SG1_FIXTURE_PAYLOAD 'payload.txt'))) { throw 'legitimate payload missing' }
+    Record 'post-install-clean'
+    if ((Get-Content -Raw -LiteralPath (Join-Path $evidence 'post-install-clean.json')) -cne '{"passed":true}') { throw 'clean install did not produce evidence' }
+    Write-Output 'PASS: post-install leftover fails before evidence even if removed later; clean installed payload passes.'
+  } finally {
+    $env:TEMP = $savedTemp; $env:TMP = $savedTmp
+    Remove-Item Env:SG1_FIXTURE_ROOT,Env:SG1_FIXTURE_PAYLOAD,Env:SG1_FIXTURE_LEAVE -ErrorAction SilentlyContinue
+  }
+
+  # Leave an artifact for the failure-handler fixture below.
+  New-Item -ItemType Directory -Path (Join-Path $tempRoot 'unusual-name') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $tempRoot 'unusual-name/prototype.exe'), 'synthetic')
 
   # Execute the actual top-level failure handler with the production cleanup
   # functions and an isolated temp root. The child must stay failed.

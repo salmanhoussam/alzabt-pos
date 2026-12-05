@@ -142,7 +142,11 @@ function Run-Checked([string]$exe, [string[]]$arguments, [int]$expected) {
     $out = $proc.StandardOutput.ReadToEndAsync(); $err = $proc.StandardError.ReadToEndAsync()
     $proc.WaitForExit(); $null = $out.GetAwaiter().GetResult(); $null = $err.GetAwaiter().GetResult()
     if ($proc.ExitCode -ne $expected) { throw 'unexpected synthetic process exit code' }
-  } finally { $proc.Dispose() }
+  } finally {
+    $proc.Dispose()
+    # Check the original temporary boundary before any caller can snapshot or record a scenario.
+    Assert-Cleanup $workerBaseline
+  }
 }
 try {
   Assert-Hosted
@@ -156,7 +160,7 @@ try {
   $evidence = Join-Path $env:RUNNER_TEMP 'sg1-prototype-evidence'
   foreach ($path in @($target,$data,$conflict,$custom,$evidence)) { Assert-Absent $path }
   New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
-  $workerBaseline = @(WorkerState)
+  Set-Variable -Name workerBaseline -Option ReadOnly -Value @(WorkerState)
   'synthetic_started=true' >> $env:GITHUB_OUTPUT
   $phase = 'custom-refusal'
   $before = Capture
