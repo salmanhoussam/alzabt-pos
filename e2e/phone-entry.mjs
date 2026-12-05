@@ -768,6 +768,30 @@ try {
   check(!pairing.dialogText.includes(parsed[3]), "the token in the QR is not also printed in the dialog");
 
   // ── 3 · The phone fetches the form ───────────────────────────────────────────────────────────
+  //
+  // 🔴 C10 (GitHub run 47361869270): «من الهاتف» opens a COMPANION session (DEC-35z17). Its first page is
+  // the CHOOSER, and the product form exists only after the phone chooses. This script used to GET the form
+  // straight away — the flow before 2026-11-24 — and found the chooser instead. It now does what a phone
+  // does: read the chooser, try the DISABLED invoice choice (this standard build refuses it, C2 b50be14),
+  // then choose «إضافة صنف», and only then load the form. Every form/photo/barcode assertion below is unchanged.
+  const landing = await phoneRequest(url);
+  check(landing.status === 200, "the phone GETs the companion chooser over the LAN");
+  check(landing.text.includes('data-testid="companion-choose-product"'), "the chooser offers «إضافة صنف»");
+  check(
+    /data-testid="companion-choose-invoice"[^>]*\bhidden\b/.test(landing.text),
+    "🔴 the chooser does NOT show «تصوير فواتير مورّدين» — invoice capture is disabled in this build",
+  );
+  check(!landing.text.includes('data-testid="phone-nameAr"'), "before a choice there is no product form");
+  const invoiceChoice = await phoneRequest(url + "/choose/invoice", { method: "POST" });
+  check(
+    invoiceChoice.status === 503 && invoiceChoice.json?.code === "NOT_AVAILABLE",
+    `🔴 choosing invoices is REFUSED by the till (${invoiceChoice.status} ${invoiceChoice.json?.code})`,
+  );
+  const productChoice = await phoneRequest(url + "/choose/product", { method: "POST" });
+  check(
+    productChoice.status === 200 && productChoice.json?.ok === true && productChoice.json?.purpose === "NEW_PRODUCT",
+    `the phone chooses «إضافة صنف» (${productChoice.status} ${JSON.stringify(productChoice.json)})`,
+  );
   const form = await phoneRequest(url);
   check(form.status === 200, "the phone GETs the form over the LAN");
   check(form.text.includes('data-testid="phone-nameAr"'), "the served page is the real product form");
@@ -1048,6 +1072,12 @@ try {
   assert(uiUrl, "the UI-journey pairing QR could not be decoded");
 
   await withPhoneWindow(app, uiUrl, async (phone, shot, rec) => {
+    // C10: the real browser lands on the companion chooser first, exactly like a phone; it taps «إضافة صنف»
+    // and the page reloads into the form. The invoice choice must not be visible at all.
+    await phone.locator('[data-testid="companion-choose-product"]').waitFor({ timeout: 20000 });
+    check(!(await phone.locator('[data-testid="companion-choose-invoice"]').isVisible()), "the browser chooser shows no invoice choice");
+    await shot("I2-mobile-chooser");
+    await phone.locator('[data-testid="companion-choose-product"]').click();
     await phone.locator('[data-testid="phone-photo-take"]').waitFor({ timeout: 20000 });
     await shot("I2-mobile-form-top");
 
