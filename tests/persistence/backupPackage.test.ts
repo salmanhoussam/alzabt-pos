@@ -11,6 +11,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -622,14 +623,59 @@ describe("verifyBackupPackage — refusals", () => {
     expect(refusal(() => verifyBackupPackage(pkg))).toBe("UNDECLARED_ENTRY");
   });
 
-  it("a symlink anywhere in the package — or the package itself — → SYMLINK", () => {
-    const target = join(userData, "branding", "shop-logo.png");
-    rmSync(join(pkg, "branding", "live", "shop-logo.png"));
-    symlinkSync(target, join(pkg, "branding", "live", "shop-logo.png"));
-    expect(refusal(() => verifyBackupPackage(pkg))).toBe("SYMLINK");
-    const link = join(out, "link-to-pkg");
-    symlinkSync(pkg, link);
-    expect(refusal(() => verifyBackupPackage(link))).toBe("SYMLINK");
+  // Junctions are real Windows reparse points; they do not stand in for real file symlinks.
+  it.each(["root", "manifest", "directory", "listed file", "walk entry"])(
+    "rejects a junction at %s", (position) => {
+      const target = join(t.dir, "junction-target");
+      mkdirSync(target);
+      const paths: Record<string, string> = {
+        root: join(out, "link-to-pkg"),
+        manifest: join(pkg, "manifest.json"),
+        directory: join(pkg, "branding", "live"),
+        "listed file": join(pkg, "branding", "live", "shop-logo.png"),
+        "walk entry": join(pkg, "extra-link"),
+      };
+      const link = paths[position]!;
+      if (position !== "root" && position !== "walk entry") rmSync(link, { recursive: true });
+      symlinkSync(position === "root" ? pkg : target, link, "junction");
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(nodeBackupFs.stat(link)?.kind).toBe("symlink");
+      expect(refusal(() => verifyBackupPackage(position === "root" ? link : pkg))).toBe("SYMLINK");
+    },
+  );
+
+  it.each(["root", "manifest", "directory", "listed file", "walk entry"])(
+    "rejects an injected link at %s", (position) => {
+      const paths: Record<string, string> = {
+        root: pkg,
+        manifest: join(pkg, "manifest.json"),
+        directory: join(pkg, "branding", "live"),
+        "listed file": join(pkg, "branding", "live", "shop-logo.png"),
+        "walk entry": join(pkg, "extra-link"),
+      };
+      const path = paths[position]!;
+      if (position === "walk entry") writeFileSync(path, "synthetic");
+      let matches = 0;
+      const fs: BackupFs = { ...nodeBackupFs, stat(p) {
+        const actual = nodeBackupFs.stat(p);
+        if (p === path) { matches++; return { kind: "symlink", size: actual?.size ?? 0 }; }
+        return actual;
+      } };
+      expect(refusal(() => verifyBackupPackage(pkg, { fs }))).toBe("SYMLINK");
+      expect(matches).toBeGreaterThan(0);
+    },
+  );
+
+  it("rejects a listed file that changes to a link after the tree walk", () => {
+    const path = join(pkg, "branding", "live", "shop-logo.png");
+    let matches = 0;
+    const fs: BackupFs = { ...nodeBackupFs, stat(p) {
+      const actual = nodeBackupFs.stat(p);
+      if (p === path && ++matches === 2) return { kind: "symlink", size: actual?.size ?? 0 };
+      return actual;
+    } };
+    expect(refusal(() => verifyBackupPackage(pkg, { fs }))).toBe("SYMLINK");
+    expect(matches).toBe(2);
   });
 
   it("an oversized logo → TOO_LARGE, decided from its size before it is hashed", () => {

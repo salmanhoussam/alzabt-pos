@@ -141,6 +141,16 @@ jobs:
       - name: Automated tests
         run: npx vitest run --reporter=verbose
 
+      # Mandatory real file-symlink coverage; no privilege or no matching test is a failure.
+      - name: Backup security (real file symlink)
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "tg-eperm-vitest-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT.json"
+          if (Test-Path -LiteralPath $report) { throw "Real file-symlink report already exists" }
+          npx --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json --outputFile.json="$report"
+          if ($LASTEXITCODE -ne 0) { throw "Real file-symlink security test failed" }
+          node tests-privileged/assertVitestResult.mjs "$report"
+          if ($LASTEXITCODE -ne 0) { throw "Real file-symlink security test did not pass" }
+
       - name: Build (main + renderer)
         run: npm run build
 
