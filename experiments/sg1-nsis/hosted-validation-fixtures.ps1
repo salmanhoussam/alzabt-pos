@@ -4,7 +4,10 @@ $source = Join-Path $PSScriptRoot 'hosted-validation.ps1'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'harness syntax error' }
-foreach ($name in @('Digest','RegistryFingerprint','Assert-Equal','Assert-Absent','Tree','RegistryState','WorkerState','Assert-Cleanup','Record','Run-Checked')) {
+$text = Get-Content -Raw -LiteralPath $source
+$header = $text.Substring(0, $text.IndexOf('function Set-Diagnostic'))
+Invoke-Expression $header
+foreach ($name in @('Set-Diagnostic','Digest','RegistryFingerprint','Assert-Equal','Assert-Absent','Tree','RegistryState','WorkerState','Assert-Cleanup','Record','Start-CheckedProcess','Run-Checked')) {
   $fn = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
   if ($fn.Count -ne 1) { throw 'missing helper' }
   Invoke-Expression $fn[0].Extent.Text
@@ -86,11 +89,11 @@ if (process.env.SG1_FIXTURE_LEAVE === 'true') {
     $env:SG1_FIXTURE_LEAVE = 'true'
     $failed = $false
     try {
-      Run-Checked $node @("`"$simulator`"") 0
+      Run-Checked $node @("`"$simulator`"") 0 'INSTALL_PROCESS'
       $installedSnapshot = @(WorkerState) # previously this could hide the leftover
       Record 'post-install-regression'
     } catch {
-      if ($_.Exception.Message -cne 'state mismatch') { throw }
+      if ($script:diagnostic -cne 'INSTALL_PROCESS_CLEANUP') { throw }
       $failed = $true
       $installedSnapshot = @(WorkerState) # demonstrate what the old baseline would have captured
     }
@@ -100,7 +103,7 @@ if (process.env.SG1_FIXTURE_LEAVE === 'true') {
     Assert-Cleanup $workerBaseline # later cleanup alone would have passed
     if (Test-Path -LiteralPath (Join-Path $evidence 'post-install-regression.json')) { throw 'failed install emitted PASS evidence' }
     $env:SG1_FIXTURE_LEAVE = 'false'
-    Run-Checked $node @("`"$simulator`"") 0
+    Run-Checked $node @("`"$simulator`"") 0 'INSTALL_PROCESS'
     if (!(Test-Path -LiteralPath (Join-Path $env:SG1_FIXTURE_PAYLOAD 'payload.txt'))) { throw 'legitimate payload missing' }
     Record 'post-install-clean'
     if ((Get-Content -Raw -LiteralPath (Join-Path $evidence 'post-install-clean.json')) -cne '{"passed":true}') { throw 'clean install did not produce evidence' }
@@ -172,7 +175,7 @@ if (process.env.SG1_FIXTURE_LEAVE === 'true') {
   $node = (Get-Command node -ErrorAction Stop).Source
   $failed = $false
   try {
-    $output = @(Run-Checked $node @('-e', '"console.log(''FAKE-SECRET-DO-NOT-EMIT-7342'');console.error(''FAKE-SECRET-DO-NOT-EMIT-7342'');process.exit(7)"') 0)
+    $output = @(Run-Checked $node @('-e', '"console.log(''FAKE-SECRET-DO-NOT-EMIT-7342'');console.error(''FAKE-SECRET-DO-NOT-EMIT-7342'');process.exit(7)"') 0 'INSTALL_PROCESS')
   } catch {
     $failed = $true
     if (($_ | Out-String).Contains($marker)) { throw 'child error leaked' }
