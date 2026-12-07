@@ -1,0 +1,71 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const probe = path.resolve(__dirname, '../../scripts/stage-b-worker-boundary-probe.ps1');
+function run(t, outputName, preexisting) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alzabt-boundary-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const output = path.join(root, outputName);
+  if (preexisting) fs.writeFileSync(output, 'synthetic-existing');
+  const env = { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, PATH: process.env.PATH, TEMP: root, TMP: root, RUNNER_TEMP: root, PROBE_OUTPUT: output, GITHUB_TOKEN: 'synthetic-secret-never-print' };
+  const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env, encoding: 'utf8', timeout: 45000 });
+  if (child.error) throw child.error;
+  assert.doesNotMatch(child.stdout + child.stderr, /synthetic-secret-never-print/);
+  return { child, output, root };
+}
+test('synthetic probe records same-account exposure, filtered child environment and scratch cleanup', t => {
+  const { child, output, root } = run(t, 'alzabt-worker-result-' + 'a'.repeat(32) + '.json');
+  assert.equal(child.status, 0, child.stderr);
+  const raw = fs.readFileSync(output, 'utf8');
+  assert.doesNotMatch(raw, /synthetic-secret-never-print/);
+  const report = JSON.parse(raw);
+  assert.equal(report.shell_credential_environment_presence_only.GITHUB_TOKEN, true);
+  assert.equal(report.same_account, true);
+  assert.equal(report.synthetic_child_inherited_secret, false);
+  assert.equal(report.synthetic_child_can_read_sibling_sentinel, true);
+  assert.equal(report.synthetic_child_can_write_work_directory, true);
+  assert.equal(report.synthetic_cleanup_passed, true);
+  assert.equal(report.generator_authorized, false);
+  assert.equal(report.subprocess_isolation_accepted, false);
+  assert.deepEqual(fs.readdirSync(root), [path.basename(output)]);
+});
+test('refuses unsafe output names and existing output without overwriting', t => {
+  const unsafe = run(t, 'not-approved.json');
+  assert.notEqual(unsafe.child.status, 0);
+  assert.equal(fs.existsSync(unsafe.output), false);
+  const existing = run(t, 'alzabt-worker-result-' + 'b'.repeat(32) + '.json', true);
+  assert.notEqual(existing.child.status, 0);
+  assert.equal(fs.readFileSync(existing.output, 'utf8'), 'synthetic-existing');
+});
+test('workflow admits only the guarded new-branch creation push and excludes delivery', () => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/windows-delivery.yml'), 'utf8');
+  const body = src.split('\n');
+  function condition(job) {
+    const start = body.findIndex(line => line.trim() === job + ':');
+    assert.ok(start >= 0, job);
+    const line = body.slice(start + 1).find(line => /^\s+if:/.test(line));
+    const expression = line.match(/if:\s*\$\{\{\s*(.*?)\s*\}\}/)[1];
+    assert.match(expression, /^[A-Za-z0-9_.'\/=!&| ()-]+$/);
+    return github => vm.runInNewContext(expression, { github }, { timeout: 1000 });
+  }
+  const delivery = condition('windows');
+  const supervisor = condition('stage-b-boundary-supervisor');
+  const branch = 'claude/stage-b-worker-boundary-20261207';
+  const github = { repository: 'salmanhoussam/alzabt-pos', ref: 'refs/heads/' + branch, head_ref: '', event_name: 'push', run_attempt: 1, event: { created: true, forced: false, deleted: false } };
+  assert.equal(delivery(github), false);
+  assert.equal(supervisor(github), true);
+  for (const change of [
+    { repository: 'other/repo' }, { ref: 'refs/heads/main' }, { event_name: 'pull_request' }, { run_attempt: 2 },
+    { event: { created: false, forced: false, deleted: false } },
+    { event: { created: true, forced: true, deleted: false } },
+    { event: { created: true, forced: false, deleted: true } },
+  ]) assert.equal(supervisor({ ...github, ...change }), false);
+  assert.equal(delivery({ ...github, ref: 'refs/heads/main', head_ref: branch }), false);
+  assert.equal(delivery({ ...github, ref: 'refs/heads/claude/synthetic-packaging-validation-20261207' }), false);
+  assert.equal(delivery({ ...github, ref: 'refs/heads/main' }), true);
+});

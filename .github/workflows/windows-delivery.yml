@@ -32,7 +32,7 @@ jobs:
     # ISO-1 (H1, 2026-12-03): only this repository, only a GitHub-HOSTED runner. `id-token: write` lets each guarded step
     # ask GitHub for a SIGNED OIDC token whose runner_environment claim says hosted vs self-hosted (e2e/_isolation.mjs).
     # No cloud provider trusts this repository's tokens, so the permission grants access to nothing else.
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.ref != 'refs/heads/claude/synthetic-packaging-validation-20261207' && github.head_ref != 'claude/synthetic-packaging-validation-20261207' }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.ref != 'refs/heads/claude/synthetic-packaging-validation-20261207' && github.head_ref != 'claude/synthetic-packaging-validation-20261207' && github.ref != 'refs/heads/claude/stage-b-worker-boundary-20261207' && github.head_ref != 'claude/stage-b-worker-boundary-20261207' }}
     permissions:
       contents: read
       id-token: write
@@ -857,3 +857,114 @@ jobs:
           foreach ($name in @('SOURCE','TYPECHECK','SUITE','NODE_TESTS','PRIVILEGED','COMPARE')) {
             if (([Environment]::GetEnvironmentVariable($name)) -cne 'success') { throw "$name did not succeed" }
           }
+
+  # Harmless diagnostic only. These jobs do not admit packaging or generator execution.
+  stage-b-boundary-supervisor:
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/claude/stage-b-worker-boundary-20261207' && github.event.created == true && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      commit: ${{ steps.bind.outputs.commit }}
+      tree: ${{ steps.bind.outputs.tree }}
+      probe_sha256: ${{ steps.bind.outputs.probe_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Bind exact source and script
+        id: bind
+        shell: pwsh
+        env:
+          EXPECTED_TREE: ${{ vars.ALZABT_STAGE_B_BOUNDARY_TREE }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_TREE -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid owner-approved boundary tree' }
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Source or workflow SHA mismatch' }
+          if ((git rev-parse 'HEAD^{tree}').Trim() -cne $env:EXPECTED_TREE) { throw 'Tree mismatch' }
+          if ((git rev-parse 'HEAD^').Trim() -cne 'fd3102f8ec254b250bae243f97b6626b0405ccd4') { throw 'Unexpected parent' }
+          if (@(git status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Checkout not clean' }
+          $hash = (Get-FileHash -LiteralPath scripts/stage-b-worker-boundary-probe.ps1 -Algorithm SHA256).Hash.ToLowerInvariant()
+          "commit=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+          "tree=$env:EXPECTED_TREE" >> $env:GITHUB_OUTPUT
+          "probe_sha256=$hash" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: ISO-1 admission for this supervisor host only
+        shell: pwsh
+        run: |
+          node e2e/ci-host-guard.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'ISO-1 host guard refused' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stage-b-boundary-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: scripts/stage-b-worker-boundary-probe.ps1
+          if-no-files-found: error
+          retention-days: 5
+
+  stage-b-boundary-worker:
+    needs: stage-b-boundary-supervisor
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions: {}
+    outputs:
+      report_sha256: ${{ steps.probe.outputs.report_sha256 }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stage-b-boundary-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stage-b-boundary-input
+      - name: Verify input and run harmless synthetic probe
+        id: probe
+        shell: pwsh
+        env:
+          EXPECTED_PROBE_SHA256: ${{ needs.stage-b-boundary-supervisor.outputs.probe_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_PROBE_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid input hash' }
+          $probe = Join-Path $env:RUNNER_TEMP 'stage-b-boundary-input/stage-b-worker-boundary-probe.ps1'
+          if ((Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:EXPECTED_PROBE_SHA256) { throw 'Supervisor input hash mismatch' }
+          $env:PROBE_OUTPUT = Join-Path $env:RUNNER_TEMP ('alzabt-worker-result-' + [guid]::NewGuid().ToString('N') + '.json')
+          & $probe
+          $hash = (Get-FileHash -LiteralPath $env:PROBE_OUTPUT -Algorithm SHA256).Hash.ToLowerInvariant()
+          "report_sha256=$hash" >> $env:GITHUB_OUTPUT
+          "report_path=$env:PROBE_OUTPUT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stage-b-boundary-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.probe.outputs.report_path }}
+          if-no-files-found: error
+          retention-days: 5
+
+  stage-b-boundary-collector:
+    needs: [stage-b-boundary-supervisor, stage-b-boundary-worker]
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stage-b-boundary-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stage-b-boundary-report
+      - name: Verify untrusted synthetic report
+        shell: pwsh
+        env:
+          EXPECTED_REPORT_SHA256: ${{ needs.stage-b-boundary-worker.outputs.report_sha256 }}
+          APPROVED_TREE: ${{ needs.stage-b-boundary-supervisor.outputs.tree }}
+          SOURCE_COMMIT: ${{ needs.stage-b-boundary-supervisor.outputs.commit }}
+          PROBE_SHA256: ${{ needs.stage-b-boundary-supervisor.outputs.probe_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_REPORT_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or $env:APPROVED_TREE -cnotmatch '^[a-f0-9]{40}$' -or $env:SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$' -or $env:PROBE_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid evidence identity' }
+          $files = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'stage-b-boundary-report') -File)
+          if ($files.Count -ne 1 -or $files[0].Name -cnotmatch '^alzabt-worker-result-[a-f0-9]{32}\.json$') { throw 'Unexpected report files' }
+          if ((Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:EXPECTED_REPORT_SHA256) { throw 'Report hash mismatch' }
+          $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+          if ($report.schema -cne 'alzabt-stage-b-worker-boundary-v1' -or $report.generator_authorized -ne $false -or $report.subprocess_isolation_accepted -ne $false -or $report.synthetic_cleanup_passed -ne $true) { throw 'Report contract invalid' }
+          Write-Host 'Diagnostic report collected; its hash is worker-reported transport integrity only. The worker host is not ISO-1 attested and packaging remains refused.'
+          Write-Host "Source commit $env:SOURCE_COMMIT tree $env:APPROVED_TREE probe sha256 $env:PROBE_SHA256 report sha256 $env:EXPECTED_REPORT_SHA256"
