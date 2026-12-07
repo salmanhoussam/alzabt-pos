@@ -18,6 +18,8 @@ import { CatalogRepository } from "../../src/persistence/catalogRepository";
 import { FIXTURE_TERMINAL } from "../../src/fixtures/terminal";
 import type { Difference } from "../../src/domain/invoiceMatching";
 import { type TempDir, type Harness, makeHarness, tempDir } from "../helpers/harness";
+import { toInvoiceViewDto } from "../../src/shared/dto";
+import { confirmationDigest } from "../../src/shared/invoiceConfirmation";
 
 let t: TempDir;
 let h: Harness;
@@ -65,7 +67,13 @@ function finalize(lines: ReadonlyArray<LineSpec>) {
       unitPrice: line.unitPrice,
     });
   }
-  h.invoices.finalizeInvoice(invoice.id);
+  // PHONE-SERVICE r5: a deliberately different linked price/unit, or a missing product, must be
+  // reviewed explicitly. Keep the original reconciliation assertions and issue the same prices.
+  const review = h.invoices.reviewInvoiceCatalogPrices(invoice.id);
+  if (review.token) {
+    const confirmedDraft = confirmationDigest(toInvoiceViewDto(h.invoices.getInvoice(invoice.id)), false);
+    h.invoices.finalizeInvoice(invoice.id, { confirmedDraft, confirmedCatalogReview: review.token });
+  } else h.invoices.finalizeInvoice(invoice.id);
   return { invoiceId: invoice.id, queue: h.invoices.listReconciliation(invoice.id) };
 }
 

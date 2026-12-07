@@ -18,6 +18,7 @@ import type {
   CustomerDto,
   InvoiceHeaderPatch,
   InvoiceHeaderPatchKey,
+  InvoiceCatalogPriceReviewDto,
   InvoiceLineDto,
   InvoiceLineRequest,
   InvoiceViewDto,
@@ -36,6 +37,7 @@ import { accountPrefill } from "./accountPrefill";
 import { claimModal, focusedControl, openSheetModals, useModalFocus, type SheetModal } from "./sheetModal";
 import { appModalOwner, claimAppModal, releaseAppModal, useAppModalOwner } from "../../appModal";
 import { confirmationDigest } from "../../../shared/invoiceConfirmation";
+import { watchCatalog, type CatalogWatcher } from "../../catalogWatch";
 import {
   createFailureLedger,
   createSaveQueue,
@@ -171,6 +173,9 @@ export function InvoiceSheet({
     setViewState(next);
   };
   const [products, setProducts] = useState<AdminProductDto[]>([]);
+  const [catalogUnavailable, setCatalogUnavailable] = useState(false);
+  const [catalogRecoveryError, setCatalogRecoveryError] = useState<string | null>(null);
+  const catalogWatcher = useRef<CatalogWatcher | null>(null);
   /**
    * The rows the operator is typing, NOT yet in the database.
    *
@@ -226,6 +231,8 @@ export function InvoiceSheet({
    */
   const [logoUnverified, setLogoUnverified] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [catalogReview, setCatalogReview] = useState<InvoiceCatalogPriceReviewDto | null>(null);
+  const [catalogReviewConfirmed, setCatalogReviewConfirmed] = useState(false);
   /**
    * R3 (Abu Abbas, R2 review — confirmation race): the exact figures the confirmation SHOWED, captured when it opened.
    *
@@ -346,10 +353,27 @@ export function InvoiceSheet({
         setView(next);
       })
       .catch((e) => setError(errorText(e)));
-    call(pos().listProducts())
-      .then(setProducts)
-      .catch(() => setProducts([]));
   }, [invoiceId]);
+
+  useEffect(() => {
+    const watcher = watchCatalog(() => call(pos().listProducts()), (state) => {
+    if (state.kind === "ready") {
+      setProducts(state.value);
+      setCatalogUnavailable(false);
+      setCatalogRecoveryError(null);
+    } else {
+      setProducts([]);
+      setCatalogUnavailable(state.kind === "invalid");
+      if (modalsRef.current.value.includes("confirm")) {
+        confirmedFigures.current = null;
+        closeModal("confirm", () => setConfirming(false));
+        setError(t("inv.sheet.confirmWithdrawn"));
+      }
+    }
+    });
+    catalogWatcher.current = watcher;
+    return () => { watcher(); if (catalogWatcher.current === watcher) catalogWatcher.current = null; };
+  }, []);
 
   useEffect(() => {
     call(pos().currentCashier())
@@ -1091,6 +1115,27 @@ export function InvoiceSheet({
       setPayMethod(null);
       setPayReference("");
       setPayConfirmed(false);
+      // A stored draft does not say whether a different price was prefilling or deliberately typed.
+      // Present both values and ask; do not silently replace either one.
+      let priceReview: InvoiceCatalogPriceReviewDto;
+      try {
+        priceReview = await call(pos().reviewInvoiceCatalogPrices({ invoiceId }));
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "CATALOG_UNAVAILABLE") {
+          catalogWatcher.current?.refresh();
+          setProducts([]);
+          setCatalogUnavailable(true);
+          setCatalogRecoveryError(errorText(e));
+          return;
+        }
+        throw e;
+      }
+      if (!storedView || viewRef.current === null || confirmationDigest(viewRef.current, issueOnAccount) !== confirmationDigest(storedView, issueOnAccount)) {
+        setError(t("inv.sheet.confirmWithdrawn"));
+        return;
+      }
+      setCatalogReview(priceReview);
+      setCatalogReviewConfirmed(false);
       // R3: what the confirmation is about to show — the stored figures, read back after every flush above.
       // R5 (Abu Abbas F3): the COMPLETE draft the confirmation is about to show — every line, not only the totals.
       confirmedFigures.current = storedView ? confirmationDigest(storedView, issueOnAccount) : null;
@@ -1125,6 +1170,7 @@ export function InvoiceSheet({
 
   const finalize = async () => {
     if (!payReady) return;
+    if (catalogReview?.token && !catalogReviewConfirmed) return;
     // R4 (action boundary): issue only from a confirmation that is the ONE open modal. Not a disabled button, a
     // z-index or the focus trap: a click dispatched on a covered or hidden control still arrives here, and stops.
     const modals = modalsRef.current.value;
@@ -1206,6 +1252,7 @@ export function InvoiceSheet({
         return;
       }
       const confirmedDraft = confirmedFigures.current;
+      const confirmedCatalogReview = catalogReview?.token ?? undefined;
       // R3: from here until the answer, the paid amount is fixed text — nothing on screen can differ from what is sent.
       setIssuing(true);
       try {
@@ -1217,6 +1264,7 @@ export function InvoiceSheet({
             ...paymentPart,
             // R5: the service re-checks this exact confirmation against the persisted draft, inside its transaction.
             confirmedDraft,
+            ...(confirmedCatalogReview ? { confirmedCatalogReview } : {}),
           }),
         );
       } catch (e) {
@@ -1227,7 +1275,7 @@ export function InvoiceSheet({
           !(e instanceof ApiError) || e.code === "INVOICE_FINALIZED" || e.code === "INVOICE_STATUS_UNKNOWN" || e.code === "INTERNAL";
         if (!account || !unclear) throw e;
         try {
-          next = await call(pos().finalizeInvoice({ invoiceId, issueOnAccount: true, ...paymentPart, confirmedDraft }));
+          next = await call(pos().finalizeInvoice({ invoiceId, issueOnAccount: true, ...paymentPart, confirmedDraft, ...(confirmedCatalogReview ? { confirmedCatalogReview } : {}) }));
         } catch (again) {
           if (again instanceof ApiError && (again.code.startsWith("CREDIT_") || again.code === "INVOICE_CONFIRMATION_REQUIRED" ||
             again.code === "INVOICE_CONFIRMATION_UNVERIFIABLE" || again.code === "INVOICE_TAX_CONFIRMATION_REQUIRED" || again.code === "IDEMPOTENCY_CONFLICT")) throw again;
@@ -1242,6 +1290,11 @@ export function InvoiceSheet({
         onAccountOf: account ? (linkedName ?? undefined) : undefined,
       });
     } catch (e) {
+      if (e instanceof ApiError && e.code === "CATALOG_UNAVAILABLE") {
+        catalogWatcher.current?.refresh();
+        setCatalogRecoveryError(errorText(e));
+        return;
+      }
       const uncertain = issueRequestStarted &&
         (!(e instanceof ApiError) || e.code === "INVOICE_STATUS_UNKNOWN" || e.code === "INTERNAL" || e.code === "INVOICE_FINALIZED");
       setIssueRefusal(uncertain ? t("inv.sheet.issueOutcomeUnknown") : accountErrorText(e));
@@ -1347,6 +1400,11 @@ export function InvoiceSheet({
 
   return (
     <div className="inv-sheet" ref={sheetRef} inert={activeAppOwner !== null && activeAppOwner !== appOwnerId}>
+      {catalogUnavailable && <div role="status" data-testid="invoice-catalog-unavailable">
+        {t("catalog.unavailable")}{" "}
+        <button className="btn" onClick={() => { void call(pos().recoverCatalog()).then(() => setCatalogRecoveryError(null)).catch((e) => setCatalogRecoveryError(errorText(e))); }}>{t("catalog.recover")}</button>
+        {catalogRecoveryError && <p data-testid="invoice-catalog-error">{catalogRecoveryError}</p>}
+      </div>}
       <header className="inv-sheet-head" inert={modalOpen}>
         <div className="inv-issuer">
           <strong data-testid="sheet-issuer">{inv.issuer?.nameAr ?? t("inv.company.title")}</strong>
@@ -1966,6 +2024,21 @@ export function InvoiceSheet({
               <dt>{t("inv.sheet.balance")}</dt>
               <dd dir="ltr">{fmt(inv.balanceDue)}</dd>
             </dl>
+            {catalogReview && catalogReview.differences.length > 0 && (
+              <div data-testid="invoice-catalog-review">
+                <p>{t("inv.sheet.catalogReview")}</p>
+                <ul>
+                  {catalogReview.differences.map((row) => (
+                    <li key={row.lineId}>
+                      {row.description ?? "—"}: {t("inv.sheet.catalogInvoicePrice")} {priceText(row.invoicePriceMinor, inv.currency)}
+                      {" · "}{t("inv.sheet.catalogCurrentPrice")} {row.catalogPriceMinor === null ? t("inv.sheet.catalogUnavailable") : priceText(row.catalogPriceMinor, inv.currency)}
+                      {" · "}{row.invoiceUnit ?? "—"} / {row.catalogUnit ?? "—"}
+                    </li>
+                  ))}
+                </ul>
+                <label className="check"><input type="checkbox" checked={catalogReviewConfirmed} onChange={(e) => setCatalogReviewConfirmed(e.target.checked)} data-testid="invoice-catalog-review-confirm" /> {t("inv.sheet.catalogConfirm")}</label>
+              </div>
+            )}
             {/* INV-PAY-METHOD: money marked paid must say how it arrived before the document is frozen. */}
             {paidNow && (
               <div className="inv-pay-method" data-testid="confirm-pay">
@@ -2024,7 +2097,7 @@ export function InvoiceSheet({
             )}
             <p className="muted small">{t("inv.sheet.confirmNote")}</p>
             <div className="inv-actions">
-              <button className="btn primary" disabled={!payReady} onClick={() => act(finalize, "confirm")} data-testid="finalize-confirm-yes">
+              <button className="btn primary" disabled={!payReady || Boolean(catalogReview?.token && !catalogReviewConfirmed)} onClick={() => act(finalize, "confirm")} data-testid="finalize-confirm-yes">
                 {t("inv.sheet.finalize")}
               </button>
               <button className="btn ghost" onClick={() => setConfirming(false)} data-modal-initial data-testid="finalize-confirm-no">

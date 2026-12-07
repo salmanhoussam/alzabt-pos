@@ -20,6 +20,7 @@ import { Receipt } from "./Receipt";
 import { LedgerReceipt } from "./LedgerReceipt";
 import { useT } from "../i18n";
 import { useDemoMode } from "../demoMode";
+import { watchCatalog, type CatalogWatcher } from "../catalogWatch";
 import {
   PAY_SCAN_MESSAGE_KEY,
   SCAN_MESSAGE_KEY,
@@ -100,6 +101,9 @@ export function SellScreen({
   // Joint C2: the demo policy refuses split sales, so the demo does not offer them.
   const demo = useDemoMode();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [catalogUnavailable, setCatalogUnavailable] = useState(false);
+  const [catalogRecoveryError, setCatalogRecoveryError] = useState<string | null>(null);
+  const catalogWatcher = useRef<CatalogWatcher | null>(null);
   const [clearing, setClearing] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const cashRef = useRef<HTMLButtonElement | null>(null);
@@ -173,8 +177,13 @@ export function SellScreen({
   const [droppedOnReturn, setDroppedOnReturn] = useState(0);
 
   useEffect(() => {
-    call(pos().getCatalog())
-      .then((dto) => {
+    const watcher = watchCatalog(() => call(pos().getCatalog()), (state) => {
+      if (state.kind !== "ready") {
+        setCatalog(null);
+        setCatalogUnavailable(state.kind === "invalid");
+        return;
+      }
+        const dto = state.value;
         const fresh = fromCatalogDto(dto);
         // SELL-CART-LOST-ON-TAB: a kept cart is checked against the catalogue AS IT IS NOW. Prices are
         // never carried (they are recomputed from `fresh`); a product deactivated meanwhile is removed
@@ -187,9 +196,19 @@ export function SellScreen({
           return kept;
         });
         setCatalog(fresh);
-      })
-      .catch((e) => setError(errorText(e)));
+        setCatalogUnavailable(false);
+        setCatalogRecoveryError(null);
+    });
+    catalogWatcher.current = watcher;
+    return () => { watcher(); if (catalogWatcher.current === watcher) catalogWatcher.current = null; };
   }, []);
+
+  const recheckCatalogAfterRefusal = (error: unknown): boolean => {
+    if (!(error instanceof ApiError) || error.code !== "CATALOG_UNAVAILABLE") return false;
+    catalogWatcher.current?.refresh();
+    setCatalogRecoveryError(errorText(error));
+    return true;
+  };
 
 
   useEffect(() => {
@@ -566,6 +585,7 @@ export function SellScreen({
       );
       finishSale(result.sale, customer.displayName);
     } catch (e) {
+      if (recheckCatalogAfterRefusal(e)) return;
       const own =
         e instanceof ApiError
           ? (PARTIAL_ERROR_KEY[e.code] ?? (down?.whish !== undefined ? WHISH_ERROR_KEY[e.code] : undefined))
@@ -601,6 +621,7 @@ export function SellScreen({
       );
       finishSale(r.sale, customer.displayName, { number: r.advanceNumber, applied: r.applied, debtLeft: r.debtOutstanding });
     } catch (e) {
+      if (recheckCatalogAfterRefusal(e)) return;
       setError(e instanceof ApiError && t(`adv.err.${e.code}`) !== `adv.err.${e.code}` ? t(`adv.err.${e.code}`) : errorText(e));
     } finally {
       setBusy(false);
@@ -647,6 +668,7 @@ export function SellScreen({
       );
       finishSale(result.sale, null);
     } catch (e) {
+      if (recheckCatalogAfterRefusal(e)) return;
       const own = whish !== undefined && e instanceof ApiError ? WHISH_ERROR_KEY[e.code] : undefined;
       setError(own ? t(own) : errorText(e));
     } finally {
@@ -703,6 +725,7 @@ export function SellScreen({
       );
       finishSale(result.sale, null);
     } catch (e) {
+      if (recheckCatalogAfterRefusal(e)) return;
       const own = e instanceof ApiError ? SPLIT_ERROR_KEY[e.code] : undefined;
       setError(own ? t(own) : errorText(e));
     } finally {
@@ -718,7 +741,12 @@ export function SellScreen({
 
   // TILL-PRINT: the receipt is READ BACK FROM THE LEDGER by sale id — the same data History, the PDF and the print use.
   if (completed) return <LedgerReceipt saleId={completed.id} copy={false} onNewSale={startNewSale} />;
-  if (!catalog) return <div className="center muted">{error ?? t("common.loading")}</div>;
+  if (!catalog) return <div className="center muted" data-testid="sell-catalog-unavailable">
+    {catalogUnavailable ? t("catalog.unavailable") : t("common.loading")}
+    {catalogUnavailable && <button className="btn" onClick={() => { void call(pos().recoverCatalog()).then(() => setCatalogRecoveryError(null)).catch((e) => setCatalogRecoveryError(errorText(e))); }}>{t("catalog.recover")}</button>}
+    {catalogRecoveryError && <p>{catalogRecoveryError}</p>}
+    {error && <p>{error}</p>}
+  </div>;
 
   return (
     <div className="sell">

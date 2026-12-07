@@ -141,7 +141,8 @@ describe("Store UAT subset", () => {
   it("smoke.mjs pins window.pos to exactly the contract's channels (109 at SU-2)", () => {
     const t = read("src/shared/ipcContract.ts");
     const body = t.slice(t.indexOf("export const CHANNELS = {"), t.indexOf("} as const", t.indexOf("export const CHANNELS = {")));
-    const channels = [...body.matchAll(/^\s+([A-Za-z0-9]+):\s*"pos:/gm)].map((m) => m[1]!).sort();
+    // The event subscription is a preload method, not an invokable channel.
+    const channels = [...body.matchAll(/^\s+([A-Za-z0-9]+):\s*"pos:/gm)].map((m) => m[1]!).concat("onCatalogChanged").sort();
     const smoke = read("e2e/smoke.mjs");
     const pinned = JSON.parse(/JSON\.stringify\(surface\.posKeys\) === JSON\.stringify\((\[[^\]]*\])\)/.exec(smoke)![1]!) as string[];
     expect(pinned).toEqual(channels);
@@ -248,7 +249,7 @@ describe("First real-app run (alzabt-test, 2026-11-26) — the two harness defec
   it("RUN 2: every exact window.pos count in the subset equals the contract's channel count", () => {
     const t = read("src/shared/ipcContract.ts");
     const body = t.slice(t.indexOf("export const CHANNELS = {"), t.indexOf("} as const", t.indexOf("export const CHANNELS = {")));
-    const n = [...body.matchAll(/^\s+([A-Za-z0-9]+):\s*"pos:/gm)].length;
+    const n = [...body.matchAll(/^\s+([A-Za-z0-9]+):\s*"pos:/gm)].length + 1; // onCatalogChanged subscription
     let seen = 0;
     for (const s of subset) {
       for (const m of code(`e2e/${s}`).matchAll(/keys\.length === (\d+)/g)) {

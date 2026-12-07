@@ -26,6 +26,7 @@ import { fakeCodec } from "../helpers/fakeCodec";
 import type { NetworkInterfaceMap } from "../../src/main/lanAddress";
 import { makeHarness, tempDir, type Harness } from "../helpers/harness";
 import { DomainError } from "../../src/domain/errors";
+import { PHONE_PAIRED_SESSION_MAX_MS } from "../../src/domain/phoneSession";
 
 const OWNER = { cashierId: "cashier-01", pin: TEST_OWNER_PIN };
 const TOKEN = "b".repeat(64);
@@ -463,9 +464,19 @@ describe("staged media never outlives its session", () => {
       randomToken: () => TOKEN,
       renderQr: async () => "<svg/>",
       normalizePhoto: (bytes) => assertStorable(normalizeProductPhoto(bytes, codec)),
+      // 🔴 TRANSITION (PHONE-SERVICE, 2026-12-04). Was: read 1 (creation) = base, every later read = base +
+      // 10 min − 120 ms, so the start-up timer fired 120 ms later. Pairing now re-arms the timer to the PAIRED
+      // cap (pairing + 60 min), so the clock pairs the phone at `base` (reads 1–4: creation, the start-up arm,
+      // the GET's access check, the claim) and then stands 120 ms before that cap — the re-armed timer must
+      // tear the session down on its own, with no request and no desktop action, exactly as before.
+      // 🔴 TRANSITION (PHONE-SERVICE r3, A2). The listener now also reads the wall clock for its own anchor and
+      // for the elapsed-time authority at admission, so the pairing reads are SIX: creation, the listener's
+      // anchor, the start-up arm, the GET's access check, the admission authority check, the claim. The
+      // seventh — the re-arm after the claim — and every later one stand 120 ms before the paired cap, so the
+      // re-armed timer (the EARLIEST of the wall and elapsed deadlines) tears the session down on its own.
       now: () => {
         reads += 1;
-        return reads === 1 ? base : base + 10 * 60 * 1000 - 120;
+        return reads <= 6 ? base : base + PHONE_PAIRED_SESSION_MAX_MS - 120;
       },
     });
     try {
@@ -782,7 +793,9 @@ describe("the media routes inherit every H1/H2 protection", () => {
       h.service.login(OWNER.cashierId, OWNER.pin);
       const dto = await bridge.start(h.service.authorizePhoneSession("NEW_PRODUCT", null));
       await request(dto.host, dto.port, "GET", `/m/${TOKEN}`);
-      clock += 11 * 60 * 1000;
+      // TRANSITION (PHONE-SERVICE): was +11 min (past the 10-minute cap). The GET above paired the phone, so the
+      // session now ends at pairing + 60 min; the upload is refused just past THAT boundary.
+      clock += PHONE_PAIRED_SESSION_MAX_MS + 1;
       const res = await request(dto.host, dto.port, "POST", `/m/${TOKEN}/photo`, readFileSync(join(PHOTOS, "shelf.jpg")));
       expect(res.status).toBe(404);
       expect(countImages(h)).toBe(0);

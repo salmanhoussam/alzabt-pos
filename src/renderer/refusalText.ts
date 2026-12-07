@@ -86,6 +86,7 @@ const AR: Readonly<Record<string, string>> = Object.freeze({
   EMPTY_CART: "السلّة فارغة.",
   // "The displayed total no longer matches the catalog; please review the cart"
   TOTAL_MISMATCH: "الإجمالي المعروض لم يبقَ مطابقاً للأسعار. راجع السلّة.",
+  CATALOG_UNAVAILABLE: "تعذّر التحقق من أسعار الأصناف. أعد تحميلها قبل المتابعة.",
   // "Only sales from the current business day can be voided"
   VOID_NOT_ALLOWED: "لا يمكن إلغاء إلّا فواتير يوم العمل الحالي.",
   // "This sale comes from a finalized invoice. Invoice cancellation / credit-note workflow is not

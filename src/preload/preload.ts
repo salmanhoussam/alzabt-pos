@@ -131,6 +131,8 @@ const CH = {
   currentCashier: "pos:currentCashier",
   getEntryState: "pos:getEntryState",
   getCatalog: "pos:getCatalog",
+  getCatalogState: "pos:getCatalogState",
+  recoverCatalog: "pos:recoverCatalog",
   createSale: "pos:createSale",
   createCustomerCreditSale: "pos:createCustomerCreditSale",
   createSplitSale: "pos:createSplitSale",
@@ -187,6 +189,7 @@ const CH = {
   removeInvoiceLine: "pos:removeInvoiceLine",
   discardInvoiceDraft: "pos:discardInvoiceDraft",
   finalizeInvoice: "pos:finalizeInvoice",
+  reviewInvoiceCatalogPrices: "pos:reviewInvoiceCatalogPrices",
   listInvoices: "pos:listInvoices",
   listInvoiceDrafts: "pos:listInvoiceDrafts",
   findInvoiceByNumber: "pos:findInvoiceByNumber",
@@ -254,6 +257,13 @@ const api: PosApi = {
   currentCashier: () => ipcRenderer.invoke(CH.currentCashier),
   getEntryState: () => ipcRenderer.invoke(CH.getEntryState),
   getCatalog: () => ipcRenderer.invoke(CH.getCatalog),
+  getCatalogState: () => ipcRenderer.invoke(CH.getCatalogState),
+  recoverCatalog: () => ipcRenderer.invoke(CH.recoverCatalog),
+  onCatalogChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on("pos:catalog-changed", handler);
+    return () => ipcRenderer.removeListener("pos:catalog-changed", handler);
+  },
   createSale: (req) => ipcRenderer.invoke(CH.createSale, req),
   createCustomerCreditSale: (req) => ipcRenderer.invoke(CH.createCustomerCreditSale, req),
   createSplitSale: (req) => ipcRenderer.invoke(CH.createSplitSale, req),
@@ -427,7 +437,10 @@ const api: PosApi = {
       ...(req.payment === undefined ? {} : { payment: req.payment }),
       // R5: forwarded only when given, like `payment`; the service binds the issue to it.
       ...(req.confirmedDraft === undefined ? {} : { confirmedDraft: req.confirmedDraft }),
+      ...(req.confirmedCatalogReview === undefined ? {} : { confirmedCatalogReview: req.confirmedCatalogReview }),
     }),
+
+  reviewInvoiceCatalogPrices: (req) => ipcRenderer.invoke(CH.reviewInvoiceCatalogPrices, { invoiceId: req.invoiceId }),
 
   listInvoices: (req) => ipcRenderer.invoke(CH.listInvoices, { term: req.term, limit: req.limit }),
   listInvoiceDrafts: (req) => ipcRenderer.invoke(CH.listInvoiceDrafts, { term: req.term, limit: req.limit }),

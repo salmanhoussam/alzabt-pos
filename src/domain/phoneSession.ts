@@ -46,14 +46,31 @@ export type PhonePurpose = "NEW_PRODUCT" | "INVOICE_BATCH";
  * read, and a product token cannot reach the invoice routes. Longer than a product session because a
  * batch of invoices takes longer than one label — still a hard cap, never extended by activity.
  */
+// 🔴 HISTORICAL (PHONE-SERVICE, 2026-12-04): no longer applied anywhere. An invoice batch now pairs within
+// `PHONE_PAIRING_TTL_MS` and is then bounded by `PHONE_PAIRED_SESSION_MAX_MS` like every other session. Kept
+// exported only so the history of the 30-minute rule stays readable; nothing may start using it again.
 export const PHONE_INVOICE_SESSION_TTL_MS = 30 * 60 * 1000;
 
 /**
  * Ten minutes, per the approved study. Long enough to walk to the shelf, photograph a label and
  * type a name; short enough that a QR photographed over someone's shoulder is worthless by the
  * time it is used.
+ *
+ * 🔴 PHONE-SERVICE (owner, 2026-12-04): this is now the PAIRING window only — how long an UNCLAIMED code may
+ * be scanned. It is unchanged at ten minutes for every action. Once a phone has paired, the session's own
+ * limit is `PHONE_PAIRED_SESSION_MAX_MS`, counted from the moment of pairing (see `claim`).
  */
 export const PHONE_SESSION_TTL_MS = 10 * 60 * 1000;
+/** The same ten minutes, under the name that says what it bounds. */
+export const PHONE_PAIRING_TTL_MS = PHONE_SESSION_TTL_MS;
+
+/**
+ * 🔴 PHONE-SERVICE (owner, 2026-12-04): an AUTHENTICATED (paired) phone session lives at most sixty minutes
+ * from the moment the phone paired. A HARD CAP: never extended by activity, by a choice, by a save attempt
+ * or by a retry. Replaces the earlier «hard cap counted from creation» for paired sessions, so a merchant
+ * who paired at minute nine is not cut off one minute later, while an unscanned code still dies at ten.
+ */
+export const PHONE_PAIRED_SESSION_MAX_MS = 60 * 60 * 1000;
 
 /**
  * 🔴 THIRTY-TWO BYTES, AND THE REASON IS NOT "LONG ENOUGH". The token is the ONLY credential on
@@ -83,7 +100,9 @@ export type PhoneSessionEndReason =
   | "navigated_away"
   | "app_closed"
   | "second_client"
-  | "malformed_budget";
+  | "malformed_budget"
+  // PHONE-SERVICE r3 (A3): a save whose outcome is not known spends the session; no retry may follow it.
+  | "save_uncertain";
 
 /**
  * The session as the POS holds it. `token` is the secret; everything else is scope.
@@ -175,7 +194,9 @@ export function createSession(
     productId: spec.productId,
     operatorId: spec.operatorId,
     createdAtMs: nowMs,
-    expiresAtMs: nowMs + (spec.action === "INVOICE_BATCH" ? PHONE_INVOICE_SESSION_TTL_MS : PHONE_SESSION_TTL_MS),
+    // PHONE-SERVICE: every action gets the same ten-minute PAIRING window. TRANSITION: an INVOICE_BATCH used
+    // to get its 30-minute cap from creation here; it now pairs like any other and gets the paired cap.
+    expiresAtMs: nowMs + PHONE_PAIRING_TTL_MS,
     boundClient: null,
     malformedCount: 0,
     endedBy: null,
@@ -201,7 +222,8 @@ export function lockPurpose(session: PhoneSession, purpose: PhonePurpose): LockO
   if (session.action !== "COMPANION") return session.purpose === purpose ? "same" : "refused";
   if (session.purpose !== null) return session.purpose === purpose ? "same" : "refused";
   session.purpose = purpose;
-  if (purpose === "INVOICE_BATCH") session.expiresAtMs = session.createdAtMs + PHONE_INVOICE_SESSION_TTL_MS;
+  // PHONE-SERVICE TRANSITION: a choice no longer moves the expiry. The choice is made by the BOUND phone,
+  // so the session is already paired and already carries its sixty-minute cap from `claim`.
   return "locked";
 }
 
@@ -282,6 +304,9 @@ export function claim(session: PhoneSession, client: PhoneClient): void {
     throw new DomainError("NOT_AUTHORIZED", "This code is already open on another phone");
   }
   session.boundClient = client;
+  // 🔴 PHONE-SERVICE: pairing starts the paired session's own hard cap. The code's ten-minute pairing window
+  // no longer applies to the phone that holds it; it does not reopen to anyone else (one-phone rule above).
+  session.expiresAtMs = client.claimedAtMs + PHONE_PAIRED_SESSION_MAX_MS;
 }
 
 /**

@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import { connect } from "node:net";
 import {
   PHONE_SESSION_TTL_MS,
+  PHONE_PAIRED_SESSION_MAX_MS,
   createSession,
   type PhoneSession,
 } from "../../src/domain/phoneSession";
@@ -270,6 +271,10 @@ describe("refusals", () => {
   });
 
   it("an expired session refuses its own real token", async () => {
+    // 🔴 TRANSITION (PHONE-SERVICE, 2026-12-04). Was: the bound phone refused at creation + 10 min. The first
+    // GET PAIRS the phone, and a paired session now lives 60 minutes from pairing (owner rule), so the bound
+    // phone still works past ten minutes and is refused once the PAIRED cap passes. Same assertion, the new
+    // boundary; the unpaired ten-minute window is pinned in phoneSessionLifetime.test.ts.
     const t0 = 1_760_000_000_000;
     let clock = t0;
     const s = session({ nowMs: t0 });
@@ -278,6 +283,8 @@ describe("refusals", () => {
       async (r) => {
         expect((await get(r.port, `/m/${TOKEN}`)).status).toBe(200);
         clock = t0 + PHONE_SESSION_TTL_MS + 1;
+        expect((await get(r.port, `/m/${TOKEN}`)).status).toBe(200);
+        clock = t0 + PHONE_PAIRED_SESSION_MAX_MS + 1;
         expect((await get(r.port, `/m/${TOKEN}`)).status).toBe(404);
       },
       () => clock,

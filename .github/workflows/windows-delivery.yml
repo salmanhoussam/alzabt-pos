@@ -32,7 +32,7 @@ jobs:
     # ISO-1 (H1, 2026-12-03): only this repository, only a GitHub-HOSTED runner. `id-token: write` lets each guarded step
     # ask GitHub for a SIGNED OIDC token whose runner_environment claim says hosted vs self-hosted (e2e/_isolation.mjs).
     # No cloud provider trusts this repository's tokens, so the permission grants access to nothing else.
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.ref != 'refs/heads/claude/synthetic-packaging-validation-20261207' && github.head_ref != 'claude/synthetic-packaging-validation-20261207' }}
     permissions:
       contents: read
       id-token: write
@@ -689,3 +689,171 @@ jobs:
           if-no-files-found: error
           # ~122 MB each against a 500 MB allowance: kept 5 days, long enough to download for the owner's test.
           retention-days: 5
+
+  synthetic-validation:
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/claude/synthetic-packaging-validation-20261207' && github.event.created == true && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify checkout and source identity
+        id: source
+        env:
+          EXPECTED_TREE: ${{ vars.ALZABT_SYNTHETIC_VALIDATION_TREE }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+          if ($env:EXPECTED_TREE -cnotmatch '^[0-9a-f]{40}$') { throw 'Owner-approved tree variable is absent or invalid' }
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Checkout does not match the push SHA' }
+          if ($env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Workflow is not from the checked-out commit' }
+          if ((git rev-parse 'HEAD^{tree}').Trim() -cne $env:EXPECTED_TREE) { throw 'Source tree differs from owner-approved checkpoint' }
+          if ((git rev-parse 'HEAD^').Trim() -cne 'ea802787d5f2e553710b1abfe51ed2bdecde62a1') { throw 'Unexpected checkpoint parent' }
+          if (@(git status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Source tree is not clean' }
+          $env:EXPECTED_TREE | Out-File -Encoding utf8 (Join-Path $evidence 'approved-tree.txt')
+          git rev-parse HEAD | Out-File -Encoding utf8 (Join-Path $evidence 'commit.txt')
+          git rev-parse 'HEAD^{tree}' | Out-File -Encoding utf8 (Join-Path $evidence 'tree.txt')
+          git ls-tree -r HEAD | Out-File -Encoding utf8 (Join-Path $evidence 'tree-entries.txt')
+          Get-FileHash -Algorithm SHA256 .github/workflows/windows-delivery.yml,package-lock.json,e2e/_isolation.mjs | Format-List | Out-File -Encoding utf8 (Join-Path $evidence 'source-hashes.txt')
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Verify signed ISO-1 hosted-run admission
+        run: |
+          node e2e/ci-host-guard.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'ISO-1 host guard refused' }
+      - name: ISO-1 clean-host precondition (stated scope; any query error fails)
+        id: cleanhost
+        run: |
+          $ErrorActionPreference = "Stop"
+          # SCOPE (exactly this, nothing implied beyond it): the «Alzabt POS» per-user profile of EVERY folder under
+          # C:\Users; the per-user and per-machine install folders; HKCU + HKLM (64- and 32-bit) Uninstall entries; HKCU +
+          # HKLM Run auto-start values; the current user's Startup folder; running «Alzabt POS» processes.
+          function Assert-Absent([string]$path) {
+            try { $null = Get-Item -LiteralPath $path -Force -ErrorAction Stop; throw "ISO-1 clean-host: already present: $path" }
+            catch [System.Management.Automation.ItemNotFoundException] { }
+          }
+          foreach ($u in Get-ChildItem -LiteralPath "C:\Users" -Directory -Force -ErrorAction Stop) {
+            Assert-Absent (Join-Path $u.FullName "AppData\Roaming\Alzabt POS")
+          }
+          Assert-Absent (Join-Path $env:APPDATA "Alzabt POS")
+          Assert-Absent (Join-Path $env:LOCALAPPDATA "Programs\alzabt-pos")
+          Assert-Absent (Join-Path $env:ProgramFiles "Alzabt POS")
+          Assert-Absent (Join-Path ${env:ProgramFiles(x86)} "Alzabt POS")
+          # >>> registry helpers (M5, corrected after run 47186063356: a fresh runner has NO per-user Uninstall key at all)
+          # A registry key that does not exist holds no entries. ONLY "not found" (ItemNotFoundException) is read as an
+          # empty list; access denied, security and every other error still stop the step.
+          function Get-RegistryKeyOrNull([string]$key) {
+            try { Get-Item -LiteralPath $key -ErrorAction Stop }
+            catch [System.Management.Automation.ItemNotFoundException] { $null }
+          }
+          function Get-AlzabtUninstallEntries([string]$key) {
+            if ($null -eq (Get-RegistryKeyOrNull $key)) { return @() }
+            @(Get-ChildItem -LiteralPath $key -ErrorAction Stop | Where-Object { "$($_.GetValue('DisplayName'))" -like "*Alzabt*" })
+          }
+          function Get-AlzabtRunValues([string]$key) {
+            $k = Get-RegistryKeyOrNull $key
+            if ($null -eq $k) { return @() }
+            @($k.GetValueNames() | Where-Object { $_ -like "*lzabt*" })
+          }
+          # <<< registry helpers
+          foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+            $hits = @(Get-AlzabtUninstallEntries $key)
+            if ($hits.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt uninstall entry already exists under $key" }
+          }
+          foreach ($key in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")) {
+            $names = @(Get-AlzabtRunValues $key)
+            if ($names.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt auto-start value already exists under $key" }
+          }
+          $startup = @()
+          try { $startup = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath("Startup")) -Force -ErrorAction Stop | Where-Object Name -like "*lzabt*") }
+          catch [System.Management.Automation.ItemNotFoundException] { } # no Startup folder = nothing in it; any OTHER error fails
+          if ($startup.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt Startup-folder entry already exists" }
+          $procs = @(Get-Process | Where-Object ProcessName -eq "Alzabt POS")
+          if ($procs.Count -ne 0) { throw "ISO-1 clean-host: an Alzabt POS process is already running" }
+          Write-Host "Clean-host precondition passed for the stated scope (run $env:GITHUB_RUN_ID attempt $env:GITHUB_RUN_ATTEMPT)"
+
+
+      - name: Node account and owned-process probes
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          node -e "console.log(JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,user:require('node:os').userInfo().username}));const c=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});c.on('spawn',()=>{console.log('owned-child-started');if(!c.kill())process.exit(2)});c.on('exit',(code,signal)=>{console.log(JSON.stringify({code,signal}));process.exit(0)});c.on('error',e=>{console.error(e);process.exit(1)});setTimeout(()=>process.exit(3),10000).unref()" *>&1 | Tee-Object -FilePath (Join-Path $evidence 'probes.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Account or owned-process probe failed' }
+      - name: Install locked dependencies
+        timeout-minutes: 30
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          npm.cmd ci *>&1 | Tee-Object -FilePath (Join-Path $evidence 'npm-ci.log')
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+      - name: Full typecheck
+        id: typecheck
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          npm.cmd run typecheck *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence/typecheck.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+      - name: Complete default application suite
+        id: suite
+        timeout-minutes: 95
+        continue-on-error: true
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          npx.cmd --no-install vitest run --reporter=verbose --reporter=json --outputFile.json="$evidence/vitest.json" *>&1 | Tee-Object -FilePath "$evidence/vitest.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Application suite failed; raw evidence retained' }
+      - name: Separate Node tests
+        id: node_tests
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $files = @(Get-ChildItem tests/main -Filter '*.test.cjs' | ForEach-Object { $_.FullName })
+          if ($files.Count -ne 6) { throw "Unexpected Node test inventory: $($files.Count)" }
+          node --test @files *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence/node-tests.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Node tests failed' }
+      - name: Mandatory real Windows file-symlink security test
+        id: privileged
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json --outputFile.json="$evidence/symlink.json" *>&1 | Tee-Object -FilePath "$evidence/symlink.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Real symlink test failed' }
+          node tests-privileged/assertVitestResult.mjs "$evidence/symlink.json" *>&1 | Tee-Object -Append -FilePath "$evidence/symlink.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Real symlink test was not confirmed' }
+      - name: Compare previous restricted-run failures
+        id: compare
+        if: ${{ always() && steps.suite.outcome != 'skipped' }}
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-validation-evidence'
+          node scripts/compare-hosted-failures.cjs tests/fixtures/hosted-failure-index-v2.md "$evidence/vitest.json" "$evidence/vitest.log" "$evidence/comparison.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not compare full-suite evidence' }
+      - name: Upload validation evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alzabt-synthetic-windows-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/alzabt-validation-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Enforce validation result
+        if: ${{ always() }}
+        env:
+          SOURCE: ${{ steps.source.outcome }}
+          TYPECHECK: ${{ steps.typecheck.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+          NODE_TESTS: ${{ steps.node_tests.outcome }}
+          PRIVILEGED: ${{ steps.privileged.outcome }}
+          COMPARE: ${{ steps.compare.outcome }}
+        run: |
+          foreach ($name in @('SOURCE','TYPECHECK','SUITE','NODE_TESTS','PRIVILEGED','COMPARE')) {
+            if (([Environment]::GetEnvironmentVariable($name)) -cne 'success') { throw "$name did not succeed" }
+          }

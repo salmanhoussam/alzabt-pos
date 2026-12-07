@@ -351,7 +351,8 @@ try {
     // alzabt-test failed HERE, before any backup or restore assertion ran): 103 -> 109 = getEntryState (X1, 104),
     // listPhoneInvoices + releasePhoneInvoice (M1, 106), setDisplayCurrency + setLbpRate (M5, 108), enrollOwner (O-1
     // Phase 1, 109). Same six as src/shared/ipcContract.ts CHANNELS and smoke.mjs's by-name list. The old value was 103.
-    check(keys.length === 109, "window.pos exposes exactly 109 business methods", { got: keys.length });
+    // PHONE-SERVICE r5: three named channels and one catalog-change subscription (109 -> 113).
+    check(keys.length === 113, "window.pos exposes exactly 113 business methods", { got: keys.length });
     for (const k of ["getEntryState", "listPhoneInvoices", "releasePhoneInvoice", "setDisplayCurrency", "setLbpRate", "enrollOwner"])
       check(keys.includes(k), `window.pos has ${k} (one of the six channels added since 103)`);
     for (const k of ["exportFullBackup", "inspectRestoreBackup", "applyRestore"]) check(keys.includes(k), `window.pos has ${k}`);

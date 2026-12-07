@@ -26,6 +26,8 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Logger } from "./logger";
+import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
+import { PHONE_PAIRED_SESSION_MAX_MS, PHONE_PAIRING_TTL_MS } from "../domain/phoneSession";
 import {
   checkAccess,
   claim,
@@ -63,12 +65,12 @@ export interface PhoneSessionServerDeps {
    * it, in the domain and the service. Absent means saving is unavailable and a POST is refused —
    * which is what every H1-era test gets, so none of them can write a product by accident.
    */
-  readonly save?: (body: Buffer) => PhoneSaveOutcome;
+  readonly save?: (body: Buffer, authorize: () => boolean) => PhoneSaveOutcome;
   /**
    * Slice I1. Stage a product photo for this session. NOTHING DURABLE HAPPENS HERE — the bytes are
    * validated and normalized through F's pipeline and held against the session until Save.
    */
-  readonly stagePhoto?: (body: Buffer) => PhoneMediaOutcome;
+  readonly stagePhoto?: (body: Buffer, authorize: () => boolean) => PhoneMediaOutcome;
   /** Slice I1. Read a barcode out of a photograph. Stores nothing at all. */
   readonly scanBarcode?: (body: Buffer) => Promise<PhoneMediaOutcome>;
   /**
@@ -86,6 +88,11 @@ export interface PhoneSessionServerDeps {
    */
   readonly choosePurpose?: (purpose: PhonePurpose) => PhoneMediaOutcome;
   readonly now?: () => number;
+  /**
+   * PHONE-SERVICE r3 (A2): an ELAPSED-time source, in ms, that a wall-clock change cannot move. Production
+   * uses `performance.now()`. Injected so a test can move the wall clock backwards while elapsed time runs on.
+   */
+  readonly monoNow?: () => number;
   readonly logger?: Logger;
   /** Called once, when the session ends for any reason. The desktop refreshes on this. */
   readonly onEnded?: (reason: PhoneSessionEndReason) => void;
@@ -98,6 +105,11 @@ export interface PhonePageView {
   /** DEC-35z17: "COMPANION" while the phone has not chosen yet (the landing page). */
   readonly action: "NEW_PRODUCT" | "EDIT_PRODUCT" | "INVOICE_BATCH" | "COMPANION";
   readonly editing: boolean;
+  /**
+   * PHONE-SERVICE r2 (P-4): how long this session has left, in ms, at the moment the page is served. A
+   * DURATION, so the phone can end its own page on time without trusting its clock to match the till's.
+   */
+  readonly msLeft: number;
 }
 
 /**
@@ -126,6 +138,8 @@ export interface RunningPhoneSessionServer {
   /** Ends the session and closes the socket. Safe to call repeatedly. */
   stop: (reason: PhoneSessionEndReason) => Promise<void>;
   readonly ended: () => PhoneSessionEndReason | null;
+  /** r3: whether this session still has authority right now (elapsed cap, wall deadline, no rollback). */
+  readonly live: () => boolean;
 }
 
 /**
@@ -146,10 +160,11 @@ export const PHONE_REQUEST_BODY_CAP_BYTES = 12 * 1024 * 1024;
  * expired" and "this was already saved" are different facts and must not share a sentence. None of
  * them names an internal code, a table or a path.
  */
-const SESSION_CLOSED_AR = "انتهت صلاحية هذا الرمز. اطلب رمزاً جديداً من الصندوق.";
+// PHONE-SERVICE r2 (P-4): the owner's own sentence for a session that is over (was «انتهت صلاحية هذا الرمز…»).
+const SESSION_CLOSED_AR = PHONE_SESSION_ENDED_AR;
 const ALREADY_SAVED_AR = "تم حفظ هذا الصنف مسبقاً. لا حاجة لإعادة الحفظ.";
 const SAVE_UNAVAILABLE_AR = "الحفظ من الهاتف غير متاح على هذا الصندوق.";
-const SAVE_FAILED_AR = "تعذّر الحفظ. حاول مرة أخرى أو أكمل من الصندوق.";
+// r3 (A3): SAVE_FAILED_AR («تعذّر الحفظ. حاول مرة أخرى…») is retired: an internal save fault is UNKNOWN, never "try again".
 const TOO_LARGE_AR = "الصورة كبيرة جداً. جرّب صورة أصغر.";
 const MEDIA_UNAVAILABLE_AR = "رفع الصور من الهاتف غير متاح على هذا الصندوق.";
 const MEDIA_FAILED_AR = "تعذّرت معالجة الصورة. حاول مرة أخرى.";
@@ -195,6 +210,8 @@ const INVOICE_PAGE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Content-Security-Policy":
     "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'",
 });
+/** r3 (A2): how far the wall clock may run behind elapsed time before it is treated as rolled back. */
+export const CLOCK_TOLERANCE_MS = 2000;
 const PURPOSE_LOCKED_AR = "هذه الجلسة مخصّصة لعمل آخر. اطلب رمزاً جديداً من الكمبيوتر.";
 const INVOICE_KEY_INVALID_AR = "تعذّر الإرسال من هذه الصفحة. أعد تحميلها وحاول مرة أخرى.";
 
@@ -202,13 +219,105 @@ export async function startPhoneSessionServer(
   deps: PhoneSessionServerDeps,
 ): Promise<RunningPhoneSessionServer> {
   const now = deps.now ?? (() => Date.now());
+  const mono = deps.monoNow ?? (() => performance.now());
   const log = deps.logger;
   const session = deps.session;
 
   let stopping: Promise<void> | null = null;
   let expiryTimer: NodeJS.Timeout | null = null;
+  // ── r3 (A2): the elapsed-time anchors. Wall time stays the DISPLAY clock; these are the authority. ──
+  const wallStart = now();
+  const monoStart = mono();
+  let monoClaim: number | null = null;
+  let wallHighWater = wallStart;
+  /** r3 (A3): a save whose outcome is not known spends the session exactly as a success does. */
+  let saveOutcomeUnknown = false;
 
   const server: Server = createServer((req, res) => handle(req, res));
+
+  /**
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   * 🔴 PHONE-SERVICE r2 (P-2): AUTHORITY IS RE-CHECKED AT THE MUTATION, NOT ONLY AT THE DOOR.
+   *
+   * `checkAccess` runs when a request ARRIVES. A body can take seconds to arrive and a barcode decode is
+   * asynchronous, so by the time the bytes are complete the session may have expired, been cancelled,
+   * been replaced by «رمز جديد», been shut down for quit, or already have saved. Every mutating callback is
+   * therefore preceded — in the SAME synchronous turn as the callback itself — by this check.
+   *
+   * It reads the CLOCK, not the timer. A teardown timer can fire late (a busy event loop, a sleeping
+   * machine); the deadline is enforced whether or not it has fired yet.
+   *
+   * THE LINEARIZATION POINT of a save is the synchronous block that runs this check, calls `save` (a
+   * synchronous, single-transaction write) and increments `savedCount`. Nothing can interleave inside it,
+   * so two overlapping bodies resolve as: the first to complete saves; the second finds `savedCount > 0`.
+   * A save whose check passed one millisecond before the deadline is a legitimate save; one whose body
+   * completes at or after the deadline is refused with nothing written. A committed transaction is never
+   * "undone" by closing a socket — which is why the phone treats a lost answer as UNCERTAIN (P-4).
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   */
+  function authorityHolds(): boolean {
+    return session.endedBy === null && stopping === null && clockAuthority();
+  }
+
+  /** r3: true while a save may still be attempted on this session. */
+  function saveAuthorityHolds(): boolean {
+    return authorityHolds() && session.savedCount === 0 && !saveOutcomeUnknown;
+  }
+
+  /**
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   * 🔴 PHONE-SERVICE r3 (A2): THE HARD CAP IS ENFORCED ON ELAPSED TIME, AND ON THE WALL CLOCK, AND IT
+   * FAILS CLOSED WHEN THE TWO DISAGREE.
+   *
+   * r2 compared `Date.now()` with a wall-clock deadline. A wall clock moved BACKWARDS made that comparison
+   * pass long after the real sixty minutes, and the teardown timer — a callback, which can be late — was
+   * the only other line. Now every admission and every mutation boundary requires ALL of:
+   *   1. elapsed (monotonic) time since the listener opened < 10 minutes while unpaired, and since
+   *      PAIRING < 60 minutes once paired. A wall-clock change cannot move this clock;
+   *   2. wall time < the session's wall deadline. This covers a machine that SLEPT, whether or not the
+   *      elapsed clock counts sleep on this platform: on resume the wall clock is resynchronised;
+   *   3. no detected wall-clock ROLLBACK: the wall clock never runs more than CLOCK_TOLERANCE_MS behind
+   *      its own high-water mark, nor behind elapsed time since the listener opened. A rollback ENDS the
+   *      session — "the clock moved, so the deadline is no longer trustworthy" is a reason to refuse.
+   * Because each check can only refuse, a clock that runs ahead only ends a session early.
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   */
+  function clockAuthority(): boolean {
+    const wall = now();
+    const elapsed = mono() - monoStart;
+    if (elapsed < 0 || wall < wallHighWater - CLOCK_TOLERANCE_MS || wall - wallStart < elapsed - CLOCK_TOLERANCE_MS) {
+      if (session.endedBy === null && stopping === null) {
+        log?.warn("phone-session-clock-rollback", {});
+        expireAfterAnswer();
+      }
+      return false;
+    }
+    if (wall > wallHighWater) wallHighWater = wall;
+    const inTime =
+      wall < session.expiresAtMs &&
+      (monoClaim === null ? elapsed < PHONE_PAIRING_TTL_MS : mono() - monoClaim < PHONE_PAIRED_SESSION_MAX_MS);
+    if (!inTime && session.endedBy === null && stopping === null) {
+      // Do not wait for a timer that may be late: the deadline has passed, so the surface closes now.
+      log?.info("phone-session-expired", { by: "boundary" });
+      expireAfterAnswer();
+    }
+    return inTime;
+  }
+
+  /**
+   * r3: end the session as soon as the CURRENT handler has written its refusal. `stop` destroys every open
+   * socket, so calling it before the answer is written would turn a readable «انتهت جلسة الهاتف» into a
+   * dropped connection. Authority is already refused synchronously by the caller; only the teardown waits.
+   *
+   * A MACROTASK (`setImmediate`), not a microtask: the media path checks authority inside an `await`ed
+   * callback, and a microtask queued there would run BEFORE the handler's continuation writes its answer.
+   * Measured: with `queueMicrotask` the late photo got a destroyed socket instead of SESSION_CLOSED.
+   */
+  function expireAfterAnswer(): void {
+    setImmediate(() => {
+      if (session.endedBy === null) void stop("expired");
+    });
+  }
 
   /**
    * One refusal shape for every reason a token is not good.
@@ -279,8 +388,19 @@ export async function startPhoneSessionServer(
       return;
     }
 
+    // 🔴 r3 (A2): the elapsed-time cap at ADMISSION, before a claim can start the paired clock.
+    if (!clockAuthority()) {
+      drain(req);
+      if (method === "POST") json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+      else refuse(res);
+      return;
+    }
+
     if (verdict.firstClaim) {
       claim(session, { ...client, claimedAtMs: now() });
+      monoClaim = mono();
+      // PHONE-SERVICE: pairing moved the expiry to the paired cap; the teardown timer follows it.
+      armExpiry();
       log?.info("phone-session-claimed", { action: session.action, editing: session.productId !== null });
     }
 
@@ -330,7 +450,7 @@ export async function startPhoneSessionServer(
 
     if (method === "POST") {
       if (route.kind === "photo") {
-        handleMedia(req, res, deps.stagePhoto ? (b) => deps.stagePhoto!(b) : undefined, "photo");
+        handleMedia(req, res, deps.stagePhoto ? (b, authorize) => deps.stagePhoto!(b, authorize) : undefined, "photo");
         return;
       }
       if (route.kind === "barcode") {
@@ -350,7 +470,11 @@ export async function startPhoneSessionServer(
     }
 
     drain(req);
-    const html = deps.renderPage({ action: purpose ?? "COMPANION", editing: session.productId !== null });
+    const html = deps.renderPage({
+      action: purpose ?? "COMPANION",
+      editing: session.productId !== null,
+      msLeft: Math.max(0, session.expiresAtMs - now()),
+    });
     const body = Buffer.from(html, "utf8");
     res.writeHead(200, {
       ...(invoiceSession ? INVOICE_PAGE_HEADERS : SECURITY_HEADERS),
@@ -383,7 +507,7 @@ export async function startPhoneSessionServer(
     // 🔴 ONE SAVE PER SESSION, CHECKED BEFORE THE BODY IS EVEN READ. The session is ended on the
     // first success, so this is belt-and-braces for a request that was already in flight when
     // that happened — two taps on a slow connection genuinely produce this race.
-    if (session.savedCount > 0) {
+    if (session.savedCount > 0 || saveOutcomeUnknown) {
       drain(req);
       json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
       return;
@@ -392,14 +516,47 @@ export async function startPhoneSessionServer(
     // 🔴 THE SAME CAPPED READER THE MEDIA ROUTES USE. This used to hand-roll its own counting
     // loop; one implementation means one place where `Content-Length` is distrusted.
     readCappedBody(req, res, (body) => {
+      // 🔴 r2 (P-2): re-checked once the body is complete, immediately before the write.
+      if (!authorityHolds()) {
+        log?.info("phone-session-save-after-end", {});
+        json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+        return;
+      }
+      if (session.savedCount > 0 || saveOutcomeUnknown) {
+        json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
+        return;
+      }
       let outcome: PhoneSaveOutcome;
       try {
-        outcome = save(body);
+        // r3 (A4): the callback receives the SAME authority check, to run again at the latest enforceable
+        // point — inside the write transaction, immediately before the first row is written.
+        outcome = save(body, saveAuthorityHolds);
       } catch (err) {
-        // `save` is written to return a refusal rather than throw; this is the backstop, and it
-        // deliberately tells the phone nothing about what went wrong internally.
+        // `save` is written to return a refusal rather than throw; this is the backstop. A throw from the
+        // write path does not prove nothing was committed, so it is UNKNOWN, not a retryable refusal.
         log?.error("phone-session-save-fault", { error: err });
-        json(res, 500, { ok: false, code: "INTERNAL", message: SAVE_FAILED_AR });
+        outcome = { ok: false, code: "OUTCOME_UNKNOWN", message: PHONE_SAVE_UNCERTAIN_AR };
+      }
+
+      // ══════════════════════════════════════════════════════════════════════════════════════════
+      // 🔴 r3 (A3): FOUR OUTCOMES, AND ONLY ONE OF THEM MAY BE RETRIED.
+      //   200 saved                 — definitely committed; the session is spent.
+      //   404 SESSION_CLOSED        — refused BEFORE any write (authority lapsed); terminal.
+      //   422 <domain code>         — definitely NOT committed (a DomainError rolls the transaction
+      //                               back); the session stays open: the ONE retryable class.
+      //   500 OUTCOME_UNKNOWN       — anything else; a write may have committed. The session is SPENT
+      //                               exactly as on success, so no retry can create a duplicate.
+      // ══════════════════════════════════════════════════════════════════════════════════════════
+      if (!outcome.ok && outcome.code === "OUTCOME_UNKNOWN") {
+        saveOutcomeUnknown = true;
+        log?.warn("phone-session-save-outcome-unknown", { action: session.action });
+        json(res, 500, { ok: false, code: "OUTCOME_UNKNOWN", message: PHONE_SAVE_UNCERTAIN_AR });
+        void stop("save_uncertain");
+        return;
+      }
+      if (!outcome.ok && outcome.code === "SESSION_CLOSED") {
+        log?.info("phone-session-save-after-end", { at: "write" });
+        json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
         return;
       }
 
@@ -492,7 +649,7 @@ export async function startPhoneSessionServer(
   function handleMedia(
     req: IncomingMessage,
     res: ServerResponse,
-    run: ((body: Buffer) => PhoneMediaOutcome | Promise<PhoneMediaOutcome>) | undefined,
+    run: ((body: Buffer, authorize: () => boolean) => PhoneMediaOutcome | Promise<PhoneMediaOutcome>) | undefined,
     kind: string,
   ): void {
     if (!run) {
@@ -508,13 +665,34 @@ export async function startPhoneSessionServer(
     }
 
     readCappedBody(req, res, (body) => {
+      // 🔴 r2 (P-2): re-checked once the body is complete — a photo is never staged for a session that has
+      // ended or already saved, however long its upload took.
+      if (!authorityHolds()) {
+        json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+        return;
+      }
+      if (session.savedCount > 0) {
+        json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
+        return;
+      }
       void (async () => {
         let outcome: PhoneMediaOutcome;
         try {
-          outcome = await run(body);
+          outcome = await run(body, () => authorityHolds() && session.savedCount === 0 && !saveOutcomeUnknown);
         } catch (err) {
           log?.error("phone-session-media-fault", { kind, error: err });
           json(res, 500, { ok: false, code: "INTERNAL", message: MEDIA_FAILED_AR });
+          return;
+        }
+        // 🔴 r2 (P-2): an ASYNCHRONOUS result (the barcode decode) that lands after the session ended is
+        // suppressed — the phone is told the session is over, not handed a value from a dead session.
+        if (!authorityHolds()) {
+          log?.info("phone-session-media-after-end", { kind });
+          json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+          return;
+        }
+        if (!outcome.ok && outcome.code === "SESSION_CLOSED") {
+          json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
           return;
         }
         if (!outcome.ok) {
@@ -689,7 +867,11 @@ export async function startPhoneSessionServer(
   // DEC-35z17: armed at start, and again when a COMPANION locks to an invoice batch (its cap moves).
   function armExpiry(): void {
     if (expiryTimer) clearTimeout(expiryTimer);
-    const msLeft = Math.max(0, session.expiresAtMs - now());
+    // r3 (A2): the EARLIEST of the wall deadline and the elapsed cap. The timer only closes the socket
+    // promptly; it is never the authority — every boundary re-checks `clockAuthority()` itself.
+    const elapsedLeft =
+      monoClaim === null ? PHONE_PAIRING_TTL_MS - (mono() - monoStart) : PHONE_PAIRED_SESSION_MAX_MS - (mono() - monoClaim);
+    const msLeft = Math.max(0, Math.min(session.expiresAtMs - now(), elapsedLeft));
     expiryTimer = setTimeout(() => {
       // 🔴 THE GUARD ASKS `endedBy`, NOT `isLive`, AND THE DIFFERENCE IS A REAL DEFECT THIS CODE HAD.
       //
@@ -719,6 +901,7 @@ export async function startPhoneSessionServer(
     token: session.token,
     stop,
     ended: () => session.endedBy,
+    live: () => authorityHolds(),
   };
 }
 

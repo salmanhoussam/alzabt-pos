@@ -114,6 +114,9 @@ describe("IPC surface", () => {
         // X1 TRANSITION: one read-only entry-state routing hint; no setup/session authority.
         "getEntryState",
         "getCatalog",
+        "getCatalogState",
+        "recoverCatalog",
+        "reviewInvoiceCatalogPrices",
         "getSaleHistory",
         "getProductImageBytes",
         "getProductImageMeta",
@@ -273,7 +276,8 @@ describe("IPC surface", () => {
     // TRANSITION (M1, Phone Invoice queue DEC-35z16): 104 -> 106 — listPhoneInvoices, releasePhoneInvoice. The old value was 104.
     // TRANSITION (M5 LBP display): 106 -> 108 — setDisplayCurrency, setLbpRate (settings.json only). The old value was 106.
     // TRANSITION (O-1 Phase 1, owner R9, 2026-11-25): 108 -> 109 — enrollOwner (public, refused unless unclaimed AND empty). The old value was 108.
-    expect(CHANNEL_NAMES).toHaveLength(109);
+    // PHONE-SERVICE r5: three named catalog-state/recovery/review channels (109 -> 112).
+    expect(CHANNEL_NAMES).toHaveLength(112);
     for (const ch of Object.values(CHANNELS)) expect(ch).toMatch(/^pos:[a-zA-Z]+$/);
 
     // Still nothing that would let the renderer speak SQL, name a path or invoke anything generic.

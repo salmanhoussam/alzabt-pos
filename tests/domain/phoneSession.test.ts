@@ -213,6 +213,8 @@ describe("replay", () => {
       "app_closed",
       "second_client",
       "malformed_budget",
+      // r3 (A3): added with the new end reason — it refuses like every other.
+      "save_uncertain",
     ] as const) {
       const s = newSession();
       end(s, reason);

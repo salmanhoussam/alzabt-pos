@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { connect, type Socket } from "node:net";
 import { networkInterfaces as realInterfaces } from "node:os";
 import { PhoneSessionBridge } from "../../src/main/phoneSessionBridge";
+import { PHONE_PAIRED_SESSION_MAX_MS } from "../../src/domain/phoneSession";
 import type { NetworkInterfaceMap } from "../../src/main/lanAddress";
 import { makeHarness, tempDir, type Harness } from "../helpers/harness";
 
@@ -728,12 +729,15 @@ describe("hostile and malformed submissions", () => {
       await request(dto.host, dto.port, "GET", `/m/${TOKEN}`);
       const before = countProducts(h);
 
-      clock += 11 * 60 * 1000;
+      // TRANSITION (PHONE-SERVICE): was +11 min (past the 10-minute cap). The GET above paired the phone, so the
+      // session now ends at pairing + 60 min; the save is refused just past THAT boundary, with the same sentence.
+      clock += PHONE_PAIRED_SESSION_MAX_MS + 1;
       const res = await request(dto.host, dto.port, "POST", `/m/${TOKEN}`, submission());
       expect(res.status).toBe(404);
       expect(res.json().code).toBe("SESSION_CLOSED");
       // 🔴 Arabic, and specific to THIS situation — not a generic "could not understand".
-      expect(res.json().message).toContain("انتهت صلاحية");
+      // TRANSITION (PHONE-SERVICE r2, P-4): the owner's own sentence replaced «انتهت صلاحية هذا الرمز…».
+      expect(res.json().message).toBe("انتهت جلسة الهاتف. اطلب رمزاً جديداً من الصندوق.");
       expect(countProducts(h)).toBe(before);
     } finally {
       await bridge.cancel();

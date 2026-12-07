@@ -76,8 +76,16 @@ describe("the phone pages carry the Arabic brand, and nothing else about them ch
     expect(server).toContain("<title>عالضبط — ${heading}</title>"); // dynamic heading preserved
     expect(page).toContain("<title>عالضبط — ${esc(title)}</title>"); // HTML escaping preserved
   });
-  it("the network error names the program, in the approved words", () => {
-    expect(page).toContain('errorNetwork: "انقطع الاتصال مع برنامج «عالضبط». لم يتم حفظ الصنف.",');
+  // TRANSITION (PHONE-SERVICE r2, P-4): `errorNetwork` claimed «لم يتم حفظ الصنف» after a LOST answer — false
+  // when the till had already committed — and re-enabled Save. It is retired; a lost answer now shows the
+  // owner's uncertain-save sentence (src/main/phoneTerminalText.ts) and Save stays disabled. The brand
+  // spelling itself is unaffected: the retired sentence is gone, not respelled.
+  it("the retired network sentence is gone, and the lost-answer case uses the owner's uncertain-save words", () => {
+    expect(page).not.toContain('errorNetwork: "انقطع الاتصال مع برنامج «عالضبط». لم يتم حفظ الصنف.",');
+    expect(page).toContain("saveUncertain: PHONE_SAVE_UNCERTAIN_AR");
+    expect(read("src/main/phoneTerminalText.ts")).toContain(
+      "تعذّر تأكيد الحفظ. قد يكون الصنف حُفظ بالفعل. تحقّق من قائمة الأصناف في الصندوق قبل إنشاء صنف جديد.",
+    );
   });
   it("«الصندوق» still names the till where it did, and the neighbouring wording is untouched", () => {
     expect(page).toContain("لا تحتاج إلى إنترنت — الصندوق هو الذي يخدم هذه الصفحة.");

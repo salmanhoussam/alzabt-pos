@@ -118,7 +118,8 @@ describe("the customer channels", () => {
     // display settings only — no customer capability, no money. The old value was 106.
     // TRANSITION (O-1 Phase 1, owner R9, 2026-11-25): 108 -> 109 with enrollOwner (PUBLIC new-shop owner enrollment,
     // refused in main unless the ledger is unclaimed AND empty) — no customer capability, no money. The old value was 108.
-    expect(Object.keys(CHANNELS)).toHaveLength(109);
+    // PHONE-SERVICE r5: status, recovery and linked-invoice price review add three named channels.
+    expect(Object.keys(CHANNELS)).toHaveLength(112);
   });
 
   // TRANSITION (SELL-CREDIT, owner 2026-11-08): this test was named "… and still no way to CREATE a debt".

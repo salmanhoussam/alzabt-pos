@@ -17,6 +17,7 @@ import type { SeedActor } from "./seedActor";
  * separate, explicit, named decision by a person.
  */
 import { createHash } from "node:crypto";
+import type { Catalog } from "../domain/catalog";
 import { businessDateOf } from "../domain/businessDay";
 import { DomainError } from "../domain/errors";
 import {
@@ -96,6 +97,8 @@ export const RECONCILIATION_ORIGIN = "invoice_reconciliation";
  */
 export interface ProductWriter {
   currentCashier(): Cashier | null;
+  getCatalog(): Catalog;
+  catalogState(): { readonly generation: number; readonly valid: boolean };
   listProducts(): AdminProductRow[];
   createProduct(draft: ProductDraft, provenance?: ProductWriteProvenance): AdminProductRow;
   updateProduct(
@@ -104,6 +107,19 @@ export interface ProductWriter {
     isActive: boolean,
     provenance?: ProductWriteProvenance,
   ): AdminProductRow;
+}
+
+/** A difference needs explicit review: stored drafts do not record price provenance. */
+export interface InvoiceCatalogPriceReview {
+  readonly token: string | null;
+  readonly differences: ReadonlyArray<{
+    readonly lineId: string;
+    readonly description: string | null;
+    readonly invoicePriceMinor: string;
+    readonly catalogPriceMinor: string | null;
+    readonly invoiceUnit: string | null;
+    readonly catalogUnit: string | null;
+  }>;
 }
 
 /**
@@ -850,6 +866,37 @@ export class InvoiceService {
     });
   }
 
+  /** Compare, but never overwrite, a draft's linked prices against the verified current catalog. */
+  private catalogPriceReview(invoiceId: string, currency: string, lines: ReadonlyArray<InvoiceLineRow>): InvoiceCatalogPriceReview {
+    const linked = lines.filter((line) => line.product_id !== null);
+    if (linked.length === 0) return { token: null, differences: [] };
+    const catalog = this.deps.products.getCatalog();
+    if (catalog.currency !== currency) throw new DomainError("MIXED_CURRENCY", "The invoice and catalog currencies differ; linked prices cannot be compared");
+    const { generation } = this.deps.products.catalogState();
+    const facts = linked.map((line) => {
+      const product = catalog.byId.get(line.product_id!);
+      return {
+        lineId: line.id,
+        description: line.description,
+        productId: line.product_id,
+        invoicePriceMinor: line.unit_price_minor.toString(),
+        catalogPriceMinor: product?.price.minor.toString() ?? null,
+        invoiceUnit: line.canonical_unit,
+        catalogUnit: product?.baseUnit ?? null,
+      };
+    });
+    const differences = facts.filter((row) => row.catalogPriceMinor === null || row.invoicePriceMinor !== row.catalogPriceMinor || row.invoiceUnit !== row.catalogUnit);
+    const token = differences.length === 0 ? null : createHash("sha256").update(JSON.stringify({ invoiceId, generation, currency: catalog.currency, facts })).digest("hex");
+    return { token, differences };
+  }
+
+  /** Read-only preview used by the confirmation screen; issue repeats this comparison in its transaction. */
+  reviewInvoiceCatalogPrices(invoiceId: string): InvoiceCatalogPriceReview {
+    this.requireCashier();
+    const invoice = this.requireDraft(invoiceId);
+    return this.catalogPriceReview(invoiceId, invoice.currency, this.deps.invoices.listLines(invoiceId));
+  }
+
   // ── Finalize ────────────────────────────────────────────────────────────────────────────────────
 
   /**
@@ -872,6 +919,8 @@ export class InvoiceService {
       readonly payment?: InvoicePaymentInput | null;
       /** R5: the confirmation the operator saw (`confirmationDigest`); compared inside the transaction when given. */
       readonly confirmedDraft?: string;
+      /** Explicit review of linked prices that differ from the verified catalog. */
+      readonly confirmedCatalogReview?: string;
     },
   ): InvoiceView {
     const cashier = this.requireCashier();
@@ -890,7 +939,7 @@ export class InvoiceService {
     const payment = this.invoicePaymentOf(options?.payment);
 
     try {
-      return this.finalizeWithin(invoiceId, cashier, instant, credit, payment, options?.confirmedDraft);
+      return this.finalizeWithin(invoiceId, cashier, instant, credit, payment, options?.confirmedDraft, options?.confirmedCatalogReview);
     } catch (err) {
       // A Whish reference already used anywhere: the tender's registration aborts the WHOLE issue —
       // no number, no sale, no tender — and the operator reads the same sentence as everywhere else.
@@ -934,6 +983,7 @@ export class InvoiceService {
     credit: InvoiceCreditPort | null,
     payment: InvoicePayment | null,
     confirmedDraft?: string,
+    confirmedCatalogReview?: string,
   ): InvoiceView {
     return this.deps.transact((): InvoiceView => {
       if (this.requireCashier().id !== cashier.id) {
@@ -977,6 +1027,13 @@ export class InvoiceService {
         );
       }
       const lines = this.deps.invoices.listLines(invoiceId);
+      // Linked rows use catalog identity when issuing a sale and when classifying the invoice.
+      // A renderer may still hold a pre-failure product pick; main is the authority at commit.
+      // A genuinely manual, unlinked invoice does not need the sellable catalog to issue.
+      const priceReview = this.catalogPriceReview(invoiceId, invoice.currency, lines);
+      if (priceReview.token !== null && (!confirmedDraft || confirmedCatalogReview !== priceReview.token)) {
+        throw new DomainError("INVOICE_CONFIRMATION_STALE", "Linked invoice prices differ from the verified catalog; review and confirm them before issuing");
+      }
       // R5 (Abu Abbas F3): the issue is bound to the COMPLETE draft the confirmation showed — every line's identity and
       // content, every printed header field, the money and the account choice — compared HERE, inside the same
       // IMMEDIATE transaction that will write the number, the sale and the payment. A row deleted or substituted after

@@ -27,6 +27,7 @@
  */
 import type { PhoneFormData } from "../application/posService";
 import { categoryChoices } from "../shared/productMasterForm";
+import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 
 /** HTML-escape. Every injected value goes through it — names, brands, descriptions, ids. */
 function esc(value: string): string {
@@ -103,7 +104,13 @@ const AR = {
   savedNote: "يمكنك إغلاق هذه الصفحة. انتهت صلاحية هذا الرمز.",
   offlineNote: "لا تحتاج إلى إنترنت — الصندوق هو الذي يخدم هذه الصفحة.",
   errorPrefix: "لم يتم الحفظ:",
-  errorNetwork: "انقطع الاتصال مع برنامج «عالضبط». لم يتم حفظ الصنف.",
+  // 🔴 PHONE-SERVICE r2 (P-4) TRANSITION: `errorNetwork` («انقطع الاتصال مع برنامج «عالضبط». لم يتم حفظ الصنف.»)
+  // is RETIRED. It was shown when a Save's answer was lost and it asserted "not saved" — which the phone
+  // cannot know: the till may have committed before the connection dropped. Its second clause was a false
+  // statement in exactly the case where it mattered, and it re-enabled Save, inviting a duplicate. A lost
+  // answer now shows the owner's uncertain-save sentence and Save stays disabled.
+  sessionEnded: PHONE_SESSION_ENDED_AR,
+  saveUncertain: PHONE_SAVE_UNCERTAIN_AR,
 };
 
 /**
@@ -123,7 +130,10 @@ const UNIT_AR: Readonly<Record<string, string>> = Object.freeze({
   other: "أخرى",
 });
 
-export function renderPhoneFormPage(data: PhoneFormData): string {
+export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft?: number } = {}): string {
+  // r2 (P-4): the session's remaining time as a DURATION, not a clock time — the phone's clock is not the
+  // till's. -1 means "not supplied" (older callers, unit tests), and the page then never ends itself early.
+  const msLeft = typeof opts.msLeft === "number" && Number.isFinite(opts.msLeft) ? Math.max(0, Math.floor(opts.msLeft)) : -1;
   const editing = data.action === "EDIT_PRODUCT";
   const title = editing ? AR.titleEdit : AR.titleNew;
   const p = data.product;
@@ -159,6 +169,9 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
     product: p,
     master: data.master,
     savedMessage: editing ? AR.savedEdit : AR.savedNew,
+    msLeft,
+    sessionEnded: AR.sessionEnded,
+    saveUncertain: AR.saveUncertain,
   });
 
   return `<!doctype html>
@@ -223,6 +236,12 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
   #done.on { display:block; }
   #done h2 { color:var(--accent); font-size:1.15rem; margin:0 0 .4rem; }
   body.saved form, body.saved footer, body.saved header .sub { display:none; }
+  /* r2 (P-4): a terminal page (session ended, or a save whose answer was lost) keeps NO usable control. */
+  .terminal { display:none; margin:1rem 0; padding:1rem; border-radius:12px; font-weight:600; font-size:1.05rem; }
+  .terminal.on { display:block; }
+  #ended { background:rgba(127,127,127,.12); }
+  #uncertain { background:rgba(164,40,43,.12); color:var(--danger); }
+  body.final form, body.final footer, body.final header .sub { display:none; }
 </style>
 
 <header>
@@ -232,6 +251,8 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
 
 <main>
   <div id="done"><h2 data-testid="phone-saved"></h2><p class="note">${esc(AR.savedNote)}</p></div>
+  <div id="ended" class="terminal" role="alert" data-testid="phone-ended"></div>
+  <div id="uncertain" class="terminal" role="alert" data-testid="phone-save-uncertain"></div>
 
   <form id="f" novalidate>
     <div id="msg" role="alert" data-testid="phone-error"></div>
@@ -345,6 +366,36 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
   var btn = document.getElementById("save");
   var msg = document.getElementById("msg");
   var done = document.getElementById("done");
+  // ── r2 (P-4): terminal states, decided and drawn HERE, needing nothing from the till ─────────────
+  //
+  // 🔴 A PAGE THAT HAS ENDED HAS NO WAY BACK. Every input and Save are disabled, and nothing re-enables them;
+  // a new code from the till is the only continuation. That is what keeps an uncertain save from becoming
+  // a second, duplicate save, and what keeps an expired page from looking usable.
+  var saving = false;
+  var final = false;
+  var deadlinePassed = false;
+  function terminal(id, text) {
+    if (final) return;
+    final = true;
+    btn.disabled = true;
+    var fields = document.querySelectorAll("input, select, textarea");
+    for (var i = 0; i < fields.length; i++) fields[i].disabled = true;
+    var box = document.getElementById(id);
+    box.textContent = text;
+    box.className = "terminal on";
+    document.body.className = "final";
+    window.scrollTo(0, 0);
+  }
+  function sessionEnded(text) { terminal("ended", text || DATA.sessionEnded); }
+  function saveUncertain() { terminal("uncertain", DATA.saveUncertain); }
+  // The page ends ITSELF at the deadline: a listener that has already closed cannot tell it so. A Save in
+  // flight at that moment is left to the till's own answer, which decides at the moment of saving.
+  if (DATA.msLeft >= 0) {
+    setTimeout(function () {
+      deadlinePassed = true;
+      if (!saving) sessionEnded();
+    }, DATA.msLeft);
+  }
 
   function val(id) { var el = document.getElementById(id); return el ? el.value : ""; }
 
@@ -396,6 +447,8 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
     xhr.onload = function () {
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+      // r2 (P-4): the till says this session is over — the page ends rather than offering another try.
+      if (xhr.status === 404 && !saving) { sessionEnded(); return; }
       onDone(xhr.status, res);
     };
     xhr.onerror = function () { onDone(0, null); };
@@ -513,6 +566,7 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
   }
 
   btn.addEventListener("click", function () {
+    if (final || saving) return;
     // 🔴 UX ONLY. The till refuses an empty name regardless; this just avoids a round trip.
     if (val("nameAr").trim() === "" || val("price").trim() === "") {
       fail(${jsonForScript(AR.required)});
@@ -521,25 +575,48 @@ export function renderPhoneFormPage(data: PhoneFormData): string {
     msg.className = "";
     btn.disabled = true;
     btn.textContent = ${jsonForScript(AR.saving)};
+    saving = true;
 
     var xhr = new XMLHttpRequest();
     // 🔴 THE SAME URL THIS PAGE WAS SERVED FROM, relative — so the token never appears in this
     // script, and the page cannot be made to post somewhere else by editing one string.
     xhr.open("POST", window.location.pathname, true);
     xhr.setRequestHeader("Content-Type", "application/json");
+    // 🔴 r2 (P-4): A SAVE WITH NO TRUSTWORTHY ANSWER IS UNCERTAIN, NEVER "NOT SAVED". A lost response, a dropped
+    // connection, a timeout or an unreadable reply can follow a committed save; the page says so, keeps Save
+    // disabled for good, and sends the merchant to the till's product list before making another.
+    xhr.timeout = 60000;
     xhr.onload = function () {
+      saving = false;
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
       if (xhr.status === 200 && res && res.ok) {
+        final = true;
         document.querySelector("[data-testid=phone-saved]").textContent = DATA.savedMessage;
         done.className = "on";
         document.body.className = "saved";
         window.scrollTo(0, 0);
         return;
       }
-      fail((res && res.message) ? res.message : String(xhr.status));
+      // The till refused BEFORE saving because the session is over (expired, cancelled, replaced): definite.
+      if (xhr.status === 404 && res && res.code === "SESSION_CLOSED") { sessionEnded(res.message); return; }
+      // Something was already saved on this code: terminal, in the till's own words.
+      if (xhr.status === 409 && res && res.code === "ALREADY_SAVED") { sessionEnded(res.message); return; }
+      // A definite refusal with a reason (validation, size, unavailable): nothing was written; fix and retry.
+      // 🔴 r3 (A3): ONLY a definite pre-commit refusal may be retried — 422 (validation; the till rolled the
+      // write back), 400 and 413 (refused before any write). Every other answer, including any 4xx this page
+      // does not know, is treated as UNCERTAIN: Save stays disabled for good.
+      if (res && res.ok === false && res.code !== "OUTCOME_UNKNOWN" && (xhr.status === 422 || xhr.status === 400 || xhr.status === 413)) {
+        if (deadlinePassed) { sessionEnded(); return; }
+        fail(res.message || String(xhr.status));
+        return;
+      }
+      // Anything else (5xx, an unreadable body, an "ok" that is not one): the outcome is not known.
+      saveUncertain();
     };
-    xhr.onerror = function () { fail(${jsonForScript(AR.errorNetwork)}); };
+    xhr.onerror = function () { saving = false; saveUncertain(); };
+    xhr.ontimeout = function () { saving = false; saveUncertain(); };
+    xhr.onabort = function () { saving = false; saveUncertain(); };
     xhr.send(JSON.stringify(body()));
   });
 

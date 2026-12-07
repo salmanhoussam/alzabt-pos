@@ -89,7 +89,8 @@ describe("the sheet's wiring (source-level)", () => {
     // part-paid issue is verified against the tender it recorded.
     // TRANSITION (R5 confirmation, integrated in M1): the replay ALSO repeats the same confirmedDraft, so the verified
     // replay is the identical request the service re-checks. Old anchor: without `, confirmedDraft`.
-    expect(SHEET).toContain("finalizeInvoice({ invoiceId, issueOnAccount: true, ...paymentPart, confirmedDraft })");
+    // PHONE-SERVICE r5: a catalog-review token must be repeated with the same verified replay.
+    expect(SHEET).toContain("finalizeInvoice({ invoiceId, issueOnAccount: true, ...paymentPart, confirmedDraft, ...(confirmedCatalogReview ? { confirmedCatalogReview } : {}) })");
     expect(SHEET).toContain('t("inv.account.unknown")');
   });
   it("the confirmation and the issued notice name the account", () => {

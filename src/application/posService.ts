@@ -479,6 +479,18 @@ function actingOperator(live: ActingOperator, verifyRole: () => OperatorRole): A
   return { id: live.id, name: live.name, get role() { return verifyRole(); } };
 }
 
+/**
+ * PHONE-SERVICE r4: the phone save COMMITTED, but a post-commit effect (catalog refresh, diagnostic mirror)
+ * threw. Deliberately NOT a DomainError: a DomainError means "definitely not committed" to the phone path,
+ * and this is the opposite. The phone therefore reports the outcome as UNKNOWN and spends the session.
+ */
+export class PhoneSaveCommittedEffectsFailed extends Error {
+  constructor(override readonly cause: unknown) {
+    super("The phone save committed, but a post-commit effect failed");
+    this.name = "PhoneSaveCommittedEffectsFailed";
+  }
+}
+
 export class PosService {
   private readonly repository: SaleRepository;
   private readonly now: () => Date;
@@ -487,6 +499,54 @@ export class PosService {
   /** The signed-in operator's role. Null with no session, and null on a fixture-only terminal. */
   private role: OperatorRole | null = null;
   private catalog: Catalog;
+  /** A failed post-commit reload must never leave its old prices available for a new sale. */
+  private catalogInvalid = false;
+  private catalogGeneration = 0;
+  private catalogListener: (() => void) | null = null;
+
+  /** The notification is a hint to re-read authority, never an authority itself. */
+  onCatalogChanged(listener: () => void): void {
+    this.catalogListener = listener;
+  }
+
+  catalogState(): { readonly generation: number; readonly valid: boolean } {
+    this.requireCashier();
+    return { generation: this.catalogGeneration, valid: !this.catalogInvalid };
+  }
+
+  private catalogChanged(): void {
+    this.catalogGeneration += 1;
+    try { this.catalogListener?.(); } catch { /* notification cannot change commit outcome */ }
+  }
+  /**
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   * PHONE-SERVICE r4: the scope of ONE phone save, open only while `savePhoneProduct` runs its transaction.
+   *
+   * 🔴 (finding: first-write boundary) `guard` is called IMMEDIATELY BEFORE EACH MUTATING STATEMENT of the
+   * phone path — the product insert/update and the image write — not merely at the top of the outer
+   * transaction. Validation, the nested SAVEPOINT, the SKU/barcode/category reads all happen BEFORE it.
+   *
+   * 🔴 (finding: catalog/rollback consistency) `effects` collects the post-write side effects that used to
+   * run as soon as each INNER transaction (a SAVEPOINT) returned: rebuilding the in-memory catalog and the
+   * diagnostic audit mirror. Inside the phone's outer transaction those ran BEFORE the real COMMIT, so a
+   * later photo failure rolled the database back while the till's catalog (and the diagnostic log) kept a
+   * product that no longer existed. They now run only after the OUTER commit, and are dropped on rollback.
+   *
+   * Outside a phone save the scope is null and every existing caller behaves exactly as before.
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   */
+  private phoneWrite: { readonly guard: () => void; readonly effects: Array<() => void> } | null = null;
+
+  /** r4: the phone write guard, at the mutating statement itself. A no-op outside a phone save. */
+  private guardMutation(): void {
+    this.phoneWrite?.guard();
+  }
+
+  /** r4: a side effect that must only follow a REAL commit. Immediate outside a phone save. */
+  private afterCommit(effect: () => void): void {
+    if (this.phoneWrite) this.phoneWrite.effects.push(effect);
+    else effect();
+  }
 
   constructor(private readonly deps: PosServiceDeps) {
     this.assertTerminalCurrency(deps.catalog);
@@ -761,6 +821,9 @@ export class PosService {
   // ── Catalog ─────────────────────────────────────────────────────────────────────────────────────
 
   getCatalog(): Catalog {
+    if (this.catalogInvalid) {
+      throw new DomainError("CATALOG_UNAVAILABLE", "Catalog prices could not be verified; reload the catalog before selling");
+    }
     return this.catalog;
   }
 
@@ -870,12 +933,11 @@ export class PosService {
 
     // Only once the import is durable does the live catalog move. Refreshing before COMMIT would
     // mean a rolled-back import had already replaced the catalog the till is selling from.
-    const source = store.loadActiveSource(currency);
-    if (!source) throw new DomainError("LEDGER_INTEGRITY", "Imported catalog could not be read back");
-    const next = loadCatalog(source);
-    this.assertTerminalCurrency(next);
-    this.catalog = next;
-    this.mirror(written);
+    try {
+      this.refreshCatalogFromStore(store, true);
+    } finally {
+      this.mirror(written);
+    }
     return {
       status: "imported",
       rowCount: rows.length,
@@ -1005,12 +1067,27 @@ export class PosService {
    * to `fallbackCatalog` exactly as a fresh install does — EMPTY in merchant mode, the marked sample
    * only under the demo switch (DEMO-FALLBACK) — rather than holding a stale list.
    */
-  private refreshCatalogFromStore(store: CatalogRepository): void {
-    const currency = this.deps.terminal.currency;
-    const local = store.loadActiveSource(currency);
+  private refreshCatalogFromStore(store: CatalogRepository, requireLocal = false): void {
+    // Set before reading: any exception leaves the gate closed until a complete reload succeeds.
+    const recovering = this.catalogInvalid;
+    this.catalogInvalid = true;
+    this.catalogChanged();
+    const local = store.loadActiveSource(this.deps.terminal.currency);
+    if (requireLocal && !local) throw new DomainError("LEDGER_INTEGRITY", "Imported catalog could not be read back");
+    if (recovering && !local && !this.deps.fallbackCatalog) {
+      throw new DomainError("LEDGER_INTEGRITY", "No verified empty-catalog fallback is configured");
+    }
     const next = local ? loadCatalog(local) : (this.deps.fallbackCatalog ?? this.deps.catalog);
     this.assertTerminalCurrency(next);
     this.catalog = next;
+    this.catalogInvalid = false;
+    this.catalogChanged();
+  }
+
+  /** Reload committed rows; a failed reload keeps the pricing gate closed. */
+  recoverCatalog(): void {
+    this.requireCashier();
+    this.refreshCatalogFromStore(this.requireStore());
   }
 
   /**
@@ -1186,6 +1263,7 @@ export class PosService {
       this.assertBarcodeFree(store, valid.master?.barcode ?? null, null);
       // A create has no current category, so every assignment here is a new one.
       this.assertCategoryUsable(valid.master?.categoryId, null);
+      this.guardMutation(); // r4: the first mutating statement of a create
       const created = store.createManual(
         {
           nameAr: valid.nameAr,
@@ -1217,8 +1295,14 @@ export class PosService {
       return created;
     });
 
-    this.refreshCatalogFromStore(store);
-    this.mirror(written);
+    // r4: deferred to the outer commit when this create runs inside a phone save; immediate otherwise.
+    this.afterCommit(() => {
+      try {
+        this.refreshCatalogFromStore(store);
+      } finally {
+        this.mirror(written);
+      }
+    });
     return row;
   }
 
@@ -1258,6 +1342,7 @@ export class PosService {
       }
       this.assertBarcodeFree(store, valid.master?.barcode ?? null, id);
       this.assertCategoryUsable(valid.master?.categoryId, before.category_id);
+      this.guardMutation(); // r4: the first mutating statement of an edit
       const updated = store.updateProduct(
         id,
         {
@@ -1296,8 +1381,14 @@ export class PosService {
       return updated;
     });
 
-    this.refreshCatalogFromStore(store);
-    this.mirror(written);
+    // r4: deferred to the outer commit when this edit runs inside a phone save; immediate otherwise.
+    this.afterCommit(() => {
+      try {
+        this.refreshCatalogFromStore(store);
+      } finally {
+        this.mirror(written);
+      }
+    });
     return after;
   }
 
@@ -1348,8 +1439,11 @@ export class PosService {
       return updated;
     });
 
-    this.refreshCatalogFromStore(store);
-    this.mirror(written);
+    try {
+      this.refreshCatalogFromStore(store);
+    } finally {
+      this.mirror(written);
+    }
     return after;
   }
 
@@ -1517,7 +1611,14 @@ export class PosService {
     // Invoice (create-products): the photos only feed that review, and its confirmation is what writes.
     // DEC-35z17: the one «من الهاتف» button. Both purposes the phone may choose (a NEW product, or
     // supplier-invoice photos) need the SAME create-products grant, checked here; the phone only narrows.
-    if (action === "COMPANION" || action === "INVOICE_BATCH") {
+    // 🔴 PHONE-SERVICE r2 (P-5): SUPPLIER-INVOICE PHONE CAPTURE IS REFUSED HERE TOO, before anyone is
+    // authorized. The IPC channel, the bridge, the HTTP routes and the UI already refuse it; this makes the
+    // service itself fail closed, so no future caller can obtain an INVOICE_BATCH spec by going around them.
+    // F6 (per-row product creation without durable completion) is why the capture stays disabled.
+    if (action === "INVOICE_BATCH") {
+      throw new DomainError("NOT_AVAILABLE", "Supplier invoices from a phone are not available on this terminal");
+    }
+    if (action === "COMPANION") {
       const creator = this.requireProductCreator();
       if (productId !== null) throw new DomainError("INVALID_INPUT", "An invoice batch names no product");
       this.requireStore();
@@ -1643,6 +1744,12 @@ export class PosService {
     submission: PhoneSubmission,
     servedMaster: MasterForm | null,
     stagedPhoto: StagedPhonePhoto | null = null,
+    /**
+     * PHONE-SERVICE r3 (A4): run as the FIRST statement inside the write transaction. If the phone session
+     * lost its authority (deadline, cancel, replacement, already saved) it throws a DomainError, the
+     * transaction rolls back, and nothing is written. Absent for every non-phone caller.
+     */
+    beforeWrite?: () => void,
   ): AdminProductRow {
     this.requirePhoneOperator(spec);
 
@@ -1668,7 +1775,50 @@ export class PosService {
     // stands now, an EDIT save needs an owner. Resolving it here rather than inside the photo
     // branch means the save is refused before anything is written, not halfway through.
     const actor = spec.action === "NEW_PRODUCT" ? this.requireProductCreator() : this.requireOwner();
+    if (this.phoneWrite) throw new Error("A phone save is already in progress on this service");
+    const scope = { guard: beforeWrite ?? ((): void => undefined), effects: [] as Array<() => void> };
+    this.phoneWrite = scope;
+    let row: AdminProductRow;
+    try {
+      row = this.transactPhoneSave(transact, scope, spec, submission, servedMaster, stagedPhoto, actor);
+    } finally {
+      // Whatever happened, the scope closes; on a throw its effects are DROPPED with the rolled-back writes.
+      this.phoneWrite = null;
+    }
+    // 🔴 r4: THE OUTER TRANSACTION HAS COMMITTED. Only now do the catalog and the diagnostic mirror learn
+    // about it. If one of these effects throws, the write is durable but the till's state may be stale —
+    // that is reported as a NON-domain error, so the phone classifies it as UNKNOWN, never as "not saved".
+    let effectsFailed = false;
+    let firstFailure: unknown;
+    for (const effect of scope.effects) {
+      try {
+        effect();
+      } catch (err) {
+        if (!effectsFailed) firstFailure = err;
+        effectsFailed = true;
+      }
+    }
+    if (effectsFailed) throw new PhoneSaveCommittedEffectsFailed(firstFailure);
+    return row;
+  }
+
+  /** r4: the phone save's outer transaction, unchanged in content from r3. */
+  private transactPhoneSave(
+    transact: <T>(fn: () => T) => T,
+    scope: { readonly guard: () => void },
+    spec: PhoneSessionSpec,
+    submission: PhoneSubmission,
+    servedMaster: MasterForm | null,
+    stagedPhoto: StagedPhonePhoto | null,
+    actor: ActingOperator,
+  ): AdminProductRow {
+    const beforeWrite = scope.guard;
     return transact((): AdminProductRow => {
+      // r3 (A4) early refusal, kept: it costs nothing and refuses before any validation work. It is NOT the
+      // boundary any more — r4 (finding: first-write boundary) runs the same guard again IMMEDIATELY BEFORE
+      // EACH MUTATING STATEMENT (`guardMutation` in createProduct / updateProductAs / the image write).
+      // The rule: a statement whose guard passed may be committed; a guard that fails rolls everything back.
+      beforeWrite();
       const row = this.writePhoneProduct(spec, submission, servedMaster);
       if (stagedPhoto) {
         // 🔴 A CREATE GETS `writeInitialPhoto`, AN EDIT GETS THE OWNER-GATED PATH. On a create the
@@ -2122,6 +2272,7 @@ export class PosService {
       // before inserting the new one, so after it runs there is no way to tell a first photo from
       // a replacement — and "when did we lose the old photo" is exactly what someone asks later.
       const previous = images.findPrimaryMeta(input.productId);
+      this.guardMutation(); // r4: the image write is a mutation of its own
       const stored = images.putPrimary({
         id: this.newId(),
         productId: input.productId,
@@ -2149,7 +2300,8 @@ export class PosService {
       );
       return stored;
     });
-    this.mirror(written);
+    // r4: deferred to the outer commit inside a phone save; immediate otherwise.
+    this.afterCommit(() => this.mirror(written));
     return meta;
   }
 
@@ -2299,7 +2451,7 @@ export class PosService {
     // historic sale, and a pre-P3 card / other request still replays above under its own key.
     this.assertAcceptedNewSale(input.paymentMethod);
 
-    const priced = priceCart(this.catalog, input.lines);
+    const priced = priceCart(this.getCatalog(), input.lines);
     if (priced.total.minor !== input.expectedTotalMinor) {
       throw new DomainError(
         "TOTAL_MISMATCH",
@@ -2469,7 +2621,7 @@ export class PosService {
     const earlier = replay();
     if (earlier) return earlier;
 
-    const priced = priceCart(this.catalog, input.lines);
+    const priced = priceCart(this.getCatalog(), input.lines);
     if (priced.total.minor !== input.expectedTotalMinor) {
       throw new DomainError("TOTAL_MISMATCH", "The displayed total no longer matches the catalog; please review the cart");
     }
@@ -2635,7 +2787,7 @@ export class PosService {
           return;
         }
 
-        const priced = priceCart(this.catalog, input.lines);
+        const priced = priceCart(this.getCatalog(), input.lines);
         const amount = services.ledger.validateObligationAmount(priced.total.minor, priced.currency);
 
         // Renderer totals are only a stale-screen check; all sale terms come from the trusted catalog.

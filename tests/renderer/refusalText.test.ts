@@ -118,7 +118,9 @@ describe("the Arabic refusal map", () => {
       seen.add(text!);
     }
     // TRANSITION (P3, DEC-35): + PAYMENT_METHOD_NOT_ACCEPTED. Old value: 18.
-    expect(MAPPED_CODES.length).toBe(19);
+    // PHONE-SERVICE r5 adds the distinct catalog-unavailable refusal (19 -> 20).
+    expect(MAPPED_CODES.length).toBe(20);
+    expect(arabicRefusal("ar", "CATALOG_UNAVAILABLE")).toContain("أسعار الأصناف");
   });
 
   it("the specific meaning is the one shown, not a generic refusal", () => {

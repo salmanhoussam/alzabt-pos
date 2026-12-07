@@ -58,9 +58,13 @@ describe("decideUpload", () => {
 });
 
 describe("INVOICE_BATCH session", () => {
-  it("names no product, lasts 30 minutes (a product session still lasts 10)", () => {
+  it("names no product; pairs within the same 10 minutes as a product session", () => {
+    // 🔴 TRANSITION (PHONE-SERVICE, 2026-12-04). Was: an INVOICE_BATCH lasted 30 minutes from creation. Every
+    // action now has the same ten-minute PAIRING window, then the paired 60-minute cap (phoneSessionLifetime).
+    // The 30-minute constant is historical and no longer applied.
     const s = createSession({ action: "INVOICE_BATCH", productId: null, operatorId: "op" }, 1000, () => TOKEN);
-    expect(s.expiresAtMs - s.createdAtMs).toBe(PHONE_INVOICE_SESSION_TTL_MS);
+    expect(s.expiresAtMs - s.createdAtMs).toBe(PHONE_SESSION_TTL_MS);
+    expect(s.expiresAtMs - s.createdAtMs).not.toBe(PHONE_INVOICE_SESSION_TTL_MS);
     const p = createSession({ action: "NEW_PRODUCT", productId: null, operatorId: "op" }, 1000, () => TOKEN);
     expect(p.expiresAtMs - p.createdAtMs).toBe(PHONE_SESSION_TTL_MS);
     expect(() => createSession({ action: "INVOICE_BATCH", productId: "p1", operatorId: "op" }, 1, () => TOKEN)).toThrow();

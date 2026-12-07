@@ -114,6 +114,37 @@ describe("PhoneInvoiceStaging", () => {
     expect(existsSync(join(root, b))).toBe(false);
     expect(s.pending()).toHaveLength(0);
   });
+  it("refuses same-length corruption and keeps the recorded invoice for recovery", () => {
+    const { s, root } = staging();
+    const b = s.openBatch();
+    const id = (s.add(b, JPEG(1), key(1)) as { id: string }).id;
+    s.finish(b);
+    const file = s.pathOf(b, id);
+    const altered = Buffer.from(JPEG(1));
+    altered[altered.length - 1] = altered[altered.length - 1]! ^ 1;
+    writeFileSync(file, altered);
+    expect(() => s.pathOf(b, id)).toThrow("no longer readable");
+    expect(existsSync(join(root, b, `${id}.jpg`))).toBe(true);
+    expect(s.pending()).toMatchObject([{ id, batchStatus: "ready" }]);
+    s.recover();
+    expect(() => s.pathOf(b, id)).toThrow("no longer readable");
+    expect(existsSync(file)).toBe(true);
+  });
+  it("fails closed when a recorded image or its hash is unavailable", () => {
+    const { s, root } = staging();
+    const b = s.openBatch();
+    const id = (s.add(b, JPEG(1), key(1)) as { id: string }).id;
+    s.finish(b);
+    const manifestPath = join(root, b, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.items[0].sha256 = "invalid";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    expect(() => s.pathOf(b, id)).toThrow("no longer readable");
+    manifest.items[0].sha256 = "0".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    rmSync(join(root, b, `${id}.jpg`));
+    expect(() => s.pathOf(b, id)).toThrow("no longer readable");
+  });
   it("old photos are FLAGGED stale, never deleted", () => {
     const clock = { t: 1_000 };
     const { s } = staging(clock);

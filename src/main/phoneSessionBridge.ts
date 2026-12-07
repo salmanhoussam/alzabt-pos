@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { DomainError } from "../domain/errors";
 import { phonePhotoRefusalText } from "./phoneMediaText";
+import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 import {
   PHONE_SESSION_TOKEN_BYTES,
   createSession,
@@ -45,6 +46,41 @@ import type { BarcodeScan } from "./phoneBarcode";
 import type { NormalizedPhoto } from "./photoNormalize";
 import type { Logger } from "./logger";
 import type { PhoneSessionDto, PhoneSessionState } from "../shared/ipcContract";
+
+/**
+ * r2 (P-2): what a callback answers when its session is no longer the bridge's current, live one. The same
+ * code and Arabic sentence the listener uses for a closed session, so the phone shows one terminal state.
+ */
+const SESSION_CLOSED_OUTCOME = {
+  ok: false as const,
+  code: "SESSION_CLOSED",
+  message: PHONE_SESSION_ENDED_AR,
+};
+
+/**
+ * r3 (A4): thrown INSIDE the write transaction when the phone session has lost its authority. It is a
+ * DomainError on purpose: better-sqlite3 rolls the transaction back on any throw from its function, so
+ * nothing is written, and the class lets the bridge report "refused before the write", not "unknown".
+ */
+class PhoneAuthorityLapsed extends DomainError {
+  constructor() {
+    super("NOT_AVAILABLE", "The phone session no longer has authority to write");
+  }
+}
+
+/** r3 (A3): the one outcome that is neither saved nor definitely-not-saved. Spends the session. */
+const OUTCOME_UNKNOWN = { ok: false as const, code: "OUTCOME_UNKNOWN", message: PHONE_SAVE_UNCERTAIN_AR };
+
+/** r4: what the queued half of a start hands to the render half. */
+type OpenedListener =
+  | { readonly kind: "done"; readonly dto: PhoneSessionDto }
+  | {
+      readonly kind: "listening";
+      readonly session: PhoneSession;
+      readonly running: RunningPhoneSessionServer;
+      readonly url: string;
+      readonly selection: Exclude<ReturnType<typeof selectLanAddress>, { kind: "none" }>;
+    };
 
 function refuseInvoiceSession(action: PhoneSessionAction): void {
   if (action === "INVOICE_BATCH") {
@@ -83,12 +119,20 @@ export interface PhoneSessionBridgeDeps {
   readonly service?: PosService;
   readonly logger?: Logger;
   readonly now?: () => number;
+  /** r3 (A2): the listener's elapsed-time source. Production leaves it unset (`performance.now()`). */
+  readonly monoNow?: () => number;
   /** Injected so a test can present a Windows adapter list this Linux box could never produce. */
   readonly interfaces?: () => NetworkInterfaceMap;
   /** Injected so a test can pin a token. Production uses `node:crypto`. */
   readonly randomToken?: () => string;
   /** Injected so a test need not instantiate 647 KB of WebAssembly to check the lifecycle. */
   readonly renderQr?: (url: string) => Promise<string>;
+  /**
+   * PHONE-SERVICE r4: the longest a QR render may take before the start gives up and closes its listener.
+   * Production renders in milliseconds; this bound exists so a render that never settles cannot leave the
+   * desktop busy forever. Injected so a test can shorten it.
+   */
+  readonly renderTimeoutMs?: number;
   /**
    * Slice I1. F's pipeline, injected. Absent means this terminal cannot accept a phone photo and
    * the route answers NOT_AVAILABLE — which is what every pairing-only test gets, so none of them
@@ -135,18 +179,155 @@ export class PhoneSessionBridge {
   /** DEC-35z16: how the last invoice batch ended, kept until the desktop reads it (once). */
   private lastBatch: { readonly count: number; readonly finished: boolean } | null = null;
 
+  /**
+   * PHONE-SERVICE r2 (P-1): whether the last session that ended had paired, for the dialog's wording. Set by
+   * `forget` (owner-only), cleared when the next session starts.
+   */
+  private lastEndedPaired = false;
+  /** r3 (A3): the last session ended with a save whose outcome is unknown. Cleared when the next starts. */
+  private lastSaveUncertain = false;
+  /**
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   * 🔴 PHONE-SERVICE r2 (P-1): EVERY LIFECYCLE OPERATION RUNS ONE AT A TIME, IN MAIN.
+   *
+   * `start`, `cancel`, `navigatedAway` and `appClosing` each await sockets and QR rendering. Before r2 two
+   * overlapping `start`s could each pass `cancel()` before either had published its listener; both then
+   * opened one, and the later assignment silently dropped the other — a live, claimable, invisible
+   * listener. The renderer's `phoneBusy` flag is presentation, not a boundary: IPC calls, «رمز جديد»,
+   * navigation and quit can all overlap. So the operations are chained here, in arrival order, and each
+   * one sees the state the previous one left. A failed operation does not break the chain.
+   * ════════════════════════════════════════════════════════════════════════════════════════════════
+   */
+  private lifecycle: Promise<unknown> = Promise.resolve();
+  /**
+   * r4: one entry per session whose QR is still being drawn. `forget` (the session ended for ANY reason —
+   * cancel, navigation, quit, replacement by a newer start, expiry, malformed budget) resolves it, which
+   * releases that start's render wait at once instead of waiting for a render that may never settle.
+   */
+  private renderAborts = new Map<PhoneSession, () => void>();
+  /**
+   * 🔴 SET SYNCHRONOUSLY BY `appClosing`, NOT IN ITS TURN IN THE QUEUE. A `start` queued behind the quit must
+   * refuse rather than open a listener on a process that is going away.
+   */
+  private closing = false;
+  /**
+   * r3 (A5): bumped by cancel, navigation and quit. A start captures it when it is REQUESTED; if it has
+   * moved by the time the start reaches a checkpoint (its turn, its listen, its QR), that start was
+   * cancelled while pending and disposes of everything it opened instead of handing back a code.
+   */
+  private generation = 0;
+
   constructor(private readonly deps: PhoneSessionBridgeDeps = {}) {}
 
   private get now(): () => number {
     return this.deps.now ?? (() => Date.now());
   }
 
+  private serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.lifecycle.then(operation, operation);
+    this.lifecycle = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * 🔴 OWNERSHIP, NOT "SOMETHING IS OPEN". A callback built for one session may act only while THAT session
+   * is the bridge's current one and has not ended. An old listener's late request — a body that finished
+   * arriving after «رمز جديد», a barcode decode that resolved after cancel — finds a different (or no)
+   * current session and is refused, so it can neither save, stage a photo nor report a result.
+   */
+  private owns(session: PhoneSession): boolean {
+    return this.session === session && this.running !== null && session.endedBy === null;
+  }
+
   async start(spec: PhoneSessionSpec): Promise<PhoneSessionDto> {
     // Refuse before cancelling an existing product session or opening a listener.
     refuseInvoiceSession(spec.action);
-    // Replace, never accumulate. See the header.
-    await this.cancel();
+    if (this.closing) throw new DomainError("NOT_AVAILABLE", "The application is closing");
+    const generation = this.generation;
+    // 🔴 r4 (stalled render): ONLY the listener half runs in the lifecycle queue — end the previous session,
+    // listen, publish. The QR render runs AFTER the queue is released, so a render that never settles cannot
+    // block a later start (r3 held the queue across `await renderQr`, and one stalled render jammed every
+    // start queued behind it).
+    const opened = await this.serialize(async () => {
+      if (this.closing) throw new DomainError("NOT_AVAILABLE", "The application is closing");
+      if (generation !== this.generation) throw new DomainError("NOT_AVAILABLE", "The phone session was cancelled");
+      // Replace, never accumulate. See the header. Inside the queue, so no other start is between them.
+      await this.endNow("cancelled");
+      this.lastEndedPaired = false;
+      this.lastSaveUncertain = false;
+      return this.open(spec, generation);
+    });
+    if (opened.kind === "done") return opened.dto;
+    return this.finishWithQr(opened, generation);
+  }
 
+  /**
+   * r4: draw the QR for a listener that is already open and published, OUTSIDE the lifecycle queue.
+   *
+   * The render is raced against (a) the session ending for any reason, which `forget` signals, and (b) a
+   * bounded timeout. Whichever settles first decides. A render that completes late is discarded unread — its
+   * URL (which carries the token) existed only in this function and is never returned or published.
+   */
+  private async finishWithQr(
+    opened: Extract<OpenedListener, { kind: "listening" }>,
+    generation: number,
+  ): Promise<PhoneSessionDto> {
+    const { session, running, url, selection } = opened;
+    const render = (this.deps.renderQr ?? renderSessionQrSvg)(url);
+    render.catch(() => undefined); // a late rejection after we stopped waiting must not become unhandled
+    let release!: () => void;
+    const ended = new Promise<never>((_, reject) => {
+      release = () => reject(new DomainError("NOT_AVAILABLE", "The phone session ended before it was ready"));
+    });
+    ended.catch(() => undefined);
+    this.renderAborts.set(session, release);
+    // Already ended between publish and here (a cancel in the same tick): fail now.
+    if (!this.owns(session)) release();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new DomainError("NOT_AVAILABLE", "The phone code could not be drawn in time")),
+        this.deps.renderTimeoutMs ?? 15_000,
+      );
+      timer.unref?.();
+    });
+    timeout.catch(() => undefined);
+    let qrSvg: string;
+    try {
+      qrSvg = await Promise.race([render, ended, timeout]);
+    } catch (err) {
+      // Failed, timed out or superseded: a session whose QR was not drawn is unusable and must not listen.
+      if (this.session === session) await this.endNow("cancelled");
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.renderAborts.delete(session);
+    }
+    // r2/r3: never hand back a code for a session that has ended or been superseded meanwhile.
+    if (this.superseded(generation) || !this.owns(session)) {
+      if (this.session === session) await this.endNow("cancelled");
+      throw new DomainError("NOT_AVAILABLE", "The phone session ended before it was ready");
+    }
+    return {
+      action: session.action,
+      host: running.host,
+      port: running.port,
+      expiresAt: new Date(session.expiresAtMs).toISOString(),
+      qrSvg,
+      addressAmbiguous: selection.kind === "ambiguous",
+      addressCandidates:
+        selection.kind === "ambiguous"
+          ? selection.candidates.map((c) => ({ interfaceName: c.interfaceName, address: c.address, note: c.note }))
+          : [],
+    };
+  }
+
+  /** r3 (A5): a pending start is superseded once quit began or a cancel/navigation arrived after it was asked for. */
+  private superseded(generation: number): boolean {
+    return this.closing || generation !== this.generation;
+  }
+
+  private async open(spec: PhoneSessionSpec, generation: number): Promise<OpenedListener> {
     const interfaces = (this.deps.interfaces ?? networkInterfaces)() as NetworkInterfaceMap;
     const selection = this.deps.trialLoopback
       ? { kind: "single" as const, chosen: { interfaceName: "synthetic runner loopback", address: "127.0.0.1", rank: 0, note: "test only" } }
@@ -164,7 +345,7 @@ export class PhoneSessionBridge {
 
     // DEC-35z16 (PILOT): an invoice batch takes its own path BEFORE any product form is read, so the
     // product path below is untouched line for line.
-    if (spec.action === "INVOICE_BATCH") return this.startInvoiceBatch(session, selection);
+    if (spec.action === "INVOICE_BATCH") return { kind: "done", dto: await this.startInvoiceBatch(session, selection) };
 
     // 🔴 THE FORM DATA IS READ ONCE, HERE, BEFORE THE SOCKET OPENS — and `servedMaster` is kept so
     // a later save can be diffed against WHAT THE PHONE WAS SHOWN rather than against storage as
@@ -191,7 +372,7 @@ export class PhoneSessionBridge {
       port: this.deps.port,
       renderPage: (view) => {
         // DEC-35z17: the landing page until the phone chooses; the invoice page once it chose invoices.
-        if (companion && view.action === "COMPANION") return renderPhoneLandingPage();
+        if (companion && view.action === "COMPANION") return renderPhoneLandingPage({ msLeft: view.msLeft });
         if (companion && view.action === "INVOICE_BATCH" && staging && this.batch) {
           return renderPhoneInvoicePage({ items: staging.items(this.batch.id), maxPerBatch: PHONE_INVOICE_MAX_PER_BATCH });
         }
@@ -200,38 +381,64 @@ export class PhoneSessionBridge {
           // rather than a half-page with dead inputs.
           return PAIRED_WITHOUT_FORM_HTML;
         }
-        return renderPhoneFormPage(form);
+        return renderPhoneFormPage(form, { msLeft: view.msLeft });
       },
       // 🔴 ONE CLOSURE, BOUND TO THIS SESSION'S SPEC. The product id and the action come from
       // `spec`; nothing a request contains can change either, because neither is a parameter the
       // body can reach.
       ...(service
         ? {
-            save: (body: Buffer): PhoneSaveOutcome => {
+            save: (body: Buffer, authorize: () => boolean): PhoneSaveOutcome => {
+              // 🔴 r2 (P-2): ownership is re-checked at the mutation itself; the listener checks its own session too.
+              if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
+              // r3 (A3): parsing writes nothing, so ANY parse failure is a definite, retryable refusal.
+              let submission: ReturnType<typeof parsePhoneSubmission>;
               try {
-                const submission = parsePhoneSubmission(body);
+                submission = parsePhoneSubmission(body);
+              } catch (err) {
+                if (err instanceof DomainError) return { ok: false, code: err.code, message: err.message };
+                return { ok: false, code: "INVALID_INPUT", message: "تعذّرت قراءة النموذج. حاول مرة أخرى." };
+              }
+              try {
                 // 🔴 THE STAGED PHOTO JOINS THE SAVE HERE, and the service commits both in ONE
                 // transaction. No staged photo means the product's existing photo is untouched —
                 // absent is not null, for media as much as for text.
-                const row = service.savePhoneProduct(productSpec, submission, servedMaster, this.stagedPhoto);
+                //
+                // 🔴 r3 (A4): `beforeWrite` runs INSIDE that transaction, before its first row. Parsing and
+                // the service's own pre-checks above it take real time; this is the last moment authority
+                // can be withdrawn, and a refusal there rolls the transaction back.
+                const row = service.savePhoneProduct(productSpec, submission, servedMaster, this.stagedPhoto, () => {
+                  if (!this.owns(session) || !authorize()) throw new PhoneAuthorityLapsed();
+                });
                 this.lastSaved = { id: row.id, action: productSpec.action };
                 return { ok: true };
               } catch (err) {
+                if (err instanceof PhoneAuthorityLapsed) return SESSION_CLOSED_OUTCOME;
+                // A DomainError is thrown by our own code before the transaction or inside its function,
+                // so better-sqlite3 rolled it back: definitely NOT committed, and the merchant may retry.
                 if (err instanceof DomainError) {
                   return { ok: false, code: err.code, message: err.message };
                 }
-                this.deps.logger?.error("phone-save-internal", { error: err });
-                return { ok: false, code: "INTERNAL", message: "تعذّر الحفظ. حاول مرة أخرى." };
+                // 🔴 r3 (A3): ANYTHING ELSE — a SQLite error (including a failed COMMIT), an I/O fault, a
+                // bug — does not prove that nothing was written. It is UNKNOWN: the listener spends the
+                // session and the phone shows the uncertain-save sentence with Save disabled.
+                this.deps.logger?.error("phone-save-outcome-unknown", { error: err });
+                this.lastSaveUncertain = true;
+                return OUTCOME_UNKNOWN;
               }
             },
             ...(this.deps.normalizePhoto
               ? {
-                  stagePhoto: (body: Buffer) => {
+                  stagePhoto: (body: Buffer, authorize: () => boolean) => {
+                    if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
                     try {
                       // F decides what a valid photo is. Everything — the magic-byte sniff, the
                       // decode-result check, the orientation fix, the resize and the caps — is
                       // its code, not a copy of it.
                       const photo = this.deps.normalizePhoto!(body);
+                      // 🔴 r3 (A4): normalisation is slow, synchronous work. Authority is checked again
+                      // AFTER it, immediately before the staged photo is assigned.
+                      if (!this.owns(session) || !authorize()) return SESSION_CLOSED_OUTCOME;
                       this.stagedPhoto = {
                         bytes: photo.bytes,
                         mime: photo.mime,
@@ -275,8 +482,12 @@ export class PhoneSessionBridge {
             ...(this.deps.decodeBarcode
               ? {
                   scanBarcode: async (body: Buffer) => {
+                    if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
                     try {
                       const scan = await this.deps.decodeBarcode!(body);
+                      // 🔴 r2 (P-2): the decode is asynchronous; the session may have been cancelled, replaced,
+                      // expired or shut down while it ran. Its result is then suppressed, not reported.
+                      if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
                       // 🔴 A MISS IS A RESULT, NOT A FAILURE. Roughly one difficult real photo in
                       // three will not decode, so `found: false` is an ordinary 200 the form shows
                       // as "type it in" — refusing it would read to the merchant as a fault.
@@ -322,45 +533,32 @@ export class PhoneSessionBridge {
           }
         : {}),
       now: this.now,
+      ...(this.deps.monoNow ? { monoNow: this.deps.monoNow } : {}),
       logger: this.deps.logger,
-      onEnded: (reason) => this.forget(reason),
+      // 🔴 r2 (P-1): ONLY THE OWNING LISTENER MAY CLEAR CURRENT STATE. Before r2 any listener's end called an
+      // unqualified `forget`, so an old listener ending late could wipe the NEW session's state.
+      onEnded: (reason) => {
+        if (this.session === session) this.forget(reason);
+      },
     });
+
+    // 🔴 r2 (P-1): PUBLISHED THE MOMENT IT LISTENS, before the QR is drawn. A listener that exists is always
+    // one `cancel`/`appClosing` can reach; there is no window in which an open socket is held only by a local.
+    this.running = running;
+    this.session = session;
+    // r3 (A5): cancelled or quitting while it was still listening — dispose before drawing anything.
+    if (this.superseded(generation)) {
+      await this.endNow("cancelled");
+      throw new DomainError("NOT_AVAILABLE", "The phone session was cancelled");
+    }
 
     // 🔴 THE URL IS BUILT AFTER `listen`, because the port is only real once the OS has assigned
     // it. Encoding a QR from the REQUESTED port would silently produce `:0` in production.
     const url = this.deps.trialLoopback
       ? sessionUrl("192.0.2.1", running.port, session.token).replace("192.0.2.1", "127.0.0.1")
       : sessionUrl(running.host, running.port, session.token);
-    const renderQr = this.deps.renderQr ?? renderSessionQrSvg;
-
-    let qrSvg: string;
-    try {
-      qrSvg = await renderQr(url);
-    } catch (err) {
-      // A session whose QR could not be drawn is unusable and must not be left listening.
-      await running.stop("cancelled");
-      throw err;
-    }
-
-    this.running = running;
-    this.session = session;
-
-    return {
-      action: session.action,
-      host: running.host,
-      port: running.port,
-      expiresAt: new Date(session.expiresAtMs).toISOString(),
-      qrSvg,
-      addressAmbiguous: selection.kind === "ambiguous",
-      addressCandidates:
-        selection.kind === "ambiguous"
-          ? selection.candidates.map((c) => ({
-              interfaceName: c.interfaceName,
-              address: c.address,
-              note: c.note,
-            }))
-          : [],
-    };
+    // r4: the QR is drawn by `finishWithQr`, after the lifecycle queue has been released.
+    return { kind: "listening", session, running, url, selection };
   }
 
   /**
@@ -389,7 +587,9 @@ export class PhoneSessionBridge {
         ...this.invoiceCallbacks(staging, () => batch),
         now: this.now,
         logger: this.deps.logger,
-        onEnded: (reason) => this.forget(reason),
+        onEnded: (reason) => {
+          if (this.session === session) this.forget(reason);
+        },
       });
     } catch (err) {
       staging.abandon(batchId);
@@ -453,7 +653,11 @@ export class PhoneSessionBridge {
 
   /** Close on the owner's explicit cancel. False when nothing was open. */
   async cancel(): Promise<boolean> {
-    return this.end("cancelled");
+    // 🔴 r3 (A5): NOT queued behind a pending start. Queued, a cancel waited for a QR render that might
+    // never finish; now it invalidates every pending start (generation) and closes the published listener
+    // AT ONCE. The pending start notices at its next checkpoint and disposes of what it opened.
+    this.generation += 1;
+    return this.endNow("cancelled");
   }
 
   /**
@@ -463,7 +667,15 @@ export class PhoneSessionBridge {
    * which of the two happened — the approved contract names navigation as its own invalidation.
    */
   async navigatedAway(): Promise<boolean> {
-    return this.end("navigated_away");
+    // r3 (A5): immediate, exactly like `cancel`.
+    this.generation += 1;
+    return this.endNow("navigated_away");
+  }
+
+  /** Sleep/resume is a timing uncertainty: revoke existing and pending sessions immediately. */
+  async powerInterrupted(): Promise<boolean> {
+    this.generation += 1;
+    return this.endNow("expired");
   }
 
   /**
@@ -475,18 +687,35 @@ export class PhoneSessionBridge {
    * property this code owns and a test can assert.
    */
   async appClosing(): Promise<boolean> {
-    return this.end("app_closed");
+    // r2 (P-1): refuse every later start NOW; then close, in turn, whatever a pending start opened.
+    this.closing = true;
+    this.generation += 1;
+    // 🔴 r3 (A5): immediate, and NOT queued: the current listener closes now, and a pending start, when its
+    // render returns, sees `closing` and disposes of its own listener (`open`'s checkpoints).
+    return this.endNow("app_closed");
   }
 
-  private async end(reason: PhoneSessionEndReason): Promise<boolean> {
+  /** Close the current session, if any. Runs inside the lifecycle queue (or inside `start`'s own turn). */
+  private async endNow(reason: PhoneSessionEndReason): Promise<boolean> {
     const running = this.running;
+    const session = this.session;
     if (!running) return false;
     await running.stop(reason);
-    this.forget(reason);
+    if (this.session === session) this.forget(reason);
     return true;
   }
 
-  private forget(_reason: PhoneSessionEndReason): void {
+  private forget(reason: PhoneSessionEndReason): void {
+    this.lastEndedPaired = this.session?.boundClient != null;
+    // r4 (save uncertainty, end to end): the LISTENER decides an outcome is unknown (its own catch-all as well
+    // as the bridge's), and it ends the session with `save_uncertain`. Reading it from the end reason means
+    // every unknown-outcome path reaches the till's dialog, not only the one the bridge itself caught.
+    if (reason === "save_uncertain") this.lastSaveUncertain = true;
+    // r4 (stalled render): a start still drawing this session's QR stops waiting now.
+    if (this.session) {
+      this.renderAborts.get(this.session)?.();
+      this.renderAborts.delete(this.session);
+    }
     // DEC-35z16: a batch the phone did not finish (timeout, cancel, quit, malformed budget) is KEPT as
     // `incomplete` — its photos wait in the queue; nothing is dropped. Reported to the dialog once.
     const batch = this.batch;
@@ -546,10 +775,18 @@ export class PhoneSessionBridge {
       return { state: "saved", savedProductId: saved.id, action: saved.action, expiresAt: null, claimed: false };
     }
     if (!session || !this.running) {
-      return { state: "closed", savedProductId: null, action: null, expiresAt: null, claimed: false };
+      return {
+        state: "closed", savedProductId: null, action: null, expiresAt: null, claimed: false,
+        ...(this.lastEndedPaired ? { endedAfterPairing: true as const } : {}),
+        ...(this.lastSaveUncertain ? { saveUncertain: true as const } : {}),
+      };
     }
-    if (!isLive(session, this.now())) {
-      return { state: "closed", savedProductId: null, action: null, expiresAt: null, claimed: false };
+    // r3 (A2): the listener's own authority (elapsed cap, wall deadline, no rollback), not wall time alone.
+    if (!isLive(session, this.now()) || !this.running.live()) {
+      return {
+        state: "closed", savedProductId: null, action: null, expiresAt: null, claimed: false,
+        ...(session.boundClient !== null ? { endedAfterPairing: true as const } : {}),
+      };
     }
     return {
       state: session.boundClient === null ? "waiting" : "claimed",

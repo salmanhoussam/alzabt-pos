@@ -966,6 +966,8 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       // from a genuine owner. The service still authorizes every money write independently.
       return cashier ? cashierDto(cashier) : null;
     }),
+    getCatalogState: wrap("getCatalogState", (p) => { noPayload(p); return service.catalogState(); }),
+    recoverCatalog: wrap("recoverCatalog", (p) => { noPayload(p); service.recoverCatalog(); return null; }),
     getCatalog: wrap("getCatalog", (p) => {
       noPayload(p);
       // The showcase flag is display-only and independent of `demo` (DEMO-FALLBACK), which is unchanged.
@@ -1740,6 +1742,8 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       return null;
     }),
 
+    reviewInvoiceCatalogPrices: wrap("reviewInvoiceCatalogPrices", (p) => invoices().reviewInvoiceCatalogPrices(invoiceId(p))),
+
     finalizeInvoice: wrap("finalizeInvoice", (p) => {
       // The payload is an id and nothing else: every frozen value is computed in the service.
       // `issueOnAccount` may be absent (every caller that predates migration 16); present, it must
@@ -1749,12 +1753,13 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       // is required (something marked paid) and refuses Card / Other / bank.
       // R5: `confirmedDraft` is the third optional key — the exact confirmation the operator saw; the service compares it
       // with the persisted draft inside the transaction.
-      const o = objectWithOptional(p, ["invoiceId"], ["issueOnAccount", "payment", "confirmedDraft"]);
+      const o = objectWithOptional(p, ["invoiceId"], ["issueOnAccount", "payment", "confirmedDraft", "confirmedCatalogReview"]);
       if ("issueOnAccount" in o && typeof o.issueOnAccount !== "boolean") invalid("'issueOnAccount' must be true or false");
       const view = invoices().finalizeInvoice(str(o.invoiceId, "invoiceId", 100), {
         issueOnAccount: o.issueOnAccount === true,
         ...("payment" in o ? { payment: invoicePayment(o.payment) } : {}),
         ...("confirmedDraft" in o ? { confirmedDraft: str(o.confirmedDraft, "confirmedDraft", CONFIRMATION_DIGEST_MAX) } : {}),
+        ...("confirmedCatalogReview" in o ? { confirmedCatalogReview: str(o.confirmedCatalogReview, "confirmedCatalogReview", 64) } : {}),
       });
       log.info("invoice-finalized", {
         id: view.invoice.id,

@@ -41,10 +41,14 @@ describe("domain: selection-only, then locked", () => {
     expect(lockPurpose(s, "INVOICE_BATCH")).toBe("refused");
     expect(effectiveAction(s)).toBe("NEW_PRODUCT");
   });
-  it("an invoice choice gets the 30-minute cap counted from CREATION (choosing late does not extend it)", () => {
+  it("a choice never moves the expiry (TRANSITION: an invoice choice used to set a 30-minute cap from creation)", () => {
+    // 🔴 TRANSITION (PHONE-SERVICE, 2026-12-04). The choice is made by the BOUND phone, so the session already
+    // carries its paired cap from `claim`; choosing — either purpose — changes nothing about when it ends.
     const s = companion(5_000);
+    const before = s.expiresAtMs;
     expect(lockPurpose(s, "INVOICE_BATCH")).toBe("locked");
-    expect(s.expiresAtMs).toBe(5_000 + PHONE_INVOICE_SESSION_TTL_MS);
+    expect(s.expiresAtMs).toBe(before);
+    expect(s.expiresAtMs).not.toBe(5_000 + PHONE_INVOICE_SESSION_TTL_MS);
   });
   it("a single-purpose session can never be re-purposed by a choice", () => {
     const p = createSession({ action: "NEW_PRODUCT", productId: null, operatorId: "op" }, 1, () => TOKEN);

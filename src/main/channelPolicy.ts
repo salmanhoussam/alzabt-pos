@@ -128,6 +128,8 @@ export const CHANNEL_POLICY: Readonly<Record<ChannelName, Access>> = Object.free
 
   // ── Any signed-in operator: the cashier's daily work ──────────────────────────────────────────
   getCatalog: "session",
+  getCatalogState: "session",
+  recoverCatalog: "session",
   createSale: "session",
   // SELL-SPLIT-CASH-WHISH: a sale PAID IN FULL by cash + Whish — the same permission as createSale. It can
   // never create a debt (the service refuses any amount that does not equal the total exactly).
@@ -164,6 +166,7 @@ export const CHANNEL_POLICY: Readonly<Record<ChannelName, Access>> = Object.free
   // numbering stay owner-only below.
   createInvoiceDraft: "session",
   getInvoice: "session",
+  reviewInvoiceCatalogPrices: "session",
   updateInvoiceHeader: "session",
   setInvoiceTax: "session",
   addInvoiceLine: "session",

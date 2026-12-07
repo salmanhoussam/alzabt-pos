@@ -23,11 +23,12 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { DomainError } from "../domain/errors";
 import {
   INVOICE_REFUSAL_AR,
+  PHONE_INVOICE_MAX_BATCH_BYTES,
   PHONE_INVOICE_STALE_AFTER_MS,
   decideUpload,
   isInvoiceId,
@@ -256,7 +257,31 @@ export class PhoneInvoiceStaging {
     const item = m && m.status !== "open" && isInvoiceId(invoiceId) ? m.items.find((i) => i.id === invoiceId) : undefined;
     if (!m || !item) throw new DomainError("NOT_AVAILABLE", "That phone invoice is no longer waiting");
     const file = this.fileOf(batchId, item);
-    if (!existsSync(file) || statSync(file).size !== item.bytes) throw new DomainError("NOT_AVAILABLE", "That phone invoice is no longer readable");
+    // Detect ordinary corruption before handing the path to an existing reader. The manifest hash
+    // is not keyed, and the reader reopens the path, so neither this check nor the hash is an
+    // authorization, tamper-resistance or protection against replacement after this check.
+    try {
+      if (!Number.isSafeInteger(item.bytes) || item.bytes <= 0 || item.bytes > PHONE_INVOICE_MAX_BATCH_BYTES ||
+          typeof item.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.sha256)) throw new Error("invalid manifest");
+      const fd = openSync(file, "r");
+      try {
+        const info = fstatSync(fd);
+        if (!info.isFile() || info.size !== item.bytes) throw new Error("size mismatch");
+        const hash = createHash("sha256");
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        let count = 0;
+        for (;;) {
+          const n = readSync(fd, buffer, 0, buffer.length, null);
+          if (n === 0) break;
+          count += n;
+          if (count > item.bytes) throw new Error("size changed");
+          hash.update(buffer.subarray(0, n));
+        }
+        if (count !== item.bytes || hash.digest("hex") !== item.sha256) throw new Error("hash mismatch");
+      } finally { closeSync(fd); }
+    } catch {
+      throw new DomainError("NOT_AVAILABLE", "That phone invoice is no longer readable");
+    }
     return file;
   }
 

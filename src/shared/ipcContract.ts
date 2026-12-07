@@ -7,6 +7,9 @@
 import type { PaymentMethod, PaymentStatus, SaleSourceType } from "../domain/sale";
 import type { Language, TerminalSettings } from "./i18n";
 
+/** Main-to-renderer hint; renderers must re-read the authoritative state. */
+export const CATALOG_CHANGED_EVENT = "pos:catalog-changed";
+
 export const CHANNELS = {
   listCashiers: "pos:listCashiers",
   login: "pos:login",
@@ -27,6 +30,8 @@ export const CHANNELS = {
   currentCashier: "pos:currentCashier",
   getEntryState: "pos:getEntryState",
   getCatalog: "pos:getCatalog",
+  getCatalogState: "pos:getCatalogState",
+  recoverCatalog: "pos:recoverCatalog",
   createSale: "pos:createSale",
   createCustomerCreditSale: "pos:createCustomerCreditSale",
   createSplitSale: "pos:createSplitSale",
@@ -112,6 +117,7 @@ export const CHANNELS = {
   removeInvoiceLine: "pos:removeInvoiceLine",
   discardInvoiceDraft: "pos:discardInvoiceDraft",
   finalizeInvoice: "pos:finalizeInvoice",
+  reviewInvoiceCatalogPrices: "pos:reviewInvoiceCatalogPrices",
   listInvoices: "pos:listInvoices",
   listInvoiceDrafts: "pos:listInvoiceDrafts",
   findInvoiceByNumber: "pos:findInvoiceByNumber",
@@ -810,6 +816,17 @@ export interface PhoneSessionState {
   /** ISO-8601 while the session is live, so the dialog counts down from the real deadline. */
   readonly expiresAt: string | null;
   readonly claimed: boolean;
+  /**
+   * PHONE-SERVICE r2: present (true) only on `closed` when the session that ended HAD PAIRED. A phone that
+   * paired and lost its session between two polls must still be told «the phone session ended», not «the code
+   * expired», so the dialog cannot depend on having observed `claimed` itself.
+   */
+  readonly endedAfterPairing?: true;
+  /**
+   * PHONE-SERVICE r3 (A3): present (true) only on `closed` when the session ended because a save's outcome
+   * is UNKNOWN (a write may have committed). The till then tells the owner to check the product list.
+   */
+  readonly saveUncertain?: true;
 }
 
 export interface ProductImageMetaDto {
@@ -1629,6 +1646,19 @@ export interface FinalizeInvoiceRequest {
    * The field remains optional for legacy first issuance and the existing unverified legacy on-account replay.
    */
   readonly confirmedDraft?: string;
+  readonly confirmedCatalogReview?: string;
+}
+
+export interface InvoiceCatalogPriceReviewDto {
+  readonly token: string | null;
+  readonly differences: ReadonlyArray<{
+    readonly lineId: string;
+    readonly description: string | null;
+    readonly invoicePriceMinor: string;
+    readonly catalogPriceMinor: string | null;
+    readonly invoiceUnit: string | null;
+    readonly catalogUnit: string | null;
+  }>;
 }
 
 export type InvoicePaymentDto =
@@ -2047,6 +2077,9 @@ export interface PosApi {
   currentCashier(): Promise<IpcResult<CashierDto | null>>;
   getEntryState(): Promise<IpcResult<EntryStateDto>>;
   getCatalog(): Promise<IpcResult<CatalogDto>>;
+  getCatalogState(): Promise<IpcResult<{ readonly generation: number; readonly valid: boolean }>>;
+  recoverCatalog(): Promise<IpcResult<null>>;
+  onCatalogChanged(listener: () => void): () => void;
   createSale(req: CreateSaleRequest): Promise<IpcResult<CreateSaleResponse>>;
   createCustomerCreditSale(req: CreateCustomerCreditSaleRequest): Promise<IpcResult<CreateCustomerCreditSaleResponse>>;
   createSplitSale(req: CreateSplitSaleRequest): Promise<IpcResult<CreateSaleResponse>>;
@@ -2153,6 +2186,7 @@ export interface PosApi {
   discardInvoiceDraft(req: InvoiceIdRequest): Promise<IpcResult<null>>;
 
   finalizeInvoice(req: FinalizeInvoiceRequest): Promise<IpcResult<InvoiceViewDto>>;
+  reviewInvoiceCatalogPrices(req: InvoiceIdRequest): Promise<IpcResult<InvoiceCatalogPriceReviewDto>>;
 
   listInvoices(req: InvoiceSearchRequest): Promise<IpcResult<InvoiceDto[]>>;
   listInvoiceDrafts(req: InvoiceSearchRequest): Promise<IpcResult<InvoiceDto[]>>;

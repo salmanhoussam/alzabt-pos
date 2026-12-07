@@ -159,7 +159,11 @@ const AR: Dict = {
   // till itself serves the page over the local network. A word implying the Internet would be a
   // lie the merchant plans around, and the same discipline the export button's wording follows.
   "phone.add": "من الهاتف",
-  "phone.companionChoose": "على الهاتف اختر: «إضافة صنف» أو «تصوير فواتير مورّدين».",
+  "phone.companionChoose": "على الهاتف اختر «إضافة صنف».",
+  "phone.sessionEndsIn": "تنتهي جلسة الهاتف بعد {mins}:{secs}",
+  "phone.sessionExpired": "انتهت جلسة الهاتف. اطلب رمزاً جديداً.",
+  "phone.saveUncertain": "تعذّر تأكيد حفظ الصنف من الهاتف. تحقّق من قائمة الأصناف قبل إنشاء صنف جديد.",
+  "phone.renew": "رمز جديد",
   "phone.edit": "أكمل من الهاتف",
   "phone.editHint": "تابع تعديل هذا الصنف على الهاتف",
   "phone.title": "امسح الرمز بكاميرا الهاتف",
@@ -401,6 +405,11 @@ const AR: Dict = {
   "inv.sheet.readOnly": "فاتورة صادرة — لا يمكن تعديلها.",
   "inv.sheet.confirmTitle": "تأكيد الإصدار",
   "inv.sheet.confirmNote": "بعد الإصدار لا يمكن تعديل الفاتورة ولا حذفها.",
+  "inv.sheet.catalogReview": "بعض أسعار أو وحدات الفاتورة تختلف عن الأصناف الحالية. راجعها؛ لن نغيّر السعر المسجّل في الفاتورة.",
+  "inv.sheet.catalogInvoicePrice": "سعر الفاتورة",
+  "inv.sheet.catalogCurrentPrice": "سعر الصنف الحالي",
+  "inv.sheet.catalogUnavailable": "الصنف غير متاح",
+  "inv.sheet.catalogConfirm": "راجعت هذه الاختلافات وأريد إصدار الفاتورة بهذه الأسعار.",
   "inv.sheet.lineCount": "عدد الأسطر",
   "inv.sheet.print": "طباعة",
   "inv.sheet.savePdf": "حفظ PDF",
@@ -904,6 +913,8 @@ const AR: Dict = {
   "method.other": "أخرى",
 
   "common.loading": "جارٍ التحميل…",
+  "catalog.unavailable": "تعذّر التحقق من أسعار الأصناف. أعد تحميلها قبل البيع.",
+  "catalog.recover": "إعادة تحميل الأصناف",
   "tools.catalog": "الأصناف",
   "tools.backup": "النسخ الاحتياطي",
   "tools.about": "عن البرنامج",
@@ -1239,7 +1250,11 @@ const EN: Dict = {
   "products.exportOnlineIncomplete": "{count} products exported with incomplete online information.",
   // ── Phone entry over the LAN (slice H2) ──────────────────────────────────────────────────────
   "phone.add": "From phone",
-  "phone.companionChoose": "On the phone, choose «Add product» or «Photograph supplier invoices».",
+  "phone.companionChoose": "On the phone, choose «Add product».",
+  "phone.sessionEndsIn": "The phone session ends in {mins}:{secs}",
+  "phone.sessionExpired": "The phone session has ended. Ask for a new code.",
+  "phone.saveUncertain": "The phone save could not be confirmed. Check the product list before creating a new product.",
+  "phone.renew": "New code",
   /* 🔴 SHORT ON PURPOSE, AND MEASURED. The English run measured the actions column at 260px against
      Arabic's 205px — longer labels, 109px of overflow instead of 37px — which pushed "Edit on Phone"
      11px outside the visible table strip at the default window, i.e. the shop could not reach it
@@ -1486,6 +1501,11 @@ const EN: Dict = {
   "inv.sheet.readOnly": "Issued invoice — it cannot be changed.",
   "inv.sheet.confirmTitle": "Confirm issue",
   "inv.sheet.confirmNote": "Once issued, the invoice cannot be edited or deleted.",
+  "inv.sheet.catalogReview": "Some invoice prices or units differ from the current catalog. Review them; the price recorded on the invoice will not be changed.",
+  "inv.sheet.catalogInvoicePrice": "Invoice price",
+  "inv.sheet.catalogCurrentPrice": "Current catalog price",
+  "inv.sheet.catalogUnavailable": "Product unavailable",
+  "inv.sheet.catalogConfirm": "I reviewed these differences and want to issue the invoice with these prices.",
   "inv.sheet.lineCount": "Rows",
   "inv.sheet.print": "Print",
   "inv.sheet.savePdf": "Save PDF",
@@ -1941,6 +1961,8 @@ const EN: Dict = {
   "method.other": "Other",
 
   "common.loading": "Loading…",
+  "catalog.unavailable": "Catalog prices could not be verified. Reload them before selling.",
+  "catalog.recover": "Reload catalog",
   "tools.catalog": "Catalog",
   "tools.backup": "Backup",
   "tools.about": "About",

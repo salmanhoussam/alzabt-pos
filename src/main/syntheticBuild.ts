@@ -17,6 +17,7 @@
 import { app } from "electron";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { SYNTHETIC_VALIDATION_FLAVOR, isVerifiedSyntheticEntry } from "./syntheticEntryState";
 
 export const OWNER_PREVIEW_FLAVOR = "owner-preview";
 
@@ -24,6 +25,7 @@ let cachedFlavor: string | null | undefined;
 
 /** The packaged build's flavor, or null (standard build, or unpackaged). Read once. */
 export function packagedFlavor(): string | null {
+  if (isVerifiedSyntheticEntry()) return SYNTHETIC_VALIDATION_FLAVOR;
   if (cachedFlavor !== undefined) return cachedFlavor;
   cachedFlavor = null;
   if (app.isPackaged) {
@@ -40,6 +42,11 @@ export function packagedFlavor(): string | null {
 /** True for the packaged owner-only preview build. */
 export function isOwnerPreviewBuild(): boolean {
   return app.isPackaged && packagedFlavor() === OWNER_PREVIEW_FLAVOR;
+}
+
+/** Packaged test flavor only. This marker is not a filesystem or user isolation boundary. */
+export function isSyntheticValidationBuild(): boolean {
+  return app.isPackaged && isVerifiedSyntheticEntry();
 }
 
 /** May the synthetic (Demo) path run in this build at all? Identity is decided separately (demoDevGate). */

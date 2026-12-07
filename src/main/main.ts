@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { BrowserWindow, app, dialog, ipcMain, nativeImage, session } from "electron";
+import { BrowserWindow, app, dialog, ipcMain, nativeImage, powerMonitor, session } from "electron";
 import { PosService, startupCatalog } from "../application/posService";
 import { PHOTO_EXTENSIONS, createProductPhotoPicker, electronCodec } from "./productPhoto";
 import { writeOnlineCatalogPackage, type PackageFs } from "./onlineCatalogPackage";
@@ -45,11 +45,13 @@ import { CatalogRepository } from "../persistence/catalogRepository";
 import { type Db, openDatabase, schemaVersion } from "../persistence/db";
 import { MIGRATIONS } from "../persistence/migrations";
 import { OperatorRepository } from "../persistence/operatorRepository";
-import { CHANNELS } from "../shared/ipcContract";
+import { CATALOG_CHANGED_EVENT, CHANNELS } from "../shared/ipcContract";
 import { invokeWithDemoPolicy, restrictDemoIpcOptions } from "./demoPolicy";
 import { createLedgerServices } from "./ledgerServices";
 import { probeEntryData, readRealEntryState } from "./entryState";
-import { isOwnerPreviewBuild, syntheticBuildAllowed } from "./syntheticBuild";
+import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
+import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
+import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEntryState";
 import { invokeWithPreviewPolicy } from "./previewPolicy";
 import { ledgerEmptiness } from "../persistence/ledgerEmptiness";
 import { toInvoiceViewDto } from "../shared/dto";
@@ -817,6 +819,11 @@ function exportOnlineCatalogPackage(
 }
 
 function registerIpc(service: PosService, extra: IpcHandlerOptions, runtimeMode: "real" | "demo"): void {
+  service.onCatalogChanged(() => {
+    if (posService === service && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(CATALOG_CHANGED_EVENT);
+    }
+  });
   let options:IpcHandlerOptions;
   if(runtimeMode==="demo") {
     if(!syntheticBuildAllowed() || !db || !extra.invoices)throw new Error("Synthetic demo unavailable.");
@@ -877,7 +884,7 @@ if (!gotSingleInstanceLock) {
     console.error(`[pos] synthetic handover unavailable (${handoverReason || "gate:environment"}); exiting`);
     app.exit(1);
   } else {
-  const userDataOverride = syntheticEnvironment ? undefined : process.env.ALZABT_POS_USER_DATA;
+  const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild(), process.env.ALZABT_POS_USER_DATA);
   if (userDataOverride) app.setPath("userData", userDataOverride);
 
   // OWNER PREVIEW (ephemeral Demo): no log FILE — an operation log is still a record of Demo activity on disk.
@@ -912,6 +919,10 @@ if (!gotSingleInstanceLock) {
     .whenReady()
     .then(() => {
       diag("ready");
+      // Register before opening the till. Both events revoke authority synchronously; on Windows
+      // the suspend-inclusive QPC clock also protects the interval before a resume event is delivered.
+      powerMonitor.on("suspend", () => { void phoneSessions.powerInterrupted(); });
+      powerMonitor.on("resume", () => { void phoneSessions.powerInterrupted(); });
       if (ephemeralDemoSession) startSyntheticTill(undefined, ephemeralDemoSession);
       else if (selectedSynthetic) startSyntheticTill(selectedSynthetic);
       else {
@@ -1032,7 +1043,9 @@ function startTill(): void {
   // 🔴 FIRST, before planLedgerOpen and before any SQLite connection exists in this process: the
   // only moment a ledger file may be replaced. `halted` throws RestoreHaltedError → failStartup, so
   // the till, its services and the phone bridge's service never come up on an undecided profile.
-  const restore = runPendingRestore({ userDataDir: userData, now: new Date(), log });
+  const restore = runWithSyntheticRestoreHold(isSyntheticValidationBuild(), userData, () =>
+    runPendingRestore({ userDataDir: userData, now: new Date(), log }),
+  );
   const plan = planLedgerOpen(userData, ledgerFs);
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
@@ -1181,7 +1194,7 @@ function startTill(): void {
     saveCatalogExport,
     exportBackup: () => exportBackup(plan.ledgerPath),
     restoreLock,
-    backupRestore: createBackupRestoreActions({
+    backupRestore: holdSyntheticRestoreActions(isSyntheticValidationBuild(), createBackupRestoreActions({
       userDataDir: userData,
       ledger: () => db,
       appVersion: BUILD_INFO.version,
@@ -1209,7 +1222,7 @@ function startTill(): void {
         }, 1500);
       },
       log,
-    }),
+    })),
     exportOnlineCatalog: (snapshot) => exportOnlineCatalogPackage(service, snapshot),
     // Slice H1. The bridge owns the listener, the port and the QR; the SERVICE owns who may open
     // one. Created unconditionally because a till with a window can always serve a phone — the
@@ -1309,7 +1322,7 @@ function startTill(): void {
     executablePath: process.execPath,
     platform: process.platform,
     // OWNER PREVIEW: never registers a login item (it is an owner-only test build, not the shop's till).
-    isPackaged: app.isPackaged && !isOwnerPreviewBuild(),
+    isPackaged: allowPackagedAutostart(app.isPackaged, isOwnerPreviewBuild(), isSyntheticValidationBuild()),
     env: process.env,
     now: () => new Date(),
   });

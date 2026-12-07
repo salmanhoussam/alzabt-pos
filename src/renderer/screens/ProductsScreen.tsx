@@ -21,7 +21,6 @@ import type {
   CashierDto,
   CategoryDto,
   PhoneSessionDto,
-  PhoneSessionState,
   ProductDraftRequest,
 } from "../../shared/ipcContract";
 import { call, errorText, pos } from "../api";
@@ -35,6 +34,7 @@ import {
 } from "../../shared/productMasterForm";
 import { type ThumbnailCache, dataUrlFrom } from "../thumbnails";
 import { useThumbnails } from "../useThumbnails";
+import { applyPhonePoll, initialPhoneDialogModel, phoneDialogView, type PhoneDialogModel } from "../phoneDialogModel";
 
 type Editing = { readonly mode: "add" } | { readonly mode: "edit"; readonly product: AdminProductDto };
 
@@ -152,6 +152,11 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
   const [managing, setManaging] = useState(false);
   /** The open phone-pairing session, or null. One at a time, matching the bridge's own contract. */
   const [phone, setPhone] = useState<PhoneSessionDto | null>(null);
+  // PHONE-SERVICE: what the open phone session was started FOR, so «رمز جديد» reopens the same thing.
+  const [phoneOrigin, setPhoneOrigin] = useState<{
+    readonly action: "NEW_PRODUCT" | "EDIT_PRODUCT" | "INVOICE_BATCH" | "COMPANION";
+    readonly productId: string | null;
+  } | null>(null);
   const [phoneBusy, setPhoneBusy] = useState(false);
 
   const [exporting, setExporting] = useState(false);
@@ -243,6 +248,7 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
             : pos().startPhoneSession({ action, productId }),
         );
         setPhone(session);
+        setPhoneOrigin({ action, productId });
       } catch (e) {
         setError(errorText(e));
       } finally {
@@ -331,6 +337,7 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
             disabled={phoneBusy}
             data-testid="add-product-phone"
           >
+            <PhoneIcon />
             {t("phone.add")}
           </button>
         )}
@@ -519,6 +526,7 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
                       title={t("phone.editHint")}
                       data-testid="product-edit-phone"
                     >
+                      <PhoneIcon />
                       {t("phone.edit")}
                     </button>
                     {/* Deactivating hides a product from sale: ghost-danger, not a twin of Edit.
@@ -591,7 +599,11 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
 
       {phone && phone.action !== "INVOICE_BATCH" && (
         <PhoneSessionDialog
+          // PHONE-SERVICE: a new code is a new session; remount so no state of the old one survives.
+          key={`${phone.host}:${phone.port}:${phone.expiresAt}`}
           session={phone}
+          onRenew={phoneOrigin ? () => void openPhone(phoneOrigin.action, phoneOrigin.productId) : undefined}
+          renewing={phoneBusy}
           // DEC-35z17: the phone chose «تصوير فواتير مورّدين» — the SAME session continues in the invoice dialog.
           onInvoicePurpose={() => setPhone((cur) => (cur ? { ...cur, action: "INVOICE_BATCH" } : cur))}
           onClose={() => setPhone(null)}
@@ -1317,33 +1329,37 @@ function PhoneSessionDialog(props: {
   readonly onSaved: (productId: string, action: "NEW_PRODUCT" | "EDIT_PRODUCT") => void | Promise<void>;
   /** DEC-35z17: a COMPANION session whose phone chose invoices is handed to the invoice dialog. */
   readonly onInvoicePurpose?: () => void;
+  /**
+   * PHONE-SERVICE: «رمز جديد» — disconnect this session and open a fresh one for the same purpose. Main's
+   * `startPhoneSession` ends any open session before it opens the next, so the old code dies with it.
+   */
+  readonly onRenew?: () => void;
+  /** r2: a new code is being prepared (the screen's `phoneBusy`); the renew control waits for it. */
+  readonly renewing?: boolean;
 }) {
   const { t } = useT();
-  const [state, setState] = useState<PhoneSessionState["state"]>("waiting");
-  const [remainingMs, setRemainingMs] = useState(() =>
-    Math.max(0, new Date(props.session.expiresAt).getTime() - Date.now()),
-  );
+  // 🔴 PHONE-SERVICE r2 (P-6): the dialog's rules live in `phoneDialogModel.ts` (pure, unit-tested); this
+  // component only polls main and renders the model's view. The model re-reads main's deadline on every
+  // poll (pairing moves it), ignores out-of-order answers, and latches a save — see that file.
+  //
+  // 🔴 THE SUCCESS IS LATCHED (the first version of this dialog got it wrong): `phoneSessionState` reports
+  // `saved` EXACTLY ONCE, so the very next tick returns `closed`; a render that branched on the live poll
+  // alone would blink "saved" and fall back to a dead QR. The model's `saved` flag holds it.
+  const [model, setModel] = useState<PhoneDialogModel>(() => initialPhoneDialogModel(props.session.expiresAt));
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const saved = useRef(false);
-  /**
-   * 🔴 THE SUCCESS IS LATCHED, AND THE FIRST VERSION OF THIS DIALOG GOT IT WRONG.
-   *
-   * `phoneSessionState` reports `saved` EXACTLY ONCE — that is its contract, so a dialog polling
-   * every second cannot re-announce a save. But it means the very next tick returns `closed`, and
-   * a render that branched on the live poll value alone would show the success banner for one
-   * second and then fall through to... the QR again, for a session that no longer exists. The
-   * merchant would see "saved" blink and be handed a dead code to scan.
-   *
-   * So the terminal state is held here rather than re-read. Found by reasoning about the
-   * once-only contract, not by a test — which is why the E2E photographs the banner and the unit
-   * test asserts the second poll returns `closed`.
-   */
-  const [done, setDone] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    // r2 (P-6): one poll in flight at a time, and each answer tagged with the order it was asked in.
+    let inFlight = false;
+    let seq = 0;
     const tick = async () => {
       if (cancelled) return;
-      setRemainingMs(Math.max(0, new Date(props.session.expiresAt).getTime() - Date.now()));
+      setNowMs(Date.now());
+      if (inFlight) return;
+      inFlight = true;
+      const mySeq = ++seq;
       try {
         const next = await call(pos().phoneSessionState());
         if (cancelled) return;
@@ -1352,18 +1368,19 @@ function PhoneSessionDialog(props: {
           props.onInvoicePurpose();
           return;
         }
-        setState(next.state);
-        // 🔴 GUARDED, because the poll can only report `saved` once but a slow render could land
-        // two ticks: the refresh must not run twice and the dialog must not flicker.
+        setModel((m) => applyPhonePoll(m, mySeq, next));
+        setNowMs(Date.now());
+        // 🔴 GUARDED, because the refresh must not run twice and the dialog must not flicker.
         if (next.state === "saved" && next.savedProductId && !saved.current) {
           saved.current = true;
-          setDone(true);
           // DEC-35z16: `saved` is only ever reported for a product session; INVOICE_BATCH has its own dialog.
           await props.onSaved(next.savedProductId, (next.action ?? props.session.action) as "NEW_PRODUCT" | "EDIT_PRODUCT");
         }
       } catch {
         // A failed poll is not a failed session; the next tick tries again. Swallowing it here is
         // deliberate — showing an error because one poll missed would be a lie about the phone.
+      } finally {
+        inFlight = false;
       }
     };
     void tick();
@@ -1375,11 +1392,9 @@ function PhoneSessionDialog(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.session.expiresAt]);
 
-  // `done` wins over everything: a saved session is closed and expired too, and neither of those
-  // is what the owner needs to be told about it.
-  const expired = !done && (remainingMs <= 0 || state === "closed");
-  const mins = String(Math.floor(remainingMs / 60000));
-  const secs = String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, "0");
+  const view = phoneDialogView(model, nowMs);
+  const done = view.kind === "saved";
+  const expired = view.kind === "ended";
 
   const cancel = async () => {
     try {
@@ -1410,7 +1425,7 @@ function PhoneSessionDialog(props: {
           </p>
         ) : expired ? (
           <p className="error" data-testid="phone-dialog-expired">
-            {t("phone.expired")}
+            {view.kind === "ended" ? t(view.messageKey) : null}
           </p>
         ) : (
           <>
@@ -1442,10 +1457,10 @@ function PhoneSessionDialog(props: {
               <bdi dir="ltr" data-testid="phone-address">{`${props.session.host}:${props.session.port}`}</bdi>
             </p>
             <p className="small" data-testid="phone-countdown">
-              {t("phone.expiresIn").replace("{mins}", mins).replace("{secs}", secs)}
+              {view.kind === "live" ? t(view.countdownKey).replace("{mins}", view.mins).replace("{secs}", view.secs) : null}
             </p>
             <p className="muted small" data-testid="phone-progress">
-              {state === "claimed" ? t("phone.claimed") : t("phone.waiting")}
+              {view.kind === "live" ? t(view.progressKey) : null}
             </p>
             {/* 🔴 ONLY WHEN GENUINELY AMBIGUOUS. A machine with one real adapter and a Hyper-V one
                 is not a question for the merchant, and a prompt that fires every time is a prompt
@@ -1470,6 +1485,12 @@ function PhoneSessionDialog(props: {
         )}
 
         <div className="actions phone-actions">
+          {!done && props.onRenew && (
+            // r2 (P-1): disabled while a new code is being prepared. UX only — main serializes the real thing.
+            <button className="btn" onClick={() => props.onRenew?.()} disabled={props.renewing === true} data-testid="phone-dialog-renew">
+              {t("phone.renew")}
+            </button>
+          )}
           {done || expired ? (
             <button className="btn primary" onClick={() => void cancel()} data-testid="phone-dialog-close">
               {t("phone.close")}
@@ -1482,5 +1503,28 @@ function PhoneSessionDialog(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * PHONE-SERVICE: the one phone glyph every phone-entry control carries, so «من الهاتف» is recognisable at a
+ * glance wherever it applies. Inline SVG (no icon font, no network), decorative only: the button's own text
+ * remains its accessible name.
+ */
+function PhoneIcon() {
+  return (
+    <svg
+      className="phone-icon"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+      data-testid="phone-icon"
+      style={{ verticalAlign: "-3px", marginInlineEnd: "6px" }}
+    >
+      <rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <line x1="10" y1="18.5" x2="14" y2="18.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
