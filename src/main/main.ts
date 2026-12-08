@@ -55,6 +55,7 @@ import { getVerifiedEarlyAccessAdmission, isVerifiedEarlyAccessEntry } from "./e
 import { assertEarlyAccessReservedFile, finishEarlyAccessLedger, reserveEarlyAccessLedger } from "./earlyAccessProfileAdmission";
 import { assertEarlyAccessEmptyLedger, assertEarlyAccessLedgerToken, initializeEarlyAccessLedgerToken, preflightEarlyAccessLedgerToken } from "./earlyAccessLedgerIdentity";
 import { holdEarlyAccessRestoreActions, runWithEarlyAccessRestoreHold } from "./earlyAccessRestoreHold";
+import { overrideTargetsEarlyAccess } from "./earlyAccessNamespace";
 import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEntryState";
 import { invokeWithPreviewPolicy } from "./previewPolicy";
 import { ledgerEmptiness } from "../persistence/ledgerEmptiness";
@@ -889,11 +890,17 @@ if (!gotSingleInstanceLock) {
       ephemeralDemoSession = prepared.ephemeral;
     }
   }
+  const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild() || isVerifiedEarlyAccessEntry(), process.env.ALZABT_POS_USER_DATA);
+  // An ordinary entry must never open an Early Access profile: its lock is a different key, so the
+  // two would not exclude each other. Refused before setPath, logging or any profile mutation.
+  const overrideRefused = Boolean(userDataOverride) && overrideTargetsEarlyAccess(userDataOverride as string);
   if (handoverRefused) {
     console.error(`[pos] synthetic handover unavailable (${handoverReason || "gate:environment"}); exiting`);
     app.exit(1);
+  } else if (overrideRefused) {
+    console.error("[pos] ALZABT_POS_USER_DATA points into an Early Access profile; refused, exiting");
+    app.exit(1);
   } else {
-  const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild() || isVerifiedEarlyAccessEntry(), process.env.ALZABT_POS_USER_DATA);
   if (userDataOverride) app.setPath("userData", userDataOverride);
 
   // Early Access has not admitted the ledger yet, and profile ownership is not
