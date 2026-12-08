@@ -69,8 +69,9 @@ test('the actual job predicate refuses a changed event, repository, branch or at
 test('the exact packaging push branch does not match existing push workflows', () => {
   const dir = path.join(root, '.github/workflows');
   const other = fs.readdirSync(dir).filter(n => /\.ya?ml$/.test(n) && n !== 'stage-b-synthetic-packaging.yml').sort();
-  assert.deepEqual(other, ['preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml']);
+  assert.deepEqual(other, ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml']);
   const expected = {
+    'chatgpt-windows-validation.yml': ['ChatGPT'],
     'windows-delivery.yml': ['main', 'claude/**'],
     'trial-installed-windows.yml': ['codex/functional-trial-installer-20261124-r3'],
     'preview-installed-windows.yml': ['owner-preview/r5-20261125-r3'],

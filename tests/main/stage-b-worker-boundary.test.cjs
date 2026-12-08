@@ -7,11 +7,29 @@ const os = require('node:os');
 const path = require('node:path');
 const probe = path.resolve(__dirname, '../../scripts/stage-b-worker-boundary-probe.ps1');
 function run(t, outputName, preexisting) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alzabt-boundary-test-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rawRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'alzabt-boundary-test-'));
+  t.after(() => fs.rmSync(rawRoot, { recursive: true, force: true }));
+  const root = fs.realpathSync.native(rawRoot);
   const output = path.join(root, outputName);
   if (preexisting) fs.writeFileSync(output, 'synthetic-existing');
   const env = { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, PATH: process.env.PATH, TEMP: root, TMP: root, RUNNER_TEMP: root, PROBE_OUTPUT: output, GITHUB_TOKEN: 'synthetic-secret-never-print' };
+  if (!preexisting && /^alzabt-worker-result-[a-f0-9]{32}\.json$/.test(outputName)) {
+    const command = [
+      "$ErrorActionPreference = 'Stop'",
+      "$temp = (Get-Item -LiteralPath $env:RUNNER_TEMP -Force).FullName.TrimEnd([char]92)",
+      "$raw = [IO.Path]::Combine($env:PROBE_RAW_ROOT, [IO.Path]::GetFileName($env:PROBE_OUTPUT))",
+      "[ordered]@{rawRoot=$env:PROBE_RAW_ROOT; canonicalRoot=$env:RUNNER_TEMP; resolvedTemp=$temp; rawParentMatches=(([IO.Path]::GetDirectoryName($raw)).TrimEnd([char]92) -eq $temp); canonicalParentMatches=(([IO.Path]::GetDirectoryName($env:PROBE_OUTPUT)).TrimEnd([char]92) -eq $temp); nameMatches=([IO.Path]::GetFileName($env:PROBE_OUTPUT) -match '^alzabt-worker-result-[a-f0-9]{32}\\.json$'); outputExists=(Test-Path -LiteralPath $env:PROBE_OUTPUT)} | ConvertTo-Json -Compress"
+    ].join('; ');
+    const diagnostic = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { env: {...env, PROBE_RAW_ROOT:rawRoot}, encoding:'utf8', timeout:60000 });
+    if (diagnostic.error) throw diagnostic.error;
+    assert.equal(diagnostic.status, 0, diagnostic.stderr);
+    assert.doesNotMatch(diagnostic.stdout + diagnostic.stderr, /synthetic-secret-never-print/);
+    console.log('Synthetic path diagnostic:', diagnostic.stdout.trim());
+    const facts = JSON.parse(diagnostic.stdout);
+    assert.equal(facts.canonicalParentMatches, true, 'Canonical fixture parent mismatch');
+    assert.equal(facts.nameMatches, true, 'Fixture output name mismatch');
+    assert.equal(facts.outputExists, false, 'Fixture output already exists');
+  }
   const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env, encoding: 'utf8', timeout: 45000 });
   if (child.error) throw child.error;
   assert.doesNotMatch(child.stdout + child.stderr, /synthetic-secret-never-print/);
