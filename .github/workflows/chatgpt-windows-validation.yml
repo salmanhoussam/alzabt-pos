@@ -1,6 +1,6 @@
-# One-checkpoint diagnostic only; prior Vitest success is not rerun or re-certified. No application build, Electron launch, NSIS,
+# One-checkpoint component scheduling validation only; prior Vitest success is not rerun or re-certified. No application build, Electron launch, NSIS,
 # installer, signing, release, or deployment. Existing packaging holds stay intact.
-name: ChatGPT Windows worker timeout diagnostic
+name: ChatGPT Windows partitioned component validation
 on:
   push:
     branches: [ChatGPT]
@@ -10,7 +10,7 @@ permissions:
   id-token: none
 jobs:
   validation:
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == 'c67bf154a80b1c8cbb59dcb8f7bde2fee72a8b38' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == 'aefcc518ea312f3f164170aa4e8a149ea0d56a83' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 120
     defaults:
@@ -31,8 +31,8 @@ jobs:
           New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Checkout/workflow mismatch' }
-          if ((git rev-parse HEAD^).Trim() -cne 'c67bf154a80b1c8cbb59dcb8f7bde2fee72a8b38') { throw 'Unexpected parent' }
-          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne '7d89dd29b3fa1be3a07f960038bf62d183b8ee77') { throw 'Unexpected parent tree' }
+          if ((git rev-parse HEAD^).Trim() -cne 'aefcc518ea312f3f164170aa4e8a149ea0d56a83') { throw 'Unexpected parent' }
+          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne 'd8fd45c41f4657cb0d538c872435bbfd50bad1b7') { throw 'Unexpected parent tree' }
           $paths = @(git diff --name-only HEAD^ HEAD)
           $expected = @('.github/workflows/chatgpt-windows-validation.yml','tests/main/stage-b-synthetic-workflow.test.cjs')
           if ($LASTEXITCODE -ne 0 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Unexpected changed paths' }
@@ -75,7 +75,7 @@ jobs:
         run: |
           npm.cmd run typecheck *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/typecheck.log')
           if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
-      - name: Packaging and restart component tests (no compiler)
+      - name: Component batch excluding one mandatory isolated file (no compiler)
         id: components
         continue-on-error: true
         timeout-minutes: 15
@@ -83,7 +83,14 @@ jobs:
           $env:STAGE_B_NSIS_SOURCE = (Resolve-Path 'node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js').Path
           $files = @(Get-ChildItem scripts/stage-b-generator-capture -Filter '*.test.cjs' -File | ForEach-Object FullName)
           $files += @(Get-ChildItem tests/main -Filter '*.test.cjs' -File | ForEach-Object FullName)
-          if ($files.Count -eq 0) { throw 'No component tests' }
+          # Partition one resource-sensitive synthetic probe into the mandatory isolated step.
+          # Never retry a failed batch as a substitute for its outcome.
+          $isolatedFile = (Resolve-Path 'tests/main/stage-b-worker-boundary.test.cjs').Path
+          if (@($files | Where-Object { $_ -ieq $isolatedFile }).Count -ne 1) { throw 'Unexpected isolated test inventory' }
+          $batch = @($files | Where-Object { $_ -ine $isolatedFile })
+          if ($batch.Count -eq 0 -or ($batch.Count + 1) -ne $files.Count) { throw 'Invalid component partition' }
+          "total_files=$($files.Count); batch_files=$($batch.Count); isolated_files=1" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/component-partition.txt')
+          $files = $batch
           node --experimental-sqlite --test @files *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/components.log')
           if ($LASTEXITCODE -ne 0) { throw 'Component tests failed' }
       - name: Native SQLite backup publication regression (Node ABI)
@@ -95,12 +102,12 @@ jobs:
         run: |
           node --experimental-sqlite --test tests/main/early-access-backup-publication.test.cjs tests/main/early-access-full-backup-manifest.test.cjs tests/main/early-access-committed-crash.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/backup-native.log')
           if ($LASTEXITCODE -ne 0) { throw 'Native backup publication tests failed' }
-      - name: Isolated worker boundary comparison (same timeout budgets)
+      - name: Mandatory isolated worker boundary (same timeout budgets)
         id: isolated
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          node --test tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/worker-isolated.log')
+          node --experimental-sqlite --test tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/worker-isolated.log')
           if ($LASTEXITCODE -ne 0) { throw 'Isolated worker boundary failed' }
       - name: Enforce diagnostic outcomes and lock integrity
         if: ${{ always() }}
@@ -113,7 +120,7 @@ jobs:
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
           if (-not (Test-Path -LiteralPath $evidence -PathType Container)) { throw 'No validation evidence' }
-          $summary = "native=$env:NATIVE; typecheck=$env:TYPES; components=$env:COMPONENTS; backup_native=$env:BACKUP_NATIVE; isolated=$env:ISOLATED; vitest=not_run_diagnostic_scope"
+          $summary = "native=$env:NATIVE; typecheck=$env:TYPES; components=$env:COMPONENTS; backup_native=$env:BACKUP_NATIVE; isolated=$env:ISOLATED; vitest=not_run_component_scope"
           $summary | Tee-Object -FilePath (Join-Path $evidence 'outcomes.txt')
           if ($env:CHATGPT_LOCK_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Final lock check failed' }
           git diff --exit-code -- package.json package-lock.json
