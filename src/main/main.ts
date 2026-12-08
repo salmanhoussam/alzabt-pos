@@ -896,8 +896,11 @@ if (!gotSingleInstanceLock) {
   const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild() || isVerifiedEarlyAccessEntry(), process.env.ALZABT_POS_USER_DATA);
   if (userDataOverride) app.setPath("userData", userDataOverride);
 
-  // OWNER PREVIEW (ephemeral Demo): no log FILE — an operation log is still a record of Demo activity on disk.
-  log = ephemeralDemoSession ? nullLogger : createFileLogger(join(app.getPath("userData"), "logs"));
+  // Early Access has not admitted the ledger yet, and profile ownership is not
+  // handle-bound. Keep its file logging disabled until that boundary is solved.
+  // Ephemeral Demo also must not leave an operation log on disk.
+  log = ephemeralDemoSession || isVerifiedEarlyAccessEntry()
+    ? nullLogger : createFileLogger(join(app.getPath("userData"), "logs"));
   log.info("app-start", {
     version: BUILD_INFO.version,
     build: BUILD_INFO.build,
