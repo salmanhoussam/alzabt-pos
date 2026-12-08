@@ -62,9 +62,12 @@ describe("snapshotDatabase (export backup)", () => {
     expect(readFileSync(dest, "utf8")).toBe("previous backup");
     h.db.prepare("UPDATE early_access_ledger_identity SET token = ? WHERE id = 1").run(token);
     sell(h, 1);
-    snapshotDatabase(h.db, dest, { expectedEarlyAccessToken: token });
+    expect(() => snapshotDatabase(h.db, dest, { expectedEarlyAccessToken: token })).toThrow(BackupError);
+    expect(readFileSync(dest, "utf8")).toBe("previous backup");
+    const fresh = join(t.dir, "fresh.sqlite");
+    snapshotDatabase(h.db, fresh, { expectedEarlyAccessToken: token });
     expect(readFileSync(`${dest}.partial`, "utf8")).toBe("unrelated existing partial");
-    const copy = new Database(dest, { readonly: true, fileMustExist: true });
+    const copy = new Database(fresh, { readonly: true, fileMustExist: true });
     try {
       expect(copy.prepare("SELECT token FROM early_access_ledger_identity WHERE id = 1").get()).toEqual({ token });
       expect(Number((copy.prepare("SELECT count(*) AS n FROM sales").get() as { n: number }).n)).toBe(1);

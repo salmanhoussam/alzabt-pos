@@ -17,7 +17,7 @@
  *   (export)                                             wherever the operator chose, e.g. a USB drive
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import type { Db, PendingMigrations } from "./db";
@@ -170,9 +170,9 @@ function stamp(now: Date): string {
 }
 
 /**
- * Writes a verified, consistent snapshot of `db` to `destPath` (replacing an existing file there only
- * after the new snapshot has been verified). EA failures retain a uniquely named partial rather than
- * deleting a path whose identity was not bound to this operation.
+ * Writes a verified, consistent snapshot of `db` to `destPath`. Ordinary snapshots retain the
+ * existing verified-replacement contract. Held EA snapshots refuse replacement; failed attempts
+ * may retain a uniquely named partial. EA directory publication and ownership are not solved here.
  */
 export interface SnapshotOptions {
   /** Require the already-admitted EA identity; omitted for ordinary ledgers. */
@@ -188,6 +188,43 @@ export function assertEarlyAccessBackupIdentity(db: Db, expected: string): void 
   assertExpectedBinding(earlyAccessBinding(db), expected);
 }
 
+/** Refuse known occupied names, including dangling links. The final atomic link is
+ * still necessary: this check alone is not an exclusion mechanism. */
+function requireAbsentDestination(destPath: string): void {
+  try { lstatSync(destPath); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  throw new BackupError("Early Access backup destination already exists; choose a new name");
+}
+
+/** Held, regular-file-only candidate. linkSync creates the final name without
+ * replacing an existing directory entry. No rename/copy fallback on unsupported
+ * filesystems. Requires a stable, trusted parent and source namespace; these
+ * path checks are not handle-bound ownership or protection against a malicious
+ * same-account process. A crash or cleanup refusal can leave both names pointing
+ * at the same file. Never auto-delete either on uncertain failure. */
+function publishEarlyAccessSnapshot(partial: string, destPath: string): void {
+  const source = lstatSync(partial, { bigint: true });
+  if (!source.isFile() || source.isSymbolicLink() || source.nlink !== 1n)
+    throw new BackupError("Early Access snapshot staging file refused");
+  // Atomic no-replace name creation on filesystems supporting hard links.
+  linkSync(partial, destPath);
+  try {
+    for (const path of [partial, destPath]) {
+      const entry = lstatSync(path, { bigint: true });
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 2n ||
+          entry.dev !== source.dev || entry.ino !== source.ino || entry.birthtimeNs !== source.birthtimeNs)
+        throw new BackupError("Published snapshot identity uncertain");
+    }
+    unlinkSync(partial);
+  } catch (error) {
+    // The final name may already exist. Do not roll back by deleting it.
+    throw new BackupError("Snapshot final name created without replacement, but identity or staging cleanup failed; inspect both names", error);
+  }
+}
+
 export function snapshotDatabase(db: Db, destPath: string, options: SnapshotOptions = {}): Snapshot {
   const isEarlyAccess = options.expectedEarlyAccessToken !== undefined;
   const partial = isEarlyAccess ? `${destPath}.partial-${randomUUID()}` : `${destPath}.partial`;
@@ -196,6 +233,7 @@ export function snapshotDatabase(db: Db, destPath: string, options: SnapshotOpti
     const sourceCounts = tableCounts(db);
     const sourceBinding = earlyAccessBinding(db);
     assertExpectedBinding(sourceBinding, options.expectedEarlyAccessToken);
+    if (isEarlyAccess) requireAbsentDestination(destPath);
     db.prepare("VACUUM INTO ?").run(partial);
 
     const copy = new Database(partial, { readonly: true, fileMustExist: true });
@@ -213,7 +251,8 @@ export function snapshotDatabase(db: Db, destPath: string, options: SnapshotOpti
       copy.close();
     }
 
-    renameSync(partial, destPath);
+    if (isEarlyAccess) publishEarlyAccessSnapshot(partial, destPath);
+    else renameSync(partial, destPath);
     return { path: destPath, bytes: statSync(destPath).size, counts: sourceCounts };
   } catch (err) {
     if (!isEarlyAccess) rmSync(partial, { force: true });
@@ -268,7 +307,7 @@ export function ensureDailyBackup(
       } finally { existing.close(); }
       return { created: null, pruned: [] };
     }
-    // Publication remains path based and is not yet an accepted replacement boundary.
+    // File publication refuses replacement, but path ownership is still held.
     return { created: snapshotDatabase(db, target, options), pruned: [] };
   }
   const created = existsSync(target) ? null : snapshotDatabase(db, target, options);
