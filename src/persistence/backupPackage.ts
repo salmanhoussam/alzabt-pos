@@ -64,6 +64,7 @@ import {
   copyFileSync,
   fsyncSync,
   lstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -71,6 +72,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
@@ -224,6 +226,10 @@ export interface BackupFs {
   copyFile(from: string, to: string): void;
   /** Writes and flushes a small file. */
   writeFile(path: string, data: string): void;
+  /** EA staging manifest: exclusively create, write and flush the same open descriptor. */
+  writeFileExclusive(path: string, data: string): void;
+  /** EA regular-file publication only; no replacement or rename fallback. */
+  publishFileNoReplace(from: string, to: string): void;
   readFile(path: string): Buffer;
   /** SHA-256 of a file, read in chunks so a large ledger never sits in memory at once. */
   sha256(path: string): string;
@@ -260,6 +266,31 @@ export const nodeBackupFs: BackupFs = {
   writeFile(path, data) {
     writeFileSync(path, data, "utf8");
     fsyncPath(path);
+  },
+  writeFileExclusive(path, data) {
+    const fd = openSync(path, "wx");
+    try {
+      writeFileSync(fd, data, "utf8");
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  },
+  publishFileNoReplace(from, to) {
+    // Held candidate for a stable, trusted staging namespace. This is not a
+    // handle-bound ownership check. Never fall back to a replacing rename.
+    const source = lstatSync(from, { bigint: true });
+    if (!source.isFile() || source.isSymbolicLink() || source.nlink !== 1n)
+      throw new Error("Early Access manifest staging file refused");
+    linkSync(from, to);
+    for (const path of [from, to]) {
+      const entry = lstatSync(path, { bigint: true });
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 2n ||
+          entry.dev !== source.dev || entry.ino !== source.ino || entry.birthtimeNs !== source.birthtimeNs)
+        throw new Error("Early Access manifest publication identity uncertain");
+    }
+    // An error leaves the package unpublished and both names for inspection.
+    unlinkSync(from);
   },
   readFile: (path) => readFileSync(path),
   sha256(path) {
@@ -829,10 +860,17 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
       files,
       missingAssets,
     };
-    // Temp-then-rename INSIDE the staging folder: a manifest.json that exists is a whole one.
+    // Publish the flushed manifest INSIDE the staging folder. EA refuses collisions
+    // at both names; ordinary packages retain their existing temp-then-rename path.
     const manifestTmp = join(staging, `${MANIFEST_FILE}.tmp`);
-    fs.writeFile(manifestTmp, `${JSON.stringify(manifest, null, 2)}\n`);
-    fs.rename(manifestTmp, join(staging, MANIFEST_FILE));
+    const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+    if (opts.expectedEarlyAccessToken !== undefined) {
+      fs.writeFileExclusive(manifestTmp, manifestText);
+      fs.publishFileNoReplace(manifestTmp, join(staging, MANIFEST_FILE));
+    } else {
+      fs.writeFile(manifestTmp, manifestText);
+      fs.rename(manifestTmp, join(staging, MANIFEST_FILE));
+    }
 
     const verified = verifyBackupPackage(staging, { fs, migrations });
 
