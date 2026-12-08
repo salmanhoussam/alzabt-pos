@@ -7,7 +7,7 @@ import { admitEarlyAccessProfile, EARLY_ACCESS_IDENTITY, EARLY_ACCESS_PROFILE } 
 import { overrideTargetsEarlyAccess } from "../../src/main/earlyAccessNamespace";
 import {
   admitEarlyAccessLockDirectory, currentEarlyAccessNames, EARLY_ACCESS_LOCK_DIRECTORY, EARLY_ACCESS_STARTUP_PROTOCOL,
-  EarlyAccessLegacyConflict, findOtherEarlyAccessGenerations,
+  EarlyAccessLegacyConflict, findOtherEarlyAccessGenerations, legacyConflictDiagnostic,
 } from "../../src/main/earlyAccessStartupProtocol";
 
 const LEGACY_PROFILE = "Alzabt-POS-Early-Access-20261207"; // protocol 1 (54c6f15 .. 64f4ed7)
@@ -46,7 +46,7 @@ function protocolOneFootprint(parent: string) {
 function protocolTwoStart(parent: string) {
   admitEarlyAccessLockDirectory(parent);
   const others = findOtherEarlyAccessGenerations(parent);
-  if (others.length) throw new EarlyAccessLegacyConflict(others);
+  if (others.length) throw new EarlyAccessLegacyConflict(others, parent);
   return admitEarlyAccessProfile(parent);
 }
 
@@ -69,7 +69,7 @@ describe("protocol-bound naming (D-SX1)", () => {
     const files = ["src/main/earlyAccessEntry.ts", "src/main/earlyAccessStartupProtocol.ts", "src/main/earlyAccessLockParent.ts"];
     const text = files.map((f) => readFileSync(join(__dirname, "..", "..", f), "utf8").replace(/\r\n/g, "\n")).join("\0");
     expect({ protocol: EARLY_ACCESS_STARTUP_PROTOCOL, sha256: createHash("sha256").update(text).digest("hex") })
-      .toEqual({ protocol: 2, sha256: "9bab342acd70eb526e5d04b462e67e8cf7107e204854f9671e06b5b91aad0a79" });
+      .toEqual({ protocol: 2, sha256: "0daf31e01b2c27bc92a967b9b1840967ef08f9998f91ee55eb233e5d7852bb0b" });
   });
 });
 
@@ -145,5 +145,30 @@ describe("modelled launch orders: protocol 1 (model) and protocol 2 (real code)"
     const all = inventory(p);
     expect(() => protocolTwoStart(p)).toThrow(EarlyAccessLegacyConflict);
     expect(inventory(p)).toEqual(all);
+  });
+});
+
+describe("D-SX4: the operator diagnostic", () => {
+  it("names every conflicting folder in full, in Arabic and English, and says nothing was changed", () => {
+    const parent = join("C:", "Users", "owner", "AppData", "Roaming");
+    const d = legacyConflictDiagnostic(parent, [LEGACY_PROFILE, LEGACY_IDENTITY]);
+    for (const n of [LEGACY_PROFILE, LEGACY_IDENTITY]) expect(d.body).toContain(join(parent, n));
+    expect(d.body).toContain("nothing was changed");
+    expect(d.body).toContain("لم يُغيَّر أيّ شيء");
+    expect(d.body).toContain("authorised manual procedure");
+  });
+
+  it("never tells anyone to delete, move or rename the data (every such line is a prohibition)", () => {
+    const d = legacyConflictDiagnostic("C:/x", [LEGACY_PROFILE]);
+    const risky = /delete|remove|erase|move|rename|wipe|حذف|تحذف|انقل|تنقل|امسح|تمسح|غيّر أسماء|تغيّر أسماء/i;
+    for (const line of d.body.split(/\r?\n/).filter((l) => risky.test(l))) {
+      expect(/^Do not |^لا تحذف/.test(line), line).toBe(true);
+    }
+    expect(d.body).toMatch(/Do not delete, move or rename these folders/);
+  });
+
+  it("the refusal carries this diagnostic", () => {
+    const e = new EarlyAccessLegacyConflict([LEGACY_PROFILE], "C:/y");
+    expect(e.diagnostic).toEqual(legacyConflictDiagnostic("C:/y", [LEGACY_PROFILE]));
   });
 });

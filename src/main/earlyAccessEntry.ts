@@ -1,5 +1,5 @@
 /** Held package entry. Ordinary restart candidate; unknown or partial profiles are refused. */
-import { app } from "electron";
+import { app, dialog } from "electron";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { enterEarlyAccess } from "./earlyAccessEntryState";
@@ -24,7 +24,7 @@ try {
       throw Error("Early Access instance refused");
     // D-SX1: data of any other Early Access generation is reported and left exactly as it is.
     const others = findOtherEarlyAccessGenerations(parent);
-    if (others.length > 0) throw new EarlyAccessLegacyConflict(others);
+    if (others.length > 0) throw new EarlyAccessLegacyConflict(others, parent);
     const admission = admitEarlyAccessProfile(parent);
     const profile = admission.profile;
     app.setPath("userData", profile);
@@ -37,5 +37,8 @@ try {
   // Matched by name, not instanceof: an Error from another realm must still be reported explicitly.
   const legacy = typeof err === "object" && err !== null && (err as { name?: unknown }).name === "EarlyAccessLegacyConflict";
   console.error(legacy ? String((err as { message?: unknown }).message) : "Early Access entry refused.");
+  // D-SX4: the operator must SEE this refusal; a packaged app's console is invisible.
+  const d = legacy ? (err as { diagnostic?: { title?: unknown; body?: unknown } }).diagnostic : undefined;
+  if (d && typeof d.title === "string" && typeof d.body === "string") dialog.showErrorBox(d.title, d.body);
   app.exit(1);
 }

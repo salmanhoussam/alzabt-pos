@@ -26,10 +26,33 @@ export const EARLY_ACCESS_LOCK_DIRECTORY = `${EARLY_ACCESS_PROFILE}.lock`;
 
 /** Thrown so the entry can report a legacy conflict explicitly instead of a generic refusal. */
 export class EarlyAccessLegacyConflict extends Error {
-  constructor(readonly names: readonly string[]) {
+  readonly diagnostic: { title: string; body: string };
+  constructor(readonly names: readonly string[], parent: string) {
     super(`Early Access entry refused: data from another Early Access generation is present (${names.join(", ")}). Nothing was changed.`);
     this.name = "EarlyAccessLegacyConflict";
+    this.diagnostic = legacyConflictDiagnostic(parent, names);
   }
+}
+
+/**
+ * D-SX4 (owner, 2026-12-08): what the operator sees when another generation's data is present.
+ * Refuse, preserve everything, require an authorised manual recovery. It must NEVER tell anyone to
+ * delete, move or rename that data. No automatic migration exists, and none is offered.
+ */
+export function legacyConflictDiagnostic(parent: string, names: readonly string[]): { title: string; body: string } {
+  const where = names.map((n) => `  ${join(parent, n)}`).join("\n");
+  return {
+    title: "Alzabt POS — لا يمكن التشغيل / Cannot start",
+    body: [
+      "وُجدت بيانات من إصدار تجريبي سابق من «الضابط» على هذا الجهاز. لم يتم تشغيل البرنامج، ولم يُغيَّر أيّ شيء.",
+      "لا تحذف هذه المجلّدات ولا تنقلها ولا تغيّر أسماءها. استعادتها تتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
+      "",
+      "Data from an earlier Alzabt Early Access version was found on this computer. The program did not start, and nothing was changed.",
+      "Do not delete, move or rename these folders. Recovering them requires an authorised manual procedure from the Alzabt team — please contact us.",
+      "",
+      where,
+    ].join("\n"),
+  };
 }
 
 export interface LockDirectoryFs {

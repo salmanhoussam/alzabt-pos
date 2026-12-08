@@ -27,6 +27,7 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
   const calls: string[] = [];
   const paths: Record<string, string> = { appData: join("C:", "Users", "owner", "AppData", "Roaming"), home: join("C:", "Users", "owner") };
   const exit = vi.fn();
+  const showErrorBox = vi.fn();
   const app = { isPackaged: packaged, getAppPath: () => "package", getPath: (key: string) => paths[key],
     setPath: (key: string, value: string) => { calls.push(`set:${key}:${value}`); paths[key] = value; },
     requestSingleInstanceLock: () => {
@@ -35,7 +36,7 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
       calls.push(`lock:${path}`); return acquire(path);
     }, exit };
   const load = (name: string): unknown => {
-    if (name === "electron") return { app };
+    if (name === "electron") return { app, dialog: { showErrorBox } };
     if (name === "node:fs") return { readFileSync: () => metadata };
     if (name === "node:path") return { join, resolve };
     if (name === "./earlyAccessEntryState") return state;
@@ -43,7 +44,7 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
     if (name === "./earlyAccessStartupProtocol") return {
       admitEarlyAccessLockDirectory: (parent: string) => { calls.push("admit-lock-dir"); if (parentFails) throw Error("invalid parent"); return join(parent, "Alzabt-POS-Early-Access-p2.lock"); },
       findOtherEarlyAccessGenerations: () => { calls.push("legacy-check"); return others; },
-      EarlyAccessLegacyConflict: class extends Error { constructor(n: string[]) { super(`legacy present (${n.join(", ")})`); this.name = "EarlyAccessLegacyConflict"; } },
+      EarlyAccessLegacyConflict: class extends Error { diagnostic: { title: string; body: string }; constructor(n: string[], parent: string) { super(`legacy present (${n.join(", ")})`); this.name = "EarlyAccessLegacyConflict"; this.diagnostic = { title: "T", body: `${parent}|${n.join(",")}` }; } },
     };
     if (name === "./earlyAccessProfileAdmission") return { admitEarlyAccessProfile: () => {
       calls.push("prepare"); if (prepareFails) throw Error("existing profile"); return { profile: "fresh-profile", fresh: true };
@@ -52,7 +53,7 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
     throw Error(`unexpected ${name}`);
   };
   execute(source("earlyAccessEntry"), load, errors);
-  return { calls, exit, state, append, errors };
+  return { calls, exit, state, append, errors, showErrorBox };
 }
 it("sets the fresh profile and verified entry before loading main", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}');
@@ -99,11 +100,14 @@ it("reports another generation's data explicitly and never admits, adopts or ope
   expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check"]);
   expect(s.exit).toHaveBeenCalledWith(1);
   expect(s.errors).toEqual(["legacy present (Alzabt-POS-Early-Access-20261207, Alzabt-POS-Early-Access-20261207.identity)"]);
+  expect(s.showErrorBox).toHaveBeenCalledTimes(1);
+  expect(s.showErrorBox).toHaveBeenCalledWith("T", `${PARENT}|Alzabt-POS-Early-Access-20261207,Alzabt-POS-Early-Access-20261207.identity`);
   expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(false);
 });
 it("keeps other refusals generic (no internal detail on screen)", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', true);
   expect(s.errors).toEqual(["Early Access entry refused."]);
+  expect(s.showErrorBox).not.toHaveBeenCalled();
 });
 it("lock lifecycle: a second start is refused while held, and a restart proceeds after release", () => {
   const held = new Set<string>();
