@@ -142,3 +142,85 @@ test('ordinary backup retains retry and incomplete-settings behavior',t=>{
   assert.equal(copies,2);assert.equal(result.manifest.settings,'invalid-at-source');assert.equal(fs.existsSync(path.join(f.dest,'settings.json')),false);
   assert.equal(fs.readFileSync(path.join(f.dest,...files[1].relative.split('/')),'utf8'),'settled replacement');f.verify(f.dest);
 });
+
+// Inject faults at the actual node:fs descriptor operations, not BackupFs.copyFileExclusive.
+// Only the synthetic settings transfer is targeted; hashing and SQLite use their real paths.
+for (const fault of ['partial-write','read-error','write-error','fsync-error','source-change']) {
+  test('EA exclusive settings copy retains actual staged bytes on '+fault, t => {
+    const chunk=64*1024;
+    const original=Buffer.from(JSON.stringify({language:'ar',padding:'a'.repeat(chunk+4096)}));
+    const changed=Buffer.from(original);
+    changed[chunk+10]=0x62;
+    let sourcePath,sourceFd,targetFd,targetPath,targetIdentity;
+    let active=false,reads=0,writes=0,hits=0;
+    const closed=new Set();
+    const fail=()=>{hits++;throw Object.assign(Error('synthetic copy '+fault),{code:'EIO'});};
+    const overrides={
+      openSync(file,flags,...args){
+        const fd=fs.openSync(file,flags,...args);
+        if(file===sourcePath&&flags==='r'&&!targetPath)sourceFd=fd;
+        if(typeof file==='string'&&flags==='wx'&&path.basename(file)==='settings.json'){
+          assert.ok(sourceFd!==undefined,'copy source opened first');
+          assert.equal(targetPath,undefined,'no retry of exclusive destination');
+          targetFd=fd;targetPath=file;targetIdentity=identity(file);active=true;
+        }
+        return fd;
+      },
+      readSync(fd,buffer,offset,length,position){
+        if(active&&fd===sourceFd){
+          reads++;
+          if(fault==='read-error'&&reads===2)fail();
+          if(fault==='source-change'&&reads===2){
+            // Change the second chunk while the source descriptor is still open.
+            fs.writeFileSync(sourcePath,changed);
+            hits++;
+          }
+        }
+        return fs.readSync(fd,buffer,offset,length,position);
+      },
+      writeFileSync(fd,data,...args){
+        if(active&&fd===targetFd){
+          writes++;
+          if(fault==='partial-write'&&writes===1){
+            fs.writeFileSync(fd,data.subarray(0,17));
+            fail();
+          }
+          if(fault==='write-error'&&writes===2)fail();
+        }
+        return fs.writeFileSync(fd,data,...args);
+      },
+      fsyncSync(fd){
+        if(active&&fd===targetFd&&fault==='fsync-error')fail();
+        return fs.fsyncSync(fd);
+      },
+      closeSync(fd){
+        fs.closeSync(fd);
+        if(targetPath&&fd===targetFd&&active){closed.add('target');active=false;}
+        if(targetPath&&fd===sourceFd&&!closed.has('source'))closed.add('source');
+      },
+    };
+    const f=fixture(t,overrides);
+    sourcePath=path.join(f.opts.userDataDir,'settings.json');
+    fs.writeFileSync(sourcePath,original,{flag:'wx'});
+    const originalIdentity=identity(sourcePath);
+    let failure;
+    try{f.build();}catch(e){failure=e;}
+    assert.equal(hits,1,'exact fault seam reached once');
+    assert.ok(failure instanceof f.BackupPackageError,'must refuse package');
+    assert.match(failure.message,fault==='source-change'?/copy changed during backup/:new RegExp('synthetic copy '+fault));
+    assert.equal(fs.existsSync(f.dest),false);
+    const stages=f.stages();assert.equal(stages.length,1);
+    assert.equal(targetPath,path.join(stages[0],'settings.json'));
+    assert.equal(identity(targetPath),targetIdentity,'same staged object retained');
+    assert.deepEqual([...closed].sort(),['source','target'],'both transfer descriptors closed');
+    assert.equal(fs.existsSync(path.join(stages[0],'ledger.sqlite')),true);
+    assert.equal(fs.existsSync(path.join(stages[0],'manifest.json')),false);
+    assert.equal(fs.existsSync(path.join(stages[0],'manifest.json.tmp')),false);
+    const expected=fault==='partial-write'?original.subarray(0,17):
+      fault==='read-error'||fault==='write-error'?original.subarray(0,chunk):
+      fault==='source-change'?changed:original;
+    assert.deepEqual(fs.readFileSync(targetPath),expected);
+    assert.deepEqual(fs.readFileSync(sourcePath),fault==='source-change'?changed:original);
+    assert.equal(identity(sourcePath),originalIdentity);
+  });
+}
