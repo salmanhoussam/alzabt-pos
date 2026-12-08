@@ -8,7 +8,9 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, parse, resolve } from "node:path";
 
-export const EARLY_ACCESS_PROFILE = "Alzabt-POS-Early-Access-20261207";
+// Bound to EARLY_ACCESS_STARTUP_PROTOCOL (earlyAccessStartupProtocol.ts): "-p2" = protocol 2.
+// Protocol 1 used "Alzabt-POS-Early-Access-20261207"; that data is never adopted or modified.
+export const EARLY_ACCESS_PROFILE = "Alzabt-POS-Early-Access-p2";
 export const EARLY_ACCESS_IDENTITY = `${EARLY_ACCESS_PROFILE}.identity`;
 const LEDGER = "alzabt-pos-ledger.sqlite";
 const MARKER = "ledger.json";

@@ -55,7 +55,7 @@ if (process.argv[2] === '--worker') {
 } else {
   const test = require('node:test');
   const assert = require('node:assert/strict');
-  const PROFILE = 'Alzabt-POS-Early-Access-20261207';
+  const PROFILE = 'Alzabt-POS-Early-Access-p2'; // protocol 2 (D-SX1)
   const IDENTITY = `${PROFILE}.identity`;
   const LEDGER = 'alzabt-pos-ledger.sqlite';
 

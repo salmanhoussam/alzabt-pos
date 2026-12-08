@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { enterEarlyAccess } from "./earlyAccessEntryState";
 import { admitEarlyAccessProfile } from "./earlyAccessProfileAdmission";
 import { disableDiagnostics } from "./diagnostics";
-import { validateEarlyAccessLockParent } from "./earlyAccessLockParent";
+import { admitEarlyAccessLockDirectory, EarlyAccessLegacyConflict, findOtherEarlyAccessGenerations } from "./earlyAccessStartupProtocol";
 
 disableDiagnostics();
 try {
@@ -15,13 +15,16 @@ try {
     const parent = app.getPath("appData");
     const expected = join(app.getPath("home"), "AppData", "Roaming");
     if (resolve(parent).toLowerCase() !== resolve(expected).toLowerCase()) throw Error("Early Access parent refused");
-    const lockParent = validateEarlyAccessLockParent(parent);
-    // Use the existing parent as the common lock namespace, before creating
-    // the profile or anchor. Both first launch and restart must use this same
-    // namespace. Windows/Electron lock behavior still requires native review.
-    app.setPath("userData", lockParent);
-    if (app.getPath("userData") !== lockParent || !app.requestSingleInstanceLock())
+    // Protocol 2 (D-SX3): the common lock namespace is a dedicated, admitted directory, never the
+    // shared Roaming root. Creating that empty directory is the only mutation before the lock.
+    // Windows/Electron lock behaviour of the packaged app still requires an approved runtime test.
+    const lockDir = admitEarlyAccessLockDirectory(parent);
+    app.setPath("userData", lockDir);
+    if (app.getPath("userData") !== lockDir || !app.requestSingleInstanceLock())
       throw Error("Early Access instance refused");
+    // D-SX1: data of any other Early Access generation is reported and left exactly as it is.
+    const others = findOtherEarlyAccessGenerations(parent);
+    if (others.length > 0) throw new EarlyAccessLegacyConflict(others);
     const admission = admitEarlyAccessProfile(parent);
     const profile = admission.profile;
     app.setPath("userData", profile);
@@ -30,7 +33,9 @@ try {
       throw Error("Early Access profile refused");
     return admission;
   }, () => { require("./main"); });
-} catch {
-  console.error("Early Access entry refused.");
+} catch (err) {
+  // Matched by name, not instanceof: an Error from another realm must still be reported explicitly.
+  const legacy = typeof err === "object" && err !== null && (err as { name?: unknown }).name === "EarlyAccessLegacyConflict";
+  console.error(legacy ? String((err as { message?: unknown }).message) : "Early Access entry refused.");
   app.exit(1);
 }

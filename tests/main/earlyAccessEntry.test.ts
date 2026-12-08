@@ -9,12 +9,15 @@ function source(name: string): string {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
 }
-function execute(code: string, load: (name: string) => unknown): Record<string, unknown> {
+function execute(code: string, load: (name: string) => unknown, errors: string[] = []): Record<string, unknown> {
   const module = { exports: {} as Record<string, unknown> };
-  runInNewContext(code, { module, exports: module.exports, require: load, process: { platform: "win32", env: { ALZABT_POS_DIAG_LOG: "outside-profile" } }, console: { error() {} } });
+  runInNewContext(code, { module, exports: module.exports, require: load, process: { platform: "win32", env: { ALZABT_POS_DIAG_LOG: "outside-profile" } }, console: { error(m: string) { errors.push(m); } } });
   return module.exports;
 }
-function scenario(metadata: string, prepareFails = false, packaged = true, acquire: (path: string) => boolean = () => true, parentFails = false) {
+const PARENT = join("C:", "Users", "owner", "AppData", "Roaming");
+const LOCK_DIR = join(PARENT, "Alzabt-POS-Early-Access-p2.lock");
+function scenario(metadata: string, prepareFails = false, packaged = true, acquire: (path: string) => boolean = () => true, parentFails = false, others: string[] = []) {
+  const errors: string[] = [];
   const state = execute(source("earlyAccessEntryState"), () => { throw Error("unexpected"); });
   const append = vi.fn();
   const diagnostics = execute(source("diagnostics"), name => {
@@ -37,22 +40,24 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
     if (name === "node:path") return { join, resolve };
     if (name === "./earlyAccessEntryState") return state;
     if (name === "./diagnostics") return diagnostics;
-    if (name === "./earlyAccessLockParent") return { validateEarlyAccessLockParent: (parent: string) => {
-      calls.push("validate-parent"); if (parentFails) throw Error("invalid parent"); return parent;
-    } };
+    if (name === "./earlyAccessStartupProtocol") return {
+      admitEarlyAccessLockDirectory: (parent: string) => { calls.push("admit-lock-dir"); if (parentFails) throw Error("invalid parent"); return join(parent, "Alzabt-POS-Early-Access-p2.lock"); },
+      findOtherEarlyAccessGenerations: () => { calls.push("legacy-check"); return others; },
+      EarlyAccessLegacyConflict: class extends Error { constructor(n: string[]) { super(`legacy present (${n.join(", ")})`); this.name = "EarlyAccessLegacyConflict"; } },
+    };
     if (name === "./earlyAccessProfileAdmission") return { admitEarlyAccessProfile: () => {
       calls.push("prepare"); if (prepareFails) throw Error("existing profile"); return { profile: "fresh-profile", fresh: true };
     } };
     if (name === "./main") { calls.push("main"); expect(paths.userData).toBe("fresh-profile"); expect(paths.sessionData).toBe("fresh-profile"); (diagnostics.diag as (event: string, data: object) => void)("test", {}); return {}; }
     throw Error(`unexpected ${name}`);
   };
-  execute(source("earlyAccessEntry"), load);
-  return { calls, exit, state, append };
+  execute(source("earlyAccessEntry"), load, errors);
+  return { calls, exit, state, append, errors };
 }
 it("sets the fresh profile and verified entry before loading main", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}');
   const parent = join("C:", "Users", "owner", "AppData", "Roaming");
-  expect(s.calls).toEqual(["validate-parent", `set:userData:${parent}`, `lock:${parent}`, "prepare", "set:userData:fresh-profile", "set:sessionData:fresh-profile", "main"]);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "prepare", "set:userData:fresh-profile", "set:sessionData:fresh-profile", "main"]);
   expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(true);
   expect(s.exit).not.toHaveBeenCalled();
   expect(s.append).not.toHaveBeenCalled();
@@ -64,7 +69,7 @@ it.each(["{}", "{", '[]', '{"alzabtFlavor":"synthetic-validation-20261207"}'])("
 it("refuses an existing or interrupted profile without importing main", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', true);
   const parent = join("C:", "Users", "owner", "AppData", "Roaming");
-  expect(s.calls).toEqual(["validate-parent", `set:userData:${parent}`, `lock:${parent}`, "prepare"]); expect(s.exit).toHaveBeenCalledWith(1);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "prepare"]); expect(s.exit).toHaveBeenCalledWith(1);
   expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(false);
 });
 it("refuses a competing start before admission mutates either profile or anchor", () => {
@@ -74,12 +79,39 @@ it("refuses a competing start before admission mutates either profile or anchor"
   const second = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, acquire);
   const parent = join("C:", "Users", "owner", "AppData", "Roaming");
   expect(first.calls).toContain("prepare");
-  expect(second.calls).toEqual(["validate-parent", `set:userData:${parent}`, `lock:${parent}`]);
+  expect(second.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`]);
   expect(second.exit).toHaveBeenCalledWith(1);
   expect((second.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(false);
 });
 it("refuses an invalid lock parent before setting a path or asking for the lock", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, () => true, true);
-  expect(s.calls).toEqual(["validate-parent"]);
+  expect(s.calls).toEqual(["admit-lock-dir"]);
   expect(s.exit).toHaveBeenCalledWith(1);
+});
+
+it("locks on the dedicated directory, never on the shared Roaming root", () => {
+  const s = scenario('{"alzabtFlavor":"early-access-20261207"}');
+  expect(s.calls).not.toContain(`lock:${PARENT}`);
+  expect(s.calls.indexOf(`lock:${LOCK_DIR}`)).toBeLessThan(s.calls.indexOf("prepare"));
+});
+it("reports another generation's data explicitly and never admits, adopts or opens a profile", () => {
+  const s = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, () => true, false, ["Alzabt-POS-Early-Access-20261207", "Alzabt-POS-Early-Access-20261207.identity"]);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check"]);
+  expect(s.exit).toHaveBeenCalledWith(1);
+  expect(s.errors).toEqual(["legacy present (Alzabt-POS-Early-Access-20261207, Alzabt-POS-Early-Access-20261207.identity)"]);
+  expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(false);
+});
+it("keeps other refusals generic (no internal detail on screen)", () => {
+  const s = scenario('{"alzabtFlavor":"early-access-20261207"}', true);
+  expect(s.errors).toEqual(["Early Access entry refused."]);
+});
+it("lock lifecycle: a second start is refused while held, and a restart proceeds after release", () => {
+  const held = new Set<string>();
+  const acquire = (path: string) => { if (held.has(path)) return false; held.add(path); return true; };
+  const meta = '{"alzabtFlavor":"early-access-20261207"}';
+  expect(scenario(meta, false, true, acquire).calls).toContain("main");
+  const blocked = scenario(meta, false, true, acquire);
+  expect(blocked.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`]);
+  held.delete(LOCK_DIR); // the holding process exited (model of Electron releasing at process end)
+  expect(scenario(meta, false, true, acquire).calls).toContain("main");
 });
