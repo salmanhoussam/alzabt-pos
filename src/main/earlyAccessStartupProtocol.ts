@@ -89,3 +89,43 @@ export function findOtherEarlyAccessGenerations(parent: string, list: (dir: stri
   const own = new Set(currentEarlyAccessNames().map((n) => n.toLowerCase()));
   return list(parent).filter((n) => n.toLowerCase().startsWith(EARLY_ACCESS_NAMESPACE_PREFIX) && !own.has(n.toLowerCase())).sort();
 }
+
+/**
+ * D-SQ3 option A (owner, 2026-12-09): setup did not finish (the anchor exists, its ready.json does
+ * not). Read-only. The state is UNKNOWN, not "empty": a missing ready.json does not prove that no
+ * valuable data exists. Anything else (a missing or odd anchor) is left to admission's own refusal.
+ */
+export function findInterruptedInitialization(parent: string,
+  lstat: (p: string) => { isDirectory(): boolean; isSymbolicLink(): boolean } = (p) => lstatSync(p)): readonly string[] | null {
+  const anchor = join(parent, EARLY_ACCESS_IDENTITY);
+  const exists = (p: string) => { try { lstat(p); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; } };
+  if (!exists(anchor)) return null;
+  const s = lstat(anchor);
+  if (!s.isDirectory() || s.isSymbolicLink() || exists(join(anchor, "ready.json"))) return null;
+  return [anchor, join(parent, EARLY_ACCESS_PROFILE)];
+}
+
+/** Same rules as the legacy diagnostic: claim only what is true, never suggest removing data. */
+export function interruptedInitializationDiagnostic(paths: readonly string[]): { title: string; body: string } {
+  return {
+    title: "Alzabt POS — لا يمكن التشغيل / Cannot start",
+    body: [
+      "لم يكتمل إعداد «الضابط» على هذا الجهاز في مرّة سابقة. لم يتم تشغيل البرنامج، ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.",
+      "لا تحذف هذه المجلّدات ولا تنقلها ولا تغيّر أسماءها. استعادتها تتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
+      "",
+      "A previous Alzabt setup on this computer did not finish. The program did not start. The existing data folders and ledger data were not changed.",
+      "Do not delete, move or rename these folders. Recovering them requires an authorised manual procedure from the Alzabt team — please contact us.",
+      "",
+      paths.map((p) => `  ${p}`).join("\n"),
+    ].join("\n"),
+  };
+}
+
+export class EarlyAccessInterruptedInitialization extends Error {
+  readonly diagnostic: { title: string; body: string };
+  constructor(readonly paths: readonly string[]) {
+    super("Early Access entry refused: a previous setup did not finish. The existing data folders and ledger data were not changed.");
+    this.name = "EarlyAccessInterruptedInitialization";
+    this.diagnostic = interruptedInitializationDiagnostic(paths);
+  }
+}

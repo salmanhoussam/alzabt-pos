@@ -5,7 +5,10 @@ import { join, resolve } from "node:path";
 import { enterEarlyAccess } from "./earlyAccessEntryState";
 import { admitEarlyAccessProfile } from "./earlyAccessProfileAdmission";
 import { disableDiagnostics } from "./diagnostics";
-import { admitEarlyAccessLockDirectory, EarlyAccessLegacyConflict, findOtherEarlyAccessGenerations } from "./earlyAccessStartupProtocol";
+import {
+  admitEarlyAccessLockDirectory, EarlyAccessInterruptedInitialization, EarlyAccessLegacyConflict, findInterruptedInitialization,
+  findOtherEarlyAccessGenerations,
+} from "./earlyAccessStartupProtocol";
 
 disableDiagnostics();
 try {
@@ -25,6 +28,9 @@ try {
     // D-SX1: data of any other Early Access generation is reported and left exactly as it is.
     const others = findOtherEarlyAccessGenerations(parent);
     if (others.length > 0) throw new EarlyAccessLegacyConflict(others, parent);
+    // D-SQ3 (option A): a setup that did not finish is reported and left exactly as it is.
+    const interrupted = findInterruptedInitialization(parent);
+    if (interrupted) throw new EarlyAccessInterruptedInitialization(interrupted);
     const admission = admitEarlyAccessProfile(parent);
     const profile = admission.profile;
     app.setPath("userData", profile);
@@ -35,9 +41,10 @@ try {
   }, () => { require("./main"); });
 } catch (err) {
   // Matched by name, not instanceof: an Error from another realm must still be reported explicitly.
-  const legacy = typeof err === "object" && err !== null && (err as { name?: unknown }).name === "EarlyAccessLegacyConflict";
+  const name = typeof err === "object" && err !== null ? (err as { name?: unknown }).name : undefined;
+  const legacy = name === "EarlyAccessLegacyConflict" || name === "EarlyAccessInterruptedInitialization";
   console.error(legacy ? String((err as { message?: unknown }).message) : "Early Access entry refused.");
-  // D-SX4: the operator must SEE this refusal; a packaged app's console is invisible.
+  // D-SX4 / D-SQ3: the operator must SEE these refusals; a packaged app's console is invisible.
   const d = legacy ? (err as { diagnostic?: { title?: unknown; body?: unknown } }).diagnostic : undefined;
   if (d && typeof d.title === "string" && typeof d.body === "string") dialog.showErrorBox(d.title, d.body);
   app.exit(1);

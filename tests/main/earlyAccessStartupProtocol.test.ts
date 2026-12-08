@@ -8,6 +8,7 @@ import { overrideTargetsEarlyAccess } from "../../src/main/earlyAccessNamespace"
 import {
   admitEarlyAccessLockDirectory, currentEarlyAccessNames, EARLY_ACCESS_LOCK_DIRECTORY, EARLY_ACCESS_STARTUP_PROTOCOL,
   EarlyAccessLegacyConflict, findOtherEarlyAccessGenerations, legacyConflictDiagnostic,
+  findInterruptedInitialization, interruptedInitializationDiagnostic, EarlyAccessInterruptedInitialization,
 } from "../../src/main/earlyAccessStartupProtocol";
 
 const LEGACY_PROFILE = "Alzabt-POS-Early-Access-20261207"; // protocol 1 (54c6f15 .. 64f4ed7)
@@ -69,7 +70,7 @@ describe("protocol-bound naming (D-SX1)", () => {
     const files = ["src/main/earlyAccessEntry.ts", "src/main/earlyAccessStartupProtocol.ts", "src/main/earlyAccessLockParent.ts"];
     const text = files.map((f) => readFileSync(join(__dirname, "..", "..", f), "utf8").replace(/\r\n/g, "\n")).join("\0");
     expect({ protocol: EARLY_ACCESS_STARTUP_PROTOCOL, sha256: createHash("sha256").update(text).digest("hex") })
-      .toEqual({ protocol: 2, sha256: "de0798d2a177a4f315c915d629779c14887e1fd3afc9b3eb25967b57e353d99e" });
+      .toEqual({ protocol: 2, sha256: "52abd04417069dc9f23a265606fc324aab3347bb97dc3bf8de040c8cd547706e" });
   });
 });
 
@@ -173,5 +174,31 @@ describe("D-SX4: the operator diagnostic", () => {
   it("the refusal carries this diagnostic", () => {
     const e = new EarlyAccessLegacyConflict([LEGACY_PROFILE], "C:/y");
     expect(e.diagnostic).toEqual(legacyConflictDiagnostic("C:/y", [LEGACY_PROFILE]));
+  });
+});
+
+describe("D-SQ3 option A: an unfinished setup is detected read-only and reported", () => {
+  it("detects an anchor without ready.json and changes nothing; a finished or absent anchor is not reported", () => {
+    const p = temp();
+    expect(findInterruptedInitialization(p)).toBeNull();
+    mkdirSync(join(p, EARLY_ACCESS_IDENTITY)); mkdirSync(join(p, EARLY_ACCESS_PROFILE));
+    writeFileSync(join(p, EARLY_ACCESS_PROFILE, "alzabt-pos-ledger.sqlite"), "unknown state, maybe valuable");
+    const before = inventory(p);
+    expect(findInterruptedInitialization(p)).toEqual([join(p, EARLY_ACCESS_IDENTITY), join(p, EARLY_ACCESS_PROFILE)]);
+    expect(inventory(p)).toEqual(before);
+    writeFileSync(join(p, EARLY_ACCESS_IDENTITY, "ready.json"), "{}");
+    expect(findInterruptedInitialization(p)).toBeNull();
+  });
+
+  it("the diagnostic is bilingual, claims only what is true, and never suggests removing data", () => {
+    const d = interruptedInitializationDiagnostic(["C:/a/anchor", "C:/a/profile"]);
+    expect(d.body).toContain("C:/a/anchor"); expect(d.body).toContain("C:/a/profile");
+    expect(d.body).toContain("The existing data folders and ledger data were not changed.");
+    expect(d.body).toContain("ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.");
+    expect(d.body).toContain("authorised manual procedure");
+    expect(d.body.toLowerCase()).not.toContain("nothing was changed");
+    const risky = /delete|remove|erase|move|rename|wipe|reset|recreate|حذف|تحذف|انقل|تنقل|امسح|تمسح|غيّر أسماء|تغيّر أسماء/i;
+    for (const line of d.body.split(/\r?\n/).filter((l) => risky.test(l))) expect(/^Do not |^لا تحذف/.test(line), line).toBe(true);
+    expect(new EarlyAccessInterruptedInitialization(["x"]).diagnostic).toEqual(interruptedInitializationDiagnostic(["x"]));
   });
 });

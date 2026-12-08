@@ -16,7 +16,7 @@ function execute(code: string, load: (name: string) => unknown, errors: string[]
 }
 const PARENT = join("C:", "Users", "owner", "AppData", "Roaming");
 const LOCK_DIR = join(PARENT, "Alzabt-POS-Early-Access-p2.lock");
-function scenario(metadata: string, prepareFails = false, packaged = true, acquire: (path: string) => boolean = () => true, parentFails = false, others: string[] = []) {
+function scenario(metadata: string, prepareFails = false, packaged = true, acquire: (path: string) => boolean = () => true, parentFails = false, others: string[] = [], interrupted: string[] | null = null) {
   const errors: string[] = [];
   const state = execute(source("earlyAccessEntryState"), () => { throw Error("unexpected"); });
   const append = vi.fn();
@@ -44,6 +44,8 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
     if (name === "./earlyAccessStartupProtocol") return {
       admitEarlyAccessLockDirectory: (parent: string) => { calls.push("admit-lock-dir"); if (parentFails) throw Error("invalid parent"); return join(parent, "Alzabt-POS-Early-Access-p2.lock"); },
       findOtherEarlyAccessGenerations: () => { calls.push("legacy-check"); return others; },
+      findInterruptedInitialization: () => { calls.push("init-check"); return interrupted; },
+      EarlyAccessInterruptedInitialization: class extends Error { diagnostic: { title: string; body: string }; constructor(p: string[]) { super("interrupted"); this.name = "EarlyAccessInterruptedInitialization"; this.diagnostic = { title: "I", body: p.join("|") }; } },
       EarlyAccessLegacyConflict: class extends Error { diagnostic: { title: string; body: string }; constructor(n: string[], parent: string) { super(`legacy present (${n.join(", ")})`); this.name = "EarlyAccessLegacyConflict"; this.diagnostic = { title: "T", body: `${parent}|${n.join(",")}` }; } },
     };
     if (name === "./earlyAccessProfileAdmission") return { admitEarlyAccessProfile: () => {
@@ -58,7 +60,7 @@ function scenario(metadata: string, prepareFails = false, packaged = true, acqui
 it("sets the fresh profile and verified entry before loading main", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}');
   const parent = join("C:", "Users", "owner", "AppData", "Roaming");
-  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "prepare", "set:userData:fresh-profile", "set:sessionData:fresh-profile", "main"]);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "init-check", "prepare", "set:userData:fresh-profile", "set:sessionData:fresh-profile", "main"]);
   expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(true);
   expect(s.exit).not.toHaveBeenCalled();
   expect(s.append).not.toHaveBeenCalled();
@@ -70,7 +72,7 @@ it.each(["{}", "{", '[]', '{"alzabtFlavor":"synthetic-validation-20261207"}'])("
 it("refuses an existing or interrupted profile without importing main", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', true);
   const parent = join("C:", "Users", "owner", "AppData", "Roaming");
-  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "prepare"]); expect(s.exit).toHaveBeenCalledWith(1);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "init-check", "prepare"]); expect(s.exit).toHaveBeenCalledWith(1);
   expect((s.state.isVerifiedEarlyAccessEntry as () => boolean)()).toBe(false);
 });
 it("refuses a competing start before admission mutates either profile or anchor", () => {
@@ -118,4 +120,12 @@ it("lock lifecycle: a second start is refused while held, and a restart proceeds
   expect(blocked.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`]);
   held.delete(LOCK_DIR); // the holding process exited (model of Electron releasing at process end)
   expect(scenario(meta, false, true, acquire).calls).toContain("main");
+});
+
+it("D-SQ3: an unfinished earlier setup is reported with its own dialog and never admitted or opened", () => {
+  const s = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, () => true, false, [], ["anchor-path", "profile-path"]);
+  expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "init-check"]);
+  expect(s.exit).toHaveBeenCalledWith(1);
+  expect(s.showErrorBox).toHaveBeenCalledWith("I", "anchor-path|profile-path");
+  expect(s.errors).toEqual(["interrupted"]);
 });
