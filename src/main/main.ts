@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BrowserWindow, app, dialog, ipcMain, nativeImage, powerMonitor, session } from "electron";
 import { PosService, startupCatalog } from "../application/posService";
@@ -53,7 +53,9 @@ import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed 
 import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
 import { getVerifiedEarlyAccessAdmission, isVerifiedEarlyAccessEntry } from "./earlyAccessEntryState";
 import { assertEarlyAccessReservedFile, finishEarlyAccessLedger, reserveEarlyAccessLedger } from "./earlyAccessProfileAdmission";
-import { assertEarlyAccessEmptyLedger, assertEarlyAccessLedgerToken, initializeEarlyAccessLedgerToken, preflightEarlyAccessLedgerToken } from "./earlyAccessLedgerIdentity";
+import { assertEarlyAccessEmptyLedger, assertEarlyAccessLedgerToken, initializeEarlyAccessLedgerToken } from "./earlyAccessLedgerIdentity";
+import { preflightEarlyAccessLedgerSnapshot } from "./earlyAccessLedgerPreflight";
+import { admitEarlyAccessLockDirectory } from "./earlyAccessStartupProtocol";
 import { holdEarlyAccessRestoreActions, runWithEarlyAccessRestoreHold } from "./earlyAccessRestoreHold";
 import { overrideTargetsEarlyAccess } from "./earlyAccessNamespace";
 import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEntryState";
@@ -1070,7 +1072,9 @@ function startTill(): void {
   const plan = planLedgerOpen(userData, ledgerFs);
   const earlyAdmission = isVerifiedEarlyAccessEntry() ? getVerifiedEarlyAccessAdmission() : undefined;
   const earlyLedgerId = earlyAdmission ? reserveEarlyAccessLedger(earlyAdmission, plan.ledgerPath, plan.existing) : undefined;
-  if (earlyAdmission) preflightEarlyAccessLedgerToken(plan.ledgerPath, earlyAdmission);
+  // WP-SQ1: never let SQLite open a live file before the token is verified on a staged copy.
+  // Staging lives under the protocol-2 lock directory (held by this process), never in the profile.
+  if (earlyAdmission) preflightEarlyAccessLedgerSnapshot(plan.ledgerPath, earlyAdmission, admitEarlyAccessLockDirectory(dirname(earlyAdmission.profile)));
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
   const restoreLock = new RestoreLock(() => existsSync(join(userData, RESTORE_DIR, JOURNAL_FILE)));

@@ -1,5 +1,4 @@
 /** Held EA-only ledger binding candidate. Not an approved schema or restore contract. */
-import Database from "better-sqlite3";
 import type { Db } from "../persistence/db";
 import type { EarlyAccessAdmission } from "./earlyAccessProfileAdmission";
 
@@ -27,10 +26,6 @@ export function initializeEarlyAccessLedgerToken(db: Db, admission: EarlyAccessA
   assertEarlyAccessLedgerToken(db, admission.ledgerToken);
 }
 
-/** Read-only preflight before any write-capable connection. SQLite/Windows sidecar and
- * path races still require lifecycle review. */
-export function preflightEarlyAccessLedgerToken(path: string, admission: EarlyAccessAdmission): void {
-  if (admission.fresh) return;
-  const db = new Database(path, { readonly: true, fileMustExist: true });
-  try { assertEarlyAccessLedgerToken(db, admission.ledgerToken); } finally { db.close(); }
-}
+// WP-SQ1 (2026-12-09): the previous preflightEarlyAccessLedgerToken opened the LIVE ledger with
+// SQLite "readonly" and could rewrite -shm or create -wal/-shm before refusing (reproduced). It is
+// removed, not kept as dead code. Use preflightEarlyAccessLedgerSnapshot (earlyAccessLedgerPreflight.ts).

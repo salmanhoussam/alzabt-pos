@@ -12,6 +12,7 @@ require.extensions['.ts'] = (mod, filename) => mod._compile(ts.transpileModule(f
 }).outputText, filename);
 const admission = require('../../src/main/earlyAccessProfileAdmission.ts');
 const identity = require('../../src/main/earlyAccessLedgerIdentity.ts');
+const preflight = require('../../src/main/earlyAccessLedgerPreflight.ts'); // WP-SQ1: the live readonly preflight was removed
 const ledger = require('../../src/main/ledgerGuard.ts');
 const { openDatabase } = require('../../src/persistence/db.ts');
 const Database = require('better-sqlite3');
@@ -54,7 +55,8 @@ test('ready synthetic profile recovers committed WAL row after process kill, dis
   assert.ok(fs.statSync(plan.ledgerPath+'-wal').size>0,'committed transaction must remain in WAL');
   const restart=admission.admitEarlyAccessProfile(root), restartPlan=ledger.planLedgerOpen(restart.profile,port);
   const restartId=admission.reserveEarlyAccessLedger(restart,restartPlan.ledgerPath,restartPlan.existing);
-  identity.preflightEarlyAccessLedgerToken(restartPlan.ledgerPath,restart);
+  const lockDir=path.join(root,'Alzabt-POS-Early-Access-p2.lock');fs.mkdirSync(lockDir);
+  preflight.preflightEarlyAccessLedgerSnapshot(restartPlan.ledgerPath,restart,lockDir);
   const db=openDatabase(restartPlan.ledgerPath,undefined,{fileMustExist:true,beforeWrite(opened){admission.assertEarlyAccessReservedFile(restart,restartId);identity.assertEarlyAccessLedgerToken(opened,restart.ledgerToken);}});
   try {assert.equal(db.pragma('integrity_check',{simple:true}),'ok');assert.deepEqual(db.prepare('SELECT value FROM crash_probe').all().map(r=>Number(r.value)),[123]);}
   finally {db.close();}

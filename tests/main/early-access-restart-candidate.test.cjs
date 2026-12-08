@@ -37,6 +37,8 @@ function load(relative) {
 }
 const profile = load('src/main/earlyAccessProfileAdmission.ts');
 const binding = load('src/main/earlyAccessLedgerIdentity.ts');
+const preflight = load('src/main/earlyAccessLedgerPreflight.ts'); // WP-SQ1: the live readonly preflight was removed
+function lockDir(a){ const d=path.join(path.dirname(a.profile),'Alzabt-POS-Early-Access-p2.lock'); fs.mkdirSync(d,{recursive:true}); return d; }
 const {openDatabase} = load('src/persistence/db.ts');
 const {snapshotDatabase} = load('src/persistence/backup.ts');
 const migrations = [{version:1,name:'test-only',sql:'CREATE TABLE sales (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL) STRICT;'}];
@@ -44,7 +46,7 @@ function fixture(t) { const p=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir
 function ledger(a){ return path.join(a.profile,'alzabt-pos-ledger.sqlite'); }
 function open(a, existing) {
   const p=ledger(a), id=profile.reserveEarlyAccessLedger(a,p,existing);
-  binding.preflightEarlyAccessLedgerToken(p,a);
+  preflight.preflightEarlyAccessLedgerSnapshot(p,a,lockDir(a));
   const db=openDatabase(p,migrations,{fileMustExist:true,beforeWrite(d){profile.assertEarlyAccessReservedFile(a,id); if(a.fresh) binding.assertEarlyAccessEmptyLedger(d); else binding.assertEarlyAccessLedgerToken(d,a.ledgerToken);}});
   try {
     if(a.fresh){binding.initializeEarlyAccessLedgerToken(db,a);fs.writeFileSync(path.join(a.profile,'ledger.json'),'fixture marker',{flag:'wx'});}
