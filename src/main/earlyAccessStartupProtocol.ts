@@ -28,7 +28,7 @@ export const EARLY_ACCESS_LOCK_DIRECTORY = `${EARLY_ACCESS_PROFILE}.lock`;
 export class EarlyAccessLegacyConflict extends Error {
   readonly diagnostic: { title: string; body: string };
   constructor(readonly names: readonly string[], parent: string) {
-    super(`Early Access entry refused: data from another Early Access generation is present (${names.join(", ")}). Nothing was changed.`);
+    super(`Early Access entry refused: data from another Early Access generation is present (${names.join(", ")}). The existing data folders and ledger data were not changed.`);
     this.name = "EarlyAccessLegacyConflict";
     this.diagnostic = legacyConflictDiagnostic(parent, names);
   }
@@ -44,10 +44,10 @@ export function legacyConflictDiagnostic(parent: string, names: readonly string[
   return {
     title: "Alzabt POS — لا يمكن التشغيل / Cannot start",
     body: [
-      "وُجدت بيانات من إصدار تجريبي سابق من «الضابط» على هذا الجهاز. لم يتم تشغيل البرنامج، ولم يُغيَّر أيّ شيء.",
+      "وُجدت بيانات من إصدار تجريبي سابق من «الضابط» على هذا الجهاز. لم يتم تشغيل البرنامج، ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.",
       "لا تحذف هذه المجلّدات ولا تنقلها ولا تغيّر أسماءها. استعادتها تتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
       "",
-      "Data from an earlier Alzabt Early Access version was found on this computer. The program did not start, and nothing was changed.",
+      "Data from an earlier Alzabt Early Access version was found on this computer. The program did not start. The existing data folders and ledger data were not changed.",
       "Do not delete, move or rename these folders. Recovering them requires an authorised manual procedure from the Alzabt team — please contact us.",
       "",
       where,

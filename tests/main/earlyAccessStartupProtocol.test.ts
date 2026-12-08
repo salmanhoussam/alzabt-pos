@@ -69,7 +69,7 @@ describe("protocol-bound naming (D-SX1)", () => {
     const files = ["src/main/earlyAccessEntry.ts", "src/main/earlyAccessStartupProtocol.ts", "src/main/earlyAccessLockParent.ts"];
     const text = files.map((f) => readFileSync(join(__dirname, "..", "..", f), "utf8").replace(/\r\n/g, "\n")).join("\0");
     expect({ protocol: EARLY_ACCESS_STARTUP_PROTOCOL, sha256: createHash("sha256").update(text).digest("hex") })
-      .toEqual({ protocol: 2, sha256: "0daf31e01b2c27bc92a967b9b1840967ef08f9998f91ee55eb233e5d7852bb0b" });
+      .toEqual({ protocol: 2, sha256: "de0798d2a177a4f315c915d629779c14887e1fd3afc9b3eb25967b57e353d99e" });
   });
 });
 
@@ -149,12 +149,15 @@ describe("modelled launch orders: protocol 1 (model) and protocol 2 (real code)"
 });
 
 describe("D-SX4: the operator diagnostic", () => {
-  it("names every conflicting folder in full, in Arabic and English, and says nothing was changed", () => {
+  it("names every conflicting folder in full, in Arabic and English, and claims only what is true", () => {
     const parent = join("C:", "Users", "owner", "AppData", "Roaming");
     const d = legacyConflictDiagnostic(parent, [LEGACY_PROFILE, LEGACY_IDENTITY]);
     for (const n of [LEGACY_PROFILE, LEGACY_IDENTITY]) expect(d.body).toContain(join(parent, n));
-    expect(d.body).toContain("nothing was changed");
-    expect(d.body).toContain("لم يُغيَّر أيّ شيء");
+    // The protocol-2 lock directory may already exist, so "nothing was changed" would overclaim.
+    expect(d.body).toContain("The existing data folders and ledger data were not changed.");
+    expect(d.body).toContain("ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.");
+    expect(d.body.toLowerCase()).not.toContain("nothing was changed");
+    expect(d.body).not.toContain("لم يُغيَّر أيّ شيء");
     expect(d.body).toContain("authorised manual procedure");
   });
 
