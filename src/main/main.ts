@@ -746,7 +746,9 @@ function exportBackup(ledgerPath: string): SavedFile | null {
   if (resolve(path).toLowerCase() === resolve(ledgerPath).toLowerCase()) {
     throw new DomainError("INVALID_INPUT", "Choose a different file — this is the live sales database");
   }
-  const snap = snapshotDatabase(db, path);
+  const snap = snapshotDatabase(db, path, {
+    expectedEarlyAccessToken: isVerifiedEarlyAccessEntry() ? getVerifiedEarlyAccessAdmission().ledgerToken : undefined,
+  });
   log.info("backup-export", { bytes: snap.bytes, counts: snap.counts });
   return { fileName: basename(path) };
 }
@@ -859,9 +861,12 @@ function registerIpc(service: PosService, extra: IpcHandlerOptions, runtimeMode:
   }
 }
 
-// Acquire the product lock before choosing a profile or opening its logger.
+// Early Access entry already acquired the lock before creating its profile.
+// Other entry paths continue to acquire their product lock here.
 // Windows behavior and lock-file footprint require independent verification.
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+const gotSingleInstanceLock = isVerifiedEarlyAccessEntry()
+  ? app.hasSingleInstanceLock()
+  : app.requestSingleInstanceLock();
 
 if (!gotSingleInstanceLock) {
   console.error("[pos] single-instance lock not acquired; exiting");
@@ -1070,7 +1075,7 @@ function startTill(): void {
     } : undefined,
     beforeMigrations: (openDb, pending) => {
       log.info("migration-start", { ...pending });
-      const snap = createPreMigrationBackup(openDb, backupDir, pending, new Date());
+      const snap = createPreMigrationBackup(openDb, backupDir, pending, new Date(), { expectedEarlyAccessToken: earlyAdmission?.ledgerToken });
       log.info("backup-pre-migration", { file: basename(snap.path), bytes: snap.bytes, counts: snap.counts });
     },
   });
@@ -1093,7 +1098,7 @@ function startTill(): void {
     const today = businessDateOf(new Date(), FIXTURE_TERMINAL.timeZone);
     if (today === lastDailyDate) return;
     try {
-      const result = ensureDailyBackup(db, backupDir, today);
+      const result = ensureDailyBackup(db, backupDir, today, undefined, { expectedEarlyAccessToken: earlyAdmission?.ledgerToken });
       lastDailyDate = today;
       log.info("backup-daily", {
         date: today,
@@ -1214,6 +1219,7 @@ function startTill(): void {
       userDataDir: userData,
       ledger: () => db,
       appVersion: BUILD_INFO.version,
+      expectedEarlyAccessToken: earlyAdmission?.ledgerToken,
       now: () => new Date(),
       // Looked up on `dialog` at call time so the E2E can stub it, like every other picker here.
       chooseFolder: (purpose) => {

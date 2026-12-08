@@ -215,6 +215,35 @@ afterEach(() => {
 });
 
 describe("createFullBackup — a complete package of a live shop", () => {
+  it("refuses to publish an Early Access package when the admitted identity is missing", () => {
+    const destDir = join(out, "ea-missing-identity");
+    expect(() => backup({ destDir, expectedEarlyAccessToken: "11111111-1111-4111-8111-111111111111" })).toThrow();
+    expect(existsSync(destDir)).toBe(false);
+    expect(readdirSync(out).some((name) => name.startsWith("ea-missing-identity.partial-"))).toBe(false);
+  });
+  it("preserves an Early Access identity and synthetic sales in a full package", () => {
+    const token = "11111111-1111-4111-8111-111111111111";
+    h.db.exec("CREATE TABLE early_access_ledger_identity (id INTEGER PRIMARY KEY, token TEXT NOT NULL) STRICT");
+    h.db.prepare("INSERT INTO early_access_ledger_identity VALUES (1, ?)").run(token);
+    seedShop();
+    const sourceSales = Number((h.db.prepare("SELECT count(*) AS n FROM sales").get() as { n: number }).n);
+    expect(sourceSales).toBeGreaterThan(0);
+    const created = backup({ expectedEarlyAccessToken: token });
+    const copy = new Database(join(created.path, "ledger.sqlite"), { readonly: true, fileMustExist: true });
+    try {
+      expect(copy.prepare("SELECT token FROM early_access_ledger_identity WHERE id = 1").get()).toEqual({ token });
+      expect(Number((copy.prepare("SELECT count(*) AS n FROM sales").get() as { n: number }).n)).toBe(sourceSales);
+    } finally { copy.close(); }
+  });
+  it("does not remove an unowned EA staging path when mkdir fails", () => {
+    const token = "11111111-1111-4111-8111-111111111111";
+    h.db.exec("CREATE TABLE early_access_ledger_identity (id INTEGER PRIMARY KEY, token TEXT NOT NULL) STRICT");
+    h.db.prepare("INSERT INTO early_access_ledger_identity VALUES (1, ?)").run(token);
+    let removed = false;
+    const fs: BackupFs = { ...nodeBackupFs, mkdir: () => { throw Error("synthetic collision"); }, removeTree: () => { removed = true; } };
+    expect(() => backup({ expectedEarlyAccessToken: token, fs })).toThrow();
+    expect(removed).toBe(false);
+  });
   it("writes ledger + frozen logo + live logos + settings, and the manifest describes exactly that", () => {
     const { frozenName } = seedShop();
     expect(existsSync(`${t.dbPath}-wal`)).toBe(true);

@@ -31,7 +31,7 @@ test('EA ASAR policy binds entry source and rejects identity or code replacement
   bytes[required[0]] = Buffer.from('substitution');
   assert.throws(() => verifyAsarWith(dir, archive, asar), /source mismatch/);
   bytes[required[0]] = Buffer.from(required[0]);
-  for (const name of ['dist/main/main/diagnostics.js', 'dist/main/main/syntheticEntryState.js']) {
+  for (const name of ['dist/main/main/diagnostics.js', 'dist/main/main/syntheticEntryState.js', 'dist/main/main/earlyAccessLockParent.js']) {
     bytes[name] = Buffer.from('substitution');
     assert.throws(() => verifyAsarWith(dir, archive, asar), /source mismatch/);
     bytes[name] = Buffer.from(name);

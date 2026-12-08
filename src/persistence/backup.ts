@@ -8,14 +8,15 @@
  * together — inside a read transaction and writes it as a new, self-contained database file.
  *
  * Every snapshot is VERIFIED before it is kept: opened read-only, `PRAGMA integrity_check` must say
- * "ok", and its row counts must equal the source's. A snapshot that fails is deleted and the caller
- * gets a BackupError — a bad backup is never left looking like a good one.
+ * "ok", and its row counts must equal the source's. Failed EA attempts may retain a uniquely named
+ * partial for inspection; a partial is not a published backup.
  *
  * Kinds (all in <userData>/backups):
  *   pre-migration-v<from>-to-v<to>-<UTC stamp>.sqlite   before any schema change; never pruned
  *   daily-<business date>.sqlite                         at most one per business day; last 14 kept
  *   (export)                                             wherever the operator chose, e.g. a USB drive
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -170,14 +171,31 @@ function stamp(now: Date): string {
 
 /**
  * Writes a verified, consistent snapshot of `db` to `destPath` (replacing an existing file there only
- * after the new snapshot has been verified). Throws BackupError; never leaves a partial file behind.
+ * after the new snapshot has been verified). EA failures retain a uniquely named partial rather than
+ * deleting a path whose identity was not bound to this operation.
  */
-export function snapshotDatabase(db: Db, destPath: string): Snapshot {
-  const partial = `${destPath}.partial`;
+export interface SnapshotOptions {
+  /** Require the already-admitted EA identity; omitted for ordinary ledgers. */
+  readonly expectedEarlyAccessToken?: string;
+}
+
+function assertExpectedBinding(actual: string | null, expected: string | undefined): void {
+  if (expected !== undefined && actual !== expected) throw new BackupError("Expected Early Access ledger identity missing or mismatched");
+}
+
+/** Validate the source before creating an EA package staging directory. */
+export function assertEarlyAccessBackupIdentity(db: Db, expected: string): void {
+  assertExpectedBinding(earlyAccessBinding(db), expected);
+}
+
+export function snapshotDatabase(db: Db, destPath: string, options: SnapshotOptions = {}): Snapshot {
+  const isEarlyAccess = options.expectedEarlyAccessToken !== undefined;
+  const partial = isEarlyAccess ? `${destPath}.partial-${randomUUID()}` : `${destPath}.partial`;
   try {
-    rmSync(partial, { force: true });
+    if (!isEarlyAccess) rmSync(partial, { force: true });
     const sourceCounts = tableCounts(db);
     const sourceBinding = earlyAccessBinding(db);
+    assertExpectedBinding(sourceBinding, options.expectedEarlyAccessToken);
     db.prepare("VACUUM INTO ?").run(partial);
 
     const copy = new Database(partial, { readonly: true, fileMustExist: true });
@@ -198,7 +216,7 @@ export function snapshotDatabase(db: Db, destPath: string): Snapshot {
     renameSync(partial, destPath);
     return { path: destPath, bytes: statSync(destPath).size, counts: sourceCounts };
   } catch (err) {
-    rmSync(partial, { force: true });
+    if (!isEarlyAccess) rmSync(partial, { force: true });
     if (err instanceof BackupError) throw err;
     throw new BackupError(`Snapshot failed: ${err instanceof Error ? err.message : String(err)}`, err);
   }
@@ -209,10 +227,10 @@ function ensureDir(dir: string): void {
 }
 
 /** Snapshot taken right before a schema migration. Throws if it cannot be made and verified. */
-export function createPreMigrationBackup(db: Db, dir: string, pending: PendingMigrations, now: Date): Snapshot {
+export function createPreMigrationBackup(db: Db, dir: string, pending: PendingMigrations, now: Date, options: SnapshotOptions = {}): Snapshot {
   ensureDir(dir);
   const name = `pre-migration-v${pending.fromVersion}-to-v${pending.toVersion}-${stamp(now)}.sqlite`;
-  return snapshotDatabase(db, join(dir, name));
+  return snapshotDatabase(db, join(dir, name), options);
 }
 
 export interface DailyBackupResult {
@@ -222,19 +240,38 @@ export interface DailyBackupResult {
 }
 
 /**
- * At most one snapshot per business day: does nothing when today's file already exists. Prunes daily
- * snapshots beyond DAILY_RETENTION (oldest first). Pre-migration and exported backups are never pruned.
+ * At most one snapshot per business day. For EA, an existing daily is checked and no old files are
+ * pruned; filename and identity checks do not prove a complete recovery or replacement boundary.
+ * Ordinary daily snapshots beyond DAILY_RETENTION are pruned oldest first.
  */
 export function ensureDailyBackup(
   db: Db,
   dir: string,
   businessDate: string,
   retention: number = DAILY_RETENTION,
+  options: SnapshotOptions = {},
 ): DailyBackupResult {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) throw new BackupError(`Invalid business date '${businessDate}'`);
+  // Refuse even if today's file already exists, before retention can remove anything.
+  if (options.expectedEarlyAccessToken !== undefined)
+    assertExpectedBinding(earlyAccessBinding(db), options.expectedEarlyAccessToken);
   ensureDir(dir);
   const target = join(dir, `daily-${businessDate}.sqlite`);
-  const created = existsSync(target) ? null : snapshotDatabase(db, target);
+  if (options.expectedEarlyAccessToken !== undefined) {
+    if (existsSync(target)) {
+      // A same-named file alone is not enough to justify deleting older copies.
+      // Verify this file without treating it as a fresh backup; do not prune.
+      const existing = new Database(target, { readonly: true, fileMustExist: true });
+      try {
+        assertExpectedBinding(earlyAccessBinding(existing), options.expectedEarlyAccessToken);
+        if (existing.pragma("integrity_check", { simple: true }) !== "ok") throw new BackupError("Existing daily backup failed integrity_check");
+      } finally { existing.close(); }
+      return { created: null, pruned: [] };
+    }
+    // Publication remains path based and is not yet an accepted replacement boundary.
+    return { created: snapshotDatabase(db, target, options), pruned: [] };
+  }
+  const created = existsSync(target) ? null : snapshotDatabase(db, target, options);
 
   const dailies = readdirSync(dir)
     .filter((f) => DAILY_RE.test(f))

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { enterEarlyAccess } from "./earlyAccessEntryState";
 import { admitEarlyAccessProfile } from "./earlyAccessProfileAdmission";
 import { disableDiagnostics } from "./diagnostics";
+import { validateEarlyAccessLockParent } from "./earlyAccessLockParent";
 
 disableDiagnostics();
 try {
@@ -14,6 +15,13 @@ try {
     const parent = app.getPath("appData");
     const expected = join(app.getPath("home"), "AppData", "Roaming");
     if (resolve(parent).toLowerCase() !== resolve(expected).toLowerCase()) throw Error("Early Access parent refused");
+    const lockParent = validateEarlyAccessLockParent(parent);
+    // Use the existing parent as the common lock namespace, before creating
+    // the profile or anchor. Both first launch and restart must use this same
+    // namespace. Windows/Electron lock behavior still requires native review.
+    app.setPath("userData", lockParent);
+    if (app.getPath("userData") !== lockParent || !app.requestSingleInstanceLock())
+      throw Error("Early Access instance refused");
     const admission = admitEarlyAccessProfile(parent);
     const profile = admission.profile;
     app.setPath("userData", profile);

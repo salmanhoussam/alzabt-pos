@@ -2,7 +2,7 @@
  * Ledger backups: consistent snapshots of a LIVE WAL database, pre-migration safety, daily
  * de-duplication and retention.
  */
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -47,6 +47,57 @@ function readCounts(path: string): { sales: number; lines: number; voids: number
 }
 
 describe("snapshotDatabase (export backup)", () => {
+  it("requires the admitted Early Access identity and preserves the previous export on refusal", () => {
+    const h = makeHarness(t.dbPath);
+    const dest = join(t.dir, "existing.sqlite");
+    const token = "11111111-1111-4111-8111-111111111111";
+    writeFileSync(dest, "previous backup");
+    writeFileSync(`${dest}.partial`, "unrelated existing partial");
+    expect(() => snapshotDatabase(h.db, dest, { expectedEarlyAccessToken: token })).toThrow(BackupError);
+    expect(readFileSync(dest, "utf8")).toBe("previous backup");
+    expect(readFileSync(`${dest}.partial`, "utf8")).toBe("unrelated existing partial");
+    h.db.exec("CREATE TABLE early_access_ledger_identity (id INTEGER PRIMARY KEY, token TEXT NOT NULL) STRICT");
+    h.db.prepare("INSERT INTO early_access_ledger_identity VALUES (1, ?)").run("22222222-2222-4222-8222-222222222222");
+    expect(() => snapshotDatabase(h.db, dest, { expectedEarlyAccessToken: token })).toThrow(BackupError);
+    expect(readFileSync(dest, "utf8")).toBe("previous backup");
+    h.db.prepare("UPDATE early_access_ledger_identity SET token = ? WHERE id = 1").run(token);
+    sell(h, 1);
+    snapshotDatabase(h.db, dest, { expectedEarlyAccessToken: token });
+    expect(readFileSync(`${dest}.partial`, "utf8")).toBe("unrelated existing partial");
+    const copy = new Database(dest, { readonly: true, fileMustExist: true });
+    try {
+      expect(copy.prepare("SELECT token FROM early_access_ledger_identity WHERE id = 1").get()).toEqual({ token });
+      expect(Number((copy.prepare("SELECT count(*) AS n FROM sales").get() as { n: number }).n)).toBe(1);
+    } finally { copy.close(); h.db.close(); }
+  });
+
+  it("does not prune daily backups when the expected Early Access identity is missing", () => {
+    const h = makeHarness(t.dbPath);
+    const dir = join(t.dir, "backups");
+    ensureDailyBackup(h.db, dir, "2026-10-01");
+    expect(() => ensureDailyBackup(h.db, dir, "2026-10-01", 0,
+      { expectedEarlyAccessToken: "11111111-1111-4111-8111-111111111111" })).toThrow(BackupError);
+    expect(existsSync(join(dir, "daily-2026-10-01.sqlite"))).toBe(true);
+    h.db.close();
+  });
+
+  it("refuses a foreign existing daily and never prunes EA snapshots", () => {
+    const h = makeHarness(t.dbPath);
+    const dir = join(t.dir, "backups");
+    ensureDailyBackup(h.db, dir, "2026-10-01");
+    h.db.exec("CREATE TABLE early_access_ledger_identity (id INTEGER PRIMARY KEY, token TEXT NOT NULL) STRICT");
+    const token = "11111111-1111-4111-8111-111111111111";
+    h.db.prepare("INSERT INTO early_access_ledger_identity VALUES (1, ?)").run(token);
+    expect(() => ensureDailyBackup(h.db, dir, "2026-10-01", 0, { expectedEarlyAccessToken: token })).toThrow();
+    expect(existsSync(join(dir, "daily-2026-10-01.sqlite"))).toBe(true);
+    const created = ensureDailyBackup(h.db, dir, "2026-10-02", 0, { expectedEarlyAccessToken: token });
+    expect(created.created).not.toBeNull();
+    expect(created.pruned).toEqual([]);
+    expect(ensureDailyBackup(h.db, dir, "2026-10-02", 0, { expectedEarlyAccessToken: token }).pruned).toEqual([]);
+    expect(existsSync(join(dir, "daily-2026-10-01.sqlite"))).toBe(true);
+    h.db.close();
+  });
+
   it("captures sales still sitting in the WAL — a consistent snapshot, not a raw file copy", () => {
     const h = makeHarness(t.dbPath);
     h.db.pragma("wal_autocheckpoint = 0"); // keep every commit in the -wal file

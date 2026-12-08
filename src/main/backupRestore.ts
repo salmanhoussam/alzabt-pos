@@ -59,6 +59,7 @@ export interface BackupRestoreDeps {
   readonly log: Logger;
   readonly fs?: BackupFs;
   readonly migrations?: ReadonlyArray<Migration>;
+  readonly expectedEarlyAccessToken?: string;
 }
 
 export interface BackupRestoreActions {
@@ -149,6 +150,7 @@ export function createBackupRestoreActions(deps: BackupRestoreDeps): BackupResto
           appVersion: deps.appVersion,
           now: deps.now(),
           migrations,
+          expectedEarlyAccessToken: deps.expectedEarlyAccessToken,
           ...fsOpt,
         });
         deps.log.info("full-backup-export", {

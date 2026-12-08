@@ -75,7 +75,7 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import Database from "better-sqlite3";
-import { snapshotDatabase } from "./backup";
+import { assertEarlyAccessBackupIdentity, snapshotDatabase } from "./backup";
 import { type Db, SchemaNewerThanAppError, verifyAppliedMigrations } from "./db";
 import { MIGRATIONS, type Migration } from "./migrations";
 
@@ -674,6 +674,8 @@ export interface CreateFullBackupOptions {
   readonly now: Date;
   readonly fs?: BackupFs;
   readonly migrations?: ReadonlyArray<Migration>;
+  /** When set, the source and exported ledger must carry the admitted EA token. */
+  readonly expectedEarlyAccessToken?: string;
 }
 
 export interface CreatedPackage extends VerifiedPackage {
@@ -735,8 +737,8 @@ function copyStable(fs: BackupFs, source: string, target: string): string | null
  * Builds, verifies and publishes a full backup package of the live ledger `db`.
  *
  * Order: snapshot → read references FROM THE SNAPSHOT → copy files → manifest (last) → verify the
- * whole folder → rename into place. Any failure removes the partial folder and throws
- * BackupPackageError; an existing destination is never replaced.
+ * whole folder → rename into place. Failures throw BackupPackageError. EA failures retain the
+ * unowned staging path for inspection; an existing destination is never intentionally replaced.
  */
 export function createFullBackup(db: Db, opts: CreateFullBackupOptions): CreatedPackage {
   const fs = opts.fs ?? nodeBackupFs;
@@ -745,9 +747,10 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
 
   const staging = join(dirname(opts.destDir), `${basename(opts.destDir)}.partial-${randomBytes(6).toString("hex")}`);
   try {
+    if (opts.expectedEarlyAccessToken !== undefined) assertEarlyAccessBackupIdentity(db, opts.expectedEarlyAccessToken);
     fs.mkdir(staging);
     const ledgerPath = join(staging, LEDGER_ENTRY);
-    snapshotDatabase(db, ledgerPath);
+    snapshotDatabase(db, ledgerPath, { expectedEarlyAccessToken: opts.expectedEarlyAccessToken });
 
     // Everything below is read from the SNAPSHOT, never the live ledger, which may move on.
     const snap = openLedgerReadOnly(fs, ledgerPath);
@@ -837,11 +840,12 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
     fs.rename(staging, opts.destDir);
     return { ...verified, path: opts.destDir };
   } catch (err) {
-    try {
-      fs.removeTree(staging);
-    } catch {
-      // The original failure is what the caller needs; a leftover `.partial-*` folder has no
-      // manifest-verified status and is refused by verifyBackupPackage if anyone opens it.
+    if (opts.expectedEarlyAccessToken === undefined) {
+      try {
+        fs.removeTree(staging);
+      } catch {
+        // An unpublished partial folder is refused by verifyBackupPackage.
+      }
     }
     if (err instanceof BackupPackageError) throw err;
     throw new BackupPackageError("CREATE_FAILED", `Full backup failed: ${err instanceof Error ? err.message : String(err)}`, err);

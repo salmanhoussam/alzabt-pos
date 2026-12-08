@@ -5,12 +5,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '../..');
 const name = 'codex/stage-b-github-synthetic-20261207';
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/stage-b-synthetic-packaging.yml'), 'utf8');
+const digest = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+// These exact LF bytes were audited against checkpoint 66e025b. A modified workflow
+// requires review; a regex match alone cannot identify YAML trigger semantics.
+const reviewedSha256 = Object.freeze({
+  'stage-b-synthetic-packaging.yml': 'ebd4bdaf99693f12068eb2979d606e24bca21b124f39bd4691fd19ae9810464d',
+  'windows-delivery.yml': '33343d18b5a7e666a63d072f5918e73e243ab20aa7f078eaeb8b90841f2b429e',
+  'trial-installed-windows.yml': '4a823a4853501dbd798bd61a1d0ee950f2bb143563da3219c7bd9a83eddf5fce',
+  'preview-installed-windows.yml': 'deddd1d6ec314aa61b34c5ebfbf232e17640110235bb5854778e40b019024f73',
+  'chatgpt-windows-validation.yml': '0726d5b8010ade3a44eedd1b7da544842e74da07047d8e7b326967f8a6bce142',
+});
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {
+  assert.equal(digest(workflow), reviewedSha256['stage-b-synthetic-packaging.yml'], 'Audit required for changed Stage B workflow');
   assert.match(workflow, /branches: \[codex\/stage-b-github-synthetic-20261207\]/);
   for (const clause of [
     "github.repository == 'salmanhoussam/alzabt-pos'", "github.event_name == 'push'",
@@ -66,22 +78,63 @@ test('the actual job predicate refuses a changed event, repository, branch or at
   ]) assert.equal(evaluate({ ...valid, ...changes }), false, JSON.stringify(changes));
 });
 
-test('the exact packaging push branch does not match existing push workflows', () => {
-  const dir = path.join(root, '.github/workflows');
-  const other = fs.readdirSync(dir).filter(n => /\.ya?ml$/.test(n) && n !== 'stage-b-synthetic-packaging.yml').sort();
-  assert.deepEqual(other, ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml']);
+function assertNoOtherPackagingPush(workflows, chatgptSha256 = reviewedSha256['chatgpt-windows-validation.yml']) {
   const expected = {
-    'chatgpt-windows-validation.yml': ['ChatGPT'],
     'windows-delivery.yml': ['main', 'claude/**'],
     'trial-installed-windows.yml': ['codex/functional-trial-installer-20261124-r3'],
     'preview-installed-windows.yml': ['owner-preview/r5-20261125-r3'],
+    // Added at eda6b927. Its reviewed push ref is separate from Stage B.
+    'chatgpt-windows-validation.yml': ['ChatGPT'],
   };
+  const other = Object.keys(workflows).sort();
+  const reviewed = ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'].sort();
+  assert.deepEqual(other, reviewed, 'Audit required for new or removed workflows');
   for (const file of other) {
-    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    const text = workflows[file];
+    const reviewedHash = file === 'chatgpt-windows-validation.yml' ? chatgptSha256 : reviewedSha256[file];
+    assert.equal(digest(text), reviewedHash, `Audit required for changed workflow: ${file}`);
     const match = text.match(/\n  push:\s*\n    branches: \[([^\]]+)\]/);
     assert.ok(match, `Unexpected trigger syntax: ${file}`);
     const patterns = match[1].split(',').map(s => s.trim().replace(/^['"]|['"]$/g, ''));
     assert.deepEqual(patterns, expected[file], `Audit required for modified triggers in ${file}`);
     assert.ok(patterns.every(p => p.endsWith('/**') ? !name.startsWith(p.slice(0, -2)) : name !== p), file);
   }
+}
+
+test('the exact packaging push branch does not match existing push workflows', () => {
+  const dir = path.join(root, '.github/workflows');
+  const other = fs.readdirSync(dir).filter(n => /\.ya?ml$/.test(n) && n !== 'stage-b-synthetic-packaging.yml');
+  assertNoOtherPackagingPush(Object.fromEntries(other.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')])));
+});
+
+test('ChatGPT validation is accepted only with its reviewed push branch; unknown workflows remain refused', () => {
+  const dir = path.join(root, '.github/workflows');
+  const baseFiles = ['preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
+  const base = Object.fromEntries(baseFiles.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')]));
+  const chatgpt = 'name: ChatGPT Windows validation\non:\n  push:\n    branches: [ChatGPT]\n    paths: [\'.github/workflows/chatgpt-windows-validation.yml\']\n';
+  const known = { ...base, 'chatgpt-windows-validation.yml': chatgpt };
+  const fixtureBlob = digest(chatgpt);
+  assert.doesNotThrow(() => assertNoOtherPackagingPush(known, fixtureBlob));
+  assert.throws(() => assertNoOtherPackagingPush(known), /Audit required for changed workflow/);
+  assert.throws(() => assertNoOtherPackagingPush({ ...known, 'unknown.yml': chatgpt }, fixtureBlob), /Audit required/);
+  assert.throws(() => assertNoOtherPackagingPush(base, fixtureBlob), /Audit required for new or removed workflows/);
+  for (const altered of [chatgpt.replace('[ChatGPT]', `[${name}]`), chatgpt.replace('[ChatGPT]', `[ChatGPT, ${name}]`)])
+    assert.throws(() => assertNoOtherPackagingPush({ ...known, 'chatgpt-windows-validation.yml': altered }, digest(altered)), /Audit required/);
+  const noPush = chatgpt.replace('  push:', '  workflow_dispatch:');
+  assert.throws(() => assertNoOtherPackagingPush({ ...known, 'chatgpt-windows-validation.yml': noPush }, digest(noPush)), /Unexpected trigger syntax/);
+});
+
+test('workflow-name YAML literal cannot hide a changed delivery push trigger', () => {
+  const dir = path.join(root, '.github/workflows');
+  const files = ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
+  const base = Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')]));
+  const original = base['windows-delivery.yml'];
+  const oldPush = '  push:\n    branches: [main, "claude/**"]';
+  assert.ok(original.includes(oldPush));
+  const changed = original.replace(oldPush, `  push:\n    branches: [${name}]`)
+    .replace('name: windows-delivery\n', `name: |\n  decoy\n${oldPush}\n`);
+  const legacyMatch = changed.match(/\n  push:\s*\n    branches: \[([^\]]+)\]/);
+  assert.ok(legacyMatch);
+  assert.equal(legacyMatch[1], 'main, "claude/**"');
+  assert.throws(() => assertNoOtherPackagingPush({ ...base, 'windows-delivery.yml': changed }), /Audit required for changed workflow: windows-delivery\.yml/);
 });

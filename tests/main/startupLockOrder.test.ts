@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { expect, it } from "vitest";
 
@@ -35,4 +36,27 @@ it("rejects a synthetic startup that writes profile data before the lock", () =>
 it("rejects a synthetic refused branch that initializes a profile logger", () => {
   const bad = 'const gotSingleInstanceLock=app.requestSingleInstanceLock(); if (!gotSingleInstanceLock) { createFileLogger("x"); app.quit(); } else { app.setPath("userData","synthetic"); createFileLogger("x"); startTill(); }';
   expect(lockBeforeProfile(bad)).toBe(false);
+});
+
+it("reuses the entry lock for Early Access and acquires normally for other entries", () => {
+  const text = readFileSync("src/main/main.ts", "utf8");
+  const file = ts.createSourceFile("main.ts", text, ts.ScriptTarget.Latest, true);
+  const declaration = file.statements.find(stmt => ts.isVariableStatement(stmt) &&
+    stmt.declarationList.declarations.some(d => d.name.getText(file) === "gotSingleInstanceLock"));
+  expect(declaration).toBeDefined();
+  const evaluate = (early: boolean, held: boolean, acquired: boolean) => {
+    const calls: string[] = [];
+    const app = {
+      hasSingleInstanceLock: () => { calls.push("has"); return held; },
+      requestSingleInstanceLock: () => { calls.push("request"); return acquired; },
+    };
+    const result = runInNewContext(`${declaration!.getText(file)}; gotSingleInstanceLock`, {
+      app, isVerifiedEarlyAccessEntry: () => early,
+    });
+    return { result, calls };
+  };
+  expect(evaluate(true, true, false)).toEqual({ result: true, calls: ["has"] });
+  expect(evaluate(true, false, true)).toEqual({ result: false, calls: ["has"] });
+  expect(evaluate(false, false, true)).toEqual({ result: true, calls: ["request"] });
+  expect(evaluate(false, true, false)).toEqual({ result: false, calls: ["request"] });
 });

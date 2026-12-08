@@ -9,7 +9,7 @@ const owned = require('../preview-owned-payload.cjs');
 const templates = require('../preview-template-candidate.cjs');
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 const required = [
-  'dist/main/main/earlyAccessEntry.js', 'dist/main/main/earlyAccessEntryState.js',
+  'dist/main/main/earlyAccessEntry.js', 'dist/main/main/earlyAccessEntryState.js', 'dist/main/main/earlyAccessLockParent.js',
   'dist/main/main/earlyAccessProfileAdmission.js', 'dist/main/main/earlyAccessRestoreHold.js',
   'dist/main/main/earlyAccessLedgerIdentity.js', 'dist/main/persistence/db.js', 'dist/main/persistence/backup.js',
   'dist/main/main/syntheticRestoreHold.js', 'dist/main/main/syntheticEntryState.js',
