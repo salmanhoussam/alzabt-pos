@@ -45,6 +45,8 @@ export interface OpenOptions {
    * is known to exist: a missing or moved ledger must never be silently replaced by an empty one.
    */
   readonly fileMustExist?: boolean;
+  /** Optional held EA identity check before WAL or migration. The caller also preflights read-only. */
+  readonly beforeWrite?: (db: Db) => void;
   /**
    * Called after the applied migrations were verified and before ANY pending migration runs, only
    * for a database that already holds a schema (fromVersion > 0). If it throws, nothing is migrated
@@ -60,6 +62,7 @@ export function openDatabase(
 ): Db {
   const db = new Database(filename, { fileMustExist: options.fileMustExist === true });
   try {
+    options.beforeWrite?.(db);
     // Connection-level settings first: none of these writes to the file.
     db.pragma("synchronous = FULL");
     db.pragma("foreign_keys = ON");

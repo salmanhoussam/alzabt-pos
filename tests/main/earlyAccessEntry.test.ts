@@ -32,8 +32,8 @@ function scenario(metadata: string, prepareFails = false, packaged = true) {
     if (name === "node:path") return { join, resolve };
     if (name === "./earlyAccessEntryState") return state;
     if (name === "./diagnostics") return diagnostics;
-    if (name === "./earlyAccessProfileAdmission") return { createFreshEarlyAccessProfile: () => {
-      calls.push("prepare"); if (prepareFails) throw Error("existing profile"); return "fresh-profile";
+    if (name === "./earlyAccessProfileAdmission") return { admitEarlyAccessProfile: () => {
+      calls.push("prepare"); if (prepareFails) throw Error("existing profile"); return { profile: "fresh-profile", fresh: true };
     } };
     if (name === "./main") { calls.push("main"); expect(paths.userData).toBe("fresh-profile"); expect(paths.sessionData).toBe("fresh-profile"); (diagnostics.diag as (event: string, data: object) => void)("test", {}); return {}; }
     throw Error(`unexpected ${name}`);

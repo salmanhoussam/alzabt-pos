@@ -154,6 +154,16 @@ function tableCounts(db: Database.Database): Record<string, number> {
   return counts;
 }
 
+/** EA-only metadata is deliberately outside the normal migration list in this held candidate.
+ * Its presence and exact contents must survive an export, not merely the row count. */
+function earlyAccessBinding(db: Database.Database): string | null {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'early_access_ledger_identity'").get()) return null;
+  const rows = db.prepare("SELECT id, token FROM early_access_ledger_identity").all() as Array<{ id: number | bigint; token: unknown }>;
+  if (rows.length !== 1 || Number(rows[0]?.id) !== 1 || typeof rows[0]?.token !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rows[0].token))
+    throw new BackupError("Invalid Early Access ledger identity");
+  return rows[0].token;
+}
+
 function stamp(now: Date): string {
   return now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 }
@@ -167,6 +177,7 @@ export function snapshotDatabase(db: Db, destPath: string): Snapshot {
   try {
     rmSync(partial, { force: true });
     const sourceCounts = tableCounts(db);
+    const sourceBinding = earlyAccessBinding(db);
     db.prepare("VACUUM INTO ?").run(partial);
 
     const copy = new Database(partial, { readonly: true, fileMustExist: true });
@@ -174,6 +185,7 @@ export function snapshotDatabase(db: Db, destPath: string): Snapshot {
       const integrity = copy.pragma("integrity_check", { simple: true });
       if (integrity !== "ok") throw new BackupError(`Snapshot failed integrity_check: ${String(integrity)}`);
       const copyCounts = tableCounts(copy);
+      if (earlyAccessBinding(copy) !== sourceBinding) throw new BackupError("Snapshot Early Access identity mismatch");
       for (const [table, n] of Object.entries(sourceCounts)) {
         if (copyCounts[table] !== n) {
           throw new BackupError(`Snapshot row count mismatch in ${table}: source ${n}, copy ${copyCounts[table]}`);

@@ -51,7 +51,9 @@ import { createLedgerServices } from "./ledgerServices";
 import { probeEntryData, readRealEntryState } from "./entryState";
 import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
 import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
-import { isVerifiedEarlyAccessEntry } from "./earlyAccessEntryState";
+import { getVerifiedEarlyAccessAdmission, isVerifiedEarlyAccessEntry } from "./earlyAccessEntryState";
+import { assertEarlyAccessReservedFile, finishEarlyAccessLedger, reserveEarlyAccessLedger } from "./earlyAccessProfileAdmission";
+import { assertEarlyAccessEmptyLedger, assertEarlyAccessLedgerToken, initializeEarlyAccessLedgerToken, preflightEarlyAccessLedgerToken } from "./earlyAccessLedgerIdentity";
 import { holdEarlyAccessRestoreActions, runWithEarlyAccessRestoreHold } from "./earlyAccessRestoreHold";
 import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEntryState";
 import { invokeWithPreviewPolicy } from "./previewPolicy";
@@ -1051,13 +1053,21 @@ function startTill(): void {
       runPendingRestore({ userDataDir: userData, now: new Date(), log }),
     );
   const plan = planLedgerOpen(userData, ledgerFs);
+  const earlyAdmission = isVerifiedEarlyAccessEntry() ? getVerifiedEarlyAccessAdmission() : undefined;
+  const earlyLedgerId = earlyAdmission ? reserveEarlyAccessLedger(earlyAdmission, plan.ledgerPath, plan.existing) : undefined;
+  if (earlyAdmission) preflightEarlyAccessLedgerToken(plan.ledgerPath, earlyAdmission);
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
   const restoreLock = new RestoreLock(() => existsSync(join(userData, RESTORE_DIR, JOURNAL_FILE)));
   log.info("db-open-start", { existingLedger: plan.existing, schemaVersionOfBuild: MIGRATIONS.length });
 
   db = openDatabase(plan.ledgerPath, MIGRATIONS, {
-    fileMustExist: plan.existing,
+    fileMustExist: plan.existing || earlyAdmission !== undefined,
+    beforeWrite: earlyAdmission && earlyLedgerId ? (openDb) => {
+      assertEarlyAccessReservedFile(earlyAdmission, earlyLedgerId);
+      if (earlyAdmission.fresh) assertEarlyAccessEmptyLedger(openDb);
+      else assertEarlyAccessLedgerToken(openDb, earlyAdmission.ledgerToken);
+    } : undefined,
     beforeMigrations: (openDb, pending) => {
       log.info("migration-start", { ...pending });
       const snap = createPreMigrationBackup(openDb, backupDir, pending, new Date());
@@ -1066,7 +1076,9 @@ function startTill(): void {
   });
   const version = schemaVersion(db);
   log.info("db-open", { schemaVersion: version, created: !plan.existing });
+  if (earlyAdmission?.fresh) initializeEarlyAccessLedgerToken(db, earlyAdmission);
   recordLedger(plan, ledgerFs, { appVersion: BUILD_INFO.version, now: new Date() });
+  if (earlyAdmission && earlyLedgerId) finishEarlyAccessLedger(earlyAdmission, earlyLedgerId);
 
   if (diagEnabled) {
     const sales = db.prepare("SELECT count(*) AS n FROM sales").get() as { n: bigint };
