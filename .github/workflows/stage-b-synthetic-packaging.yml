@@ -1,0 +1,122 @@
+# Preparation only. This workflow cannot build, compile or run a generator.
+# Removing the unconditional hold requires independent review and owner approval.
+name: Stage B synthetic packaging preparation (held)
+
+on:
+  push:
+    branches: [codex/stage-b-github-synthetic-20261207]
+
+permissions:
+  contents: read
+  id-token: none
+
+jobs:
+  held-preparation:
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/codex/stage-b-github-synthetic-20261207' && github.event.created == true && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check reviewed source and trigger identity
+        shell: pwsh
+        env:
+          EXPECTED_TREE: ${{ vars.ALZABT_STAGE_B_GITHUB_SYNTHETIC_TREE }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_AFTER: ${{ github.event.after }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows required' }
+          if ($env:EXPECTED_TREE -cnotmatch '^[0-9a-f]{40}$') { throw 'Reviewed tree variable absent or invalid' }
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Workflow commit mismatch' }
+          if ($env:EVENT_BEFORE -cne '0000000000000000000000000000000000000000' -or $env:EVENT_AFTER -cne $env:GITHUB_SHA) { throw 'Not the admitted creation event' }
+          $head = (& git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Checkout mismatch' }
+          $tree = (& git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cne $env:EXPECTED_TREE) { throw 'Reviewed source tree mismatch' }
+          node scripts/stage-b-parent-admission.cjs 0608aa4331cfd5ac210dc1c2c1379df1911be599
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected parentage' }
+          $status = @(git status --porcelain=v1 --untracked-files=all)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 0) { throw 'Checkout is not clean' }
+          Write-Host "Source $head; tree $tree; image $env:ImageOS $env:ImageVersion"
+      - name: Inspect pinned dependency inputs
+        shell: pwsh
+        run: |
+          node scripts/stage-b-lock-admission.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency lock admission failed' }
+          $lockHash = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          "ALZABT_STAGE_B_LOCK_SHA256=$lockHash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Packaging remains held
+        shell: pwsh
+        run: |
+          throw 'STAGE_B_PACKAGING_HELD: capture and artifact verification integration is not accepted'
+      # Proposed route, deliberately unreachable while the hold above remains.
+      # The build process shares the runner account and may reach runner services;
+      # its trust boundary is reviewed source/dependencies, not hostile-code isolation.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.15.1'
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          npm.cmd ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+          if ($env:ALZABT_STAGE_B_LOCK_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_STAGE_B_LOCK_SHA256) { throw 'Dependency lock changed after npm ci' }
+      - name: Check and build application
+        shell: pwsh
+        env:
+          ALZABT_BUILD_SHA: ${{ github.sha }}
+        run: |
+          npm.cmd run typecheck
+          if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+          npm.cmd run build
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
+          npx.cmd --no-install electron-builder install-app-deps
+          if ($LASTEXITCODE -ne 0) { throw 'Native dependency preparation failed' }
+          if ($env:ALZABT_STAGE_B_LOCK_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_STAGE_B_LOCK_SHA256) { throw 'Dependency lock changed during application build' }
+      - name: Build and verify Early Access candidate
+        shell: pwsh
+        env:
+          ALZABT_STAGE_B_7ZIP_PATH: C:\Program Files\7-Zip\7z.exe
+          ALZABT_STAGE_B_7ZIP_SHA256: ${{ vars.ALZABT_STAGE_B_7ZIP_SHA256 }}
+          ALZABT_STAGE_B_7ZIP_DLL_SHA256: ${{ vars.ALZABT_STAGE_B_7ZIP_DLL_SHA256 }}
+          ALZABT_STAGE_B_NSIS_SHA256: ${{ vars.ALZABT_STAGE_B_NSIS_SHA256 }}
+          ALZABT_STAGE_B_UNINSTALLER_MEMBER: ${{ vars.ALZABT_STAGE_B_UNINSTALLER_MEMBER }}
+        run: |
+          $dll = Join-Path (Split-Path -Parent $env:ALZABT_STAGE_B_7ZIP_PATH) '7z.dll'
+          if ($env:ALZABT_STAGE_B_7ZIP_DLL_SHA256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Extractor library hash absent or invalid' }
+          if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_STAGE_B_7ZIP_DLL_SHA256) { throw 'Extractor library hash mismatch' }
+          node scripts/stage-b-generator-capture/early-access-build.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Early Access packaging or verification failed' }
+          if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_STAGE_B_7ZIP_DLL_SHA256) { throw 'Extractor library changed' }
+      - name: Upload Early Access build evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alzabt-stage-b-early-access-evidence
+          path: |
+            release/early-access-20261207/stage-b-evidence.json
+            release/early-access-20261207/stage-b-payload-manifest.json
+            release/early-access-20261207/stage-b-capture/*.json
+            release/early-access-20261207/stage-b-capture/*.nsi
+            release/early-access-20261207/stage-b-capture/intermediate-generator.exe
+            release/early-access-20261207/stage-b-capture/generated-uninstaller.exe
+            release/early-access-20261207/stage-b-capture/payload-app-64.7z
+            build/early-access-installer.nsh
+            build/early-access-payload-generated.nsh
+            node_modules/app-builder-lib/templates/nsis/installer.nsi
+            node_modules/app-builder-lib/templates/nsis/uninstaller.nsh
+            node_modules/app-builder-lib/templates/nsis/multiUser.nsh
+            node_modules/app-builder-lib/templates/nsis/include/installer.nsh
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload Early Access installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alzabt-stage-b-early-access-installer
+          path: release/early-access-20261207/Alzabt-POS-EARLY-ACCESS-Setup-0.1.1.exe
+          if-no-files-found: error
+          retention-days: 3

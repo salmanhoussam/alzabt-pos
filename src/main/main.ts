@@ -51,6 +51,8 @@ import { createLedgerServices } from "./ledgerServices";
 import { probeEntryData, readRealEntryState } from "./entryState";
 import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
 import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
+import { isVerifiedEarlyAccessEntry } from "./earlyAccessEntryState";
+import { holdEarlyAccessRestoreActions, runWithEarlyAccessRestoreHold } from "./earlyAccessRestoreHold";
 import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEntryState";
 import { invokeWithPreviewPolicy } from "./previewPolicy";
 import { ledgerEmptiness } from "../persistence/ledgerEmptiness";
@@ -64,7 +66,7 @@ import {
   logoWarningFor,
   resolveInvoiceLogo,
 } from "./invoiceLogo";
-import { createBackupRestoreActions } from "./backupRestore";
+import { createBackupRestoreActions, type BackupRestoreActions } from "./backupRestore";
 import { restoreNoticeFor, runPendingRestore } from "./restoreStartup";
 import { RestoreLock } from "./restoreLock";
 import { JOURNAL_FILE, RESTORE_DIR } from "../persistence/restoreEngine";
@@ -884,7 +886,7 @@ if (!gotSingleInstanceLock) {
     console.error(`[pos] synthetic handover unavailable (${handoverReason || "gate:environment"}); exiting`);
     app.exit(1);
   } else {
-  const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild(), process.env.ALZABT_POS_USER_DATA);
+  const userDataOverride = effectiveUserDataOverride(Boolean(syntheticEnvironment), isSyntheticValidationBuild() || isVerifiedEarlyAccessEntry(), process.env.ALZABT_POS_USER_DATA);
   if (userDataOverride) app.setPath("userData", userDataOverride);
 
   // OWNER PREVIEW (ephemeral Demo): no log FILE — an operation log is still a record of Demo activity on disk.
@@ -1043,9 +1045,11 @@ function startTill(): void {
   // 🔴 FIRST, before planLedgerOpen and before any SQLite connection exists in this process: the
   // only moment a ledger file may be replaced. `halted` throws RestoreHaltedError → failStartup, so
   // the till, its services and the phone bridge's service never come up on an undecided profile.
-  const restore = runWithSyntheticRestoreHold(isSyntheticValidationBuild(), userData, () =>
-    runPendingRestore({ userDataDir: userData, now: new Date(), log }),
-  );
+  const restore = isVerifiedEarlyAccessEntry()
+    ? runWithEarlyAccessRestoreHold(userData, () => runPendingRestore({ userDataDir: userData, now: new Date(), log }))
+    : runWithSyntheticRestoreHold(isSyntheticValidationBuild(), userData, () =>
+      runPendingRestore({ userDataDir: userData, now: new Date(), log }),
+    );
   const plan = planLedgerOpen(userData, ledgerFs);
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
@@ -1194,7 +1198,7 @@ function startTill(): void {
     saveCatalogExport,
     exportBackup: () => exportBackup(plan.ledgerPath),
     restoreLock,
-    backupRestore: holdSyntheticRestoreActions(isSyntheticValidationBuild(), createBackupRestoreActions({
+    backupRestore: ((actions: BackupRestoreActions) => isVerifiedEarlyAccessEntry() ? holdEarlyAccessRestoreActions(actions) : actions)(holdSyntheticRestoreActions(isSyntheticValidationBuild(), createBackupRestoreActions({
       userDataDir: userData,
       ledger: () => db,
       appVersion: BUILD_INFO.version,
@@ -1222,7 +1226,7 @@ function startTill(): void {
         }, 1500);
       },
       log,
-    })),
+    }))),
     exportOnlineCatalog: (snapshot) => exportOnlineCatalogPackage(service, snapshot),
     // Slice H1. The bridge owns the listener, the port and the QR; the SERVICE owns who may open
     // one. Created unconditionally because a till with a window can always serve a phone — the
@@ -1322,7 +1326,7 @@ function startTill(): void {
     executablePath: process.execPath,
     platform: process.platform,
     // OWNER PREVIEW: never registers a login item (it is an owner-only test build, not the shop's till).
-    isPackaged: allowPackagedAutostart(app.isPackaged, isOwnerPreviewBuild(), isSyntheticValidationBuild()),
+    isPackaged: allowPackagedAutostart(app.isPackaged, isOwnerPreviewBuild(), isSyntheticValidationBuild() || isVerifiedEarlyAccessEntry()),
     env: process.env,
     now: () => new Date(),
   });
