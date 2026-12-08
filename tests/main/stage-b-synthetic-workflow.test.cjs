@@ -11,14 +11,14 @@ const root = path.resolve(__dirname, '../..');
 const name = 'codex/stage-b-github-synthetic-20261207';
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/stage-b-synthetic-packaging.yml'), 'utf8');
 const digest = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-// These exact LF bytes were audited against checkpoint 66e025b. A modified workflow
+// These exact LF bytes include the combined-checkpoint validation workflow. A modified workflow
 // requires review; a regex match alone cannot identify YAML trigger semantics.
 const reviewedSha256 = Object.freeze({
   'stage-b-synthetic-packaging.yml': 'ebd4bdaf99693f12068eb2979d606e24bca21b124f39bd4691fd19ae9810464d',
   'windows-delivery.yml': '33343d18b5a7e666a63d072f5918e73e243ab20aa7f078eaeb8b90841f2b429e',
   'trial-installed-windows.yml': '4a823a4853501dbd798bd61a1d0ee950f2bb143563da3219c7bd9a83eddf5fce',
   'preview-installed-windows.yml': 'deddd1d6ec314aa61b34c5ebfbf232e17640110235bb5854778e40b019024f73',
-  'chatgpt-windows-validation.yml': '0726d5b8010ade3a44eedd1b7da544842e74da07047d8e7b326967f8a6bce142',
+  'chatgpt-windows-validation.yml': '3be8eb1fa6078984238b52949de799af0e37064bec5af99a0cc0b187522021a6',
 });
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {
@@ -83,7 +83,7 @@ function assertNoOtherPackagingPush(workflows, chatgptSha256 = reviewedSha256['c
     'windows-delivery.yml': ['main', 'claude/**'],
     'trial-installed-windows.yml': ['codex/functional-trial-installer-20261124-r3'],
     'preview-installed-windows.yml': ['owner-preview/r5-20261125-r3'],
-    // Added at eda6b927. Its reviewed push ref is separate from Stage B.
+    // Its validation-only push ref is separate from Stage B.
     'chatgpt-windows-validation.yml': ['ChatGPT'],
   };
   const other = Object.keys(workflows).sort();
