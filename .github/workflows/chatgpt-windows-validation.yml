@@ -10,7 +10,7 @@ permissions:
   id-token: none
 jobs:
   validation:
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == 'a62983164b917d70ce9755ca8177eefd680e7966' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '6a9a3a11c0c04a1204dc1c432bb128da700de2d1' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 120
     defaults:
@@ -31,10 +31,10 @@ jobs:
           New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Checkout/workflow mismatch' }
-          if ((git rev-parse HEAD^).Trim() -cne 'a62983164b917d70ce9755ca8177eefd680e7966') { throw 'Unexpected parent' }
-          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne 'a49aa4ff9c24618f708a0d9e78c12ffe898a0b38') { throw 'Unexpected parent tree' }
+          if ((git rev-parse HEAD^).Trim() -cne '6a9a3a11c0c04a1204dc1c432bb128da700de2d1') { throw 'Unexpected parent' }
+          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne '84b42528f187e67aaf427e10b9b9e69fe4121856') { throw 'Unexpected parent tree' }
           $paths = @(git diff --name-only HEAD^ HEAD)
-          $expected = @('.github/workflows/chatgpt-windows-validation.yml','tests/main/stage-b-synthetic-workflow.test.cjs')
+          $expected = @('.github/workflows/chatgpt-windows-validation.yml','tests/main/stage-b-synthetic-workflow.test.cjs','tests/main/early-access-committed-crash.test.cjs')
           if ($LASTEXITCODE -ne 0 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Unexpected changed paths' }
           if (@(git status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Dirty checkout' }
           $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -93,7 +93,7 @@ jobs:
         env:
           ALZABT_BACKUP_TEST_NATIVE: '1'
         run: |
-          node --experimental-sqlite --test tests/main/early-access-backup-publication.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/backup-native.log')
+          node --experimental-sqlite --test tests/main/early-access-backup-publication.test.cjs tests/main/early-access-full-backup-manifest.test.cjs tests/main/early-access-committed-crash.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/backup-native.log')
           if ($LASTEXITCODE -ne 0) { throw 'Native backup publication tests failed' }
       - name: Default Vitest application suite
         id: suite

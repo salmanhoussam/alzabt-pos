@@ -18,7 +18,7 @@ const reviewedSha256 = Object.freeze({
   'windows-delivery.yml': '33343d18b5a7e666a63d072f5918e73e243ab20aa7f078eaeb8b90841f2b429e',
   'trial-installed-windows.yml': '4a823a4853501dbd798bd61a1d0ee950f2bb143563da3219c7bd9a83eddf5fce',
   'preview-installed-windows.yml': 'deddd1d6ec314aa61b34c5ebfbf232e17640110235bb5854778e40b019024f73',
-  'chatgpt-windows-validation.yml': 'a55db4aa19c4d7d13662d756b8decb9dee22b9061a0176c8c95e9e8b98740e89',
+  'chatgpt-windows-validation.yml': 'd0dbc0d0874975d69088a57b74f2f7cea78c73106a9a7161f32c1d2199944163',
 });
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {
