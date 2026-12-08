@@ -1,0 +1,113 @@
+# One-checkpoint validation only. No application build, Electron launch, NSIS,
+# installer, signing, release, or deployment. Existing packaging holds stay intact.
+name: ChatGPT Windows validation
+on:
+  push:
+    branches: [ChatGPT]
+    paths: ['.github/workflows/chatgpt-windows-validation.yml']
+permissions:
+  contents: read
+  id-token: none
+jobs:
+  validation:
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == 'e56db26ce2e4d56fc3b483576b8916e1c51157ed' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind exact validation checkpoint
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+          New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Checkout/workflow mismatch' }
+          if ((git rev-parse HEAD^).Trim() -cne 'e56db26ce2e4d56fc3b483576b8916e1c51157ed') { throw 'Unexpected parent' }
+          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne '1cc894e38b6115394685a5faad1753085acc27ff') { throw 'Unexpected parent tree' }
+          $paths = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 1 -or $paths[0] -cne '.github/workflows/chatgpt-windows-validation.yml') { throw 'Unexpected changed paths' }
+          if (@(git status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Dirty checkout' }
+          $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          "CHATGPT_LOCK_SHA256=$lock" >> $env:GITHUB_ENV
+          git log -1 --format='%H %T %P' | Out-File (Join-Path $evidence 'source.txt')
+          "lock-sha256=$lock; image=$env:ImageOS $env:ImageVersion" | Out-File -Append (Join-Path $evidence 'source.txt')
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Inspect lock and install dependencies
+        timeout-minutes: 30
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+          node --version | Out-File (Join-Path $evidence 'runtime.txt')
+          npm.cmd --version | Out-File -Append (Join-Path $evidence 'runtime.txt')
+          node scripts/stage-b-lock-admission.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'lock.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+          if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift before install' }
+          npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object -FilePath (Join-Path $evidence 'npm-ci.log')
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift after install' }
+      - name: Native better-sqlite3 smoke (Node ABI only)
+        id: native
+        continue-on-error: true
+        run: |
+          node -e "const D=require('better-sqlite3');const d=new D(':memory:');try{d.exec('CREATE TABLE t(x INTEGER); INSERT INTO t VALUES(123)');require('node:assert/strict').equal(d.prepare('SELECT x FROM t').get().x,123);console.log('Native Node ABI smoke passed')}finally{d.close()}" *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/native.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Native SQLite smoke failed' }
+      - name: Full typecheck
+        id: types
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          npm.cmd run typecheck *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/typecheck.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+      - name: Packaging and restart component tests (no compiler)
+        id: components
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          $env:STAGE_B_NSIS_SOURCE = (Resolve-Path 'node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js').Path
+          $files = @(Get-ChildItem scripts/stage-b-generator-capture -Filter '*.test.cjs' -File | ForEach-Object FullName)
+          $files += @(Get-ChildItem tests/main -Filter '*.test.cjs' -File | ForEach-Object FullName)
+          if ($files.Count -eq 0) { throw 'No component tests' }
+          node --experimental-sqlite --test @files *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/components.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Component tests failed' }
+      - name: Default Vitest application suite
+        id: suite
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+          npx.cmd --no-install vitest run --reporter=default --reporter=json --outputFile.json="$evidence/vitest.json" *>&1 | Tee-Object -FilePath "$evidence/vitest.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Vitest suite failed' }
+      - name: Enforce validation outcome and lock integrity
+        if: ${{ always() }}
+        env:
+          NATIVE: ${{ steps.native.outcome }}
+          TYPES: ${{ steps.types.outcome }}
+          COMPONENTS: ${{ steps.components.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+          if (-not (Test-Path -LiteralPath $evidence -PathType Container)) { throw 'No validation evidence' }
+          $summary = "native=$env:NATIVE; typecheck=$env:TYPES; components=$env:COMPONENTS; vitest=$env:SUITE"
+          $summary | Tee-Object -FilePath (Join-Path $evidence 'outcomes.txt')
+          if ($env:CHATGPT_LOCK_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Final lock check failed' }
+          git diff --exit-code -- package.json package-lock.json
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+          foreach ($result in @($env:NATIVE,$env:TYPES,$env:COMPONENTS,$env:SUITE)) { if ($result -cne 'success') { throw 'One or more validation steps did not pass' } }
+      - name: Upload validation logs only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chatgpt-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chatgpt-validation/
+          if-no-files-found: warn
+          retention-days: 7
