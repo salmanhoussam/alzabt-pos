@@ -84,3 +84,61 @@ test('ordinary manifest publication retains its existing write and rename path',
   const result=f.createFullBackup(f.db,{...f.opts,expectedEarlyAccessToken:undefined,fs:port});
   assert.equal(result.path,f.dest);assert.equal(wrote,1);assert.equal(renamed,2);f.verify(f.dest);
 });
+
+// Asset/settings exclusive-copy regressions. Stable synthetic parent only.
+function seedPackageFiles(f) {
+  const branding=path.join(f.opts.userDataDir,'branding'),frozen=path.join(branding,'frozen');
+  fs.mkdirSync(frozen,{recursive:true});
+  const frozenBytes=Buffer.from('synthetic frozen logo');
+  const frozenName=require('node:crypto').createHash('sha256').update(frozenBytes).digest('hex').slice(0,32)+'.png';
+  const files=[
+    {relative:'settings.json',source:path.join(f.opts.userDataDir,'settings.json'),bytes:Buffer.from('{"language":"ar"}')},
+    {relative:'branding/live/shop.png',source:path.join(branding,'shop.png'),bytes:Buffer.from('synthetic live logo')},
+    {relative:'branding/frozen/'+frozenName,source:path.join(frozen,frozenName),bytes:frozenBytes},
+  ];
+  for(const entry of files)fs.writeFileSync(entry.source,entry.bytes,{flag:'wx'});
+  f.db.exec('CREATE TABLE company_profile(logo_path TEXT); CREATE TABLE invoices(issuer_snapshot_json TEXT)');
+  f.db.prepare('INSERT INTO company_profile VALUES (?)').run('shop.png');
+  f.db.prepare('INSERT INTO invoices VALUES (?)').run(JSON.stringify({logo_asset:frozenName}));
+  return files;
+}
+for(const index of [0,1,2]) test(`EA exclusive copy refuses a late ${['settings','live logo','frozen logo'][index]} collision`,t=>{
+  const f=fixture(t),files=seedPackageFiles(f),p=f.nodeBackupFs;let hits=0,target,originalId;
+  function inject(from,to){if(from===files[index].source){hits++;target=to;fs.writeFileSync(to,competitor,{flag:'wx'});originalId=identity(to);}}
+  const port={...p,copyFile(from,to){inject(from,to);p.copyFile(from,to);},copyFileExclusive(from,to,limit){inject(from,to);p.copyFileExclusive(from,to,limit);}};
+  let failure;try{f.build(port);}catch(e){failure=e;}
+  assert.equal(hits,1);assert.ok(failure instanceof f.BackupPackageError,'collision must refuse publication');
+  assert.equal(fs.existsSync(f.dest),false);assert.equal(f.stages().length,1);
+  assert.deepEqual(fs.readFileSync(target),competitor);assert.equal(identity(target),originalId);
+  for(const entry of files)assert.deepEqual(fs.readFileSync(entry.source),entry.bytes);
+});
+test('EA stable exclusive copies include settings and both logos',t=>{
+  const f=fixture(t),files=seedPackageFiles(f);const result=f.build();f.verify(result.path);
+  for(const entry of files)assert.deepEqual(fs.readFileSync(path.join(result.path,...entry.relative.split('/'))),entry.bytes);
+  assert.deepEqual(f.stages(),[]);
+});
+test('EA changed source after copy refuses without retrying or deleting staged bytes',t=>{
+  const f=fixture(t),files=seedPackageFiles(f),p=f.nodeBackupFs;let hits=0,target;
+  function churn(from,to){if(from===files[1].source){hits++;target=to;fs.writeFileSync(from,'changed source '+hits);}}
+  const port={...p,copyFile(from,to){p.copyFile(from,to);churn(from,to);},copyFileExclusive(from,to,limit){p.copyFileExclusive(from,to,limit);churn(from,to);}};
+  assert.throws(()=>f.build(port),f.BackupPackageError);assert.equal(hits,1);assert.equal(fs.existsSync(f.dest),false);
+  assert.deepEqual(fs.readFileSync(target),files[1].bytes);assert.equal(f.stages().length,1);
+});
+test('EA invalid copied settings are retained and publication refuses',t=>{
+  const f=fixture(t),files=seedPackageFiles(f);fs.writeFileSync(files[0].source,'{invalid');
+  assert.throws(()=>f.build(),f.BackupPackageError);assert.equal(fs.existsSync(f.dest),false);
+  const [stage]=f.stages();assert.equal(fs.readFileSync(path.join(stage,'settings.json'),'utf8'),'{invalid');
+});
+test('EA frozen content mismatch retains staging and refuses publication',t=>{
+  const f=fixture(t),files=seedPackageFiles(f);fs.writeFileSync(files[2].source,'wrong frozen content');
+  assert.throws(()=>f.build(),f.BackupPackageError);assert.equal(fs.existsSync(f.dest),false);
+  const [stage]=f.stages();assert.equal(fs.readFileSync(path.join(stage,...files[2].relative.split('/')),'utf8'),'wrong frozen content');
+});
+test('ordinary backup retains retry and incomplete-settings behavior',t=>{
+  const f=fixture(t),files=seedPackageFiles(f),p=f.nodeBackupFs;let copies=0;
+  fs.writeFileSync(files[0].source,'{invalid');
+  const port={...p,copyFile(from,to){p.copyFile(from,to);if(from===files[1].source&&++copies===1)fs.writeFileSync(from,'settled replacement');},copyFileExclusive(){throw Error('unexpected EA copy');}};
+  const result=f.createFullBackup(f.db,{...f.opts,expectedEarlyAccessToken:undefined,fs:port});
+  assert.equal(copies,2);assert.equal(result.manifest.settings,'invalid-at-source');assert.equal(fs.existsSync(path.join(f.dest,'settings.json')),false);
+  assert.equal(fs.readFileSync(path.join(f.dest,...files[1].relative.split('/')),'utf8'),'settled replacement');f.verify(f.dest);
+});

@@ -63,6 +63,7 @@ import {
   closeSync,
   copyFileSync,
   fsyncSync,
+  fstatSync,
   lstatSync,
   linkSync,
   mkdirSync,
@@ -224,6 +225,8 @@ export interface BackupFs {
   mkdir(path: string): void;
   /** Copies a regular file and flushes the copy to disk where the platform allows it. */
   copyFile(from: string, to: string): void;
+  /** EA copy: exclusive destination, bounded transfer and flush on the original descriptor. */
+  copyFileExclusive(from: string, to: string, maxBytes: number): void;
   /** Writes and flushes a small file. */
   writeFile(path: string, data: string): void;
   /** EA staging manifest: exclusively create, write and flush the same open descriptor. */
@@ -262,6 +265,32 @@ export const nodeBackupFs: BackupFs = {
   copyFile(from, to) {
     copyFileSync(from, to);
     fsyncPath(to);
+  },
+  copyFileExclusive(from, to, maxBytes) {
+    // Held stable-namespace candidate, not a native ownership lease. Never
+    // remove a path on error: its identity may no longer be ours.
+    const source = openSync(from, "r");
+    try {
+      const stat = fstatSync(source);
+      if (!stat.isFile() || stat.size > maxBytes) throw new Error("Early Access copy source refused");
+      const target = openSync(to, "wx");
+      try {
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        let total = 0;
+        for (;;) {
+          const n = readSync(source, buffer, 0, buffer.length, null);
+          if (n === 0) break;
+          total += n;
+          if (total > maxBytes) throw new Error("Early Access copy source exceeded its size limit");
+          writeFileSync(target, buffer.subarray(0, n));
+        }
+        fsyncSync(target);
+      } finally {
+        closeSync(target);
+      }
+    } finally {
+      closeSync(source);
+    }
   },
   writeFile(path, data) {
     writeFileSync(path, data, "utf8");
@@ -720,6 +749,7 @@ function takeAsset(
   name: string,
   source: string,
   target: string,
+  earlyAccess: boolean,
 ): MissingReason | null {
   const nameOk = kind === "frozen-logo" ? isFrozenAssetName(name) : isLiveLogoName(name);
   if (!nameOk) return "unsafe-name";
@@ -727,10 +757,11 @@ function takeAsset(
   if (!st) return "absent-at-source";
   if (st.kind !== "file") return "not-a-regular-file";
   if (st.size > LIMITS.assetBytes) return "too-large";
-  const copied = copyStable(fs, source, target);
+  const copied = copyStable(fs, source, target, earlyAccess, LIMITS.assetBytes);
   if (copied === null) return "changed-during-backup";
   // The COPY is what is checked: it is what the package will carry.
   if (kind === "frozen-logo" && frozenAssetNameFor(copied, extname(name)) !== name) {
+    if (earlyAccess) throw new BackupPackageError("CONTENT_ADDRESS_MISMATCH", "Early Access staged frozen logo content mismatch; retained for inspection");
     fs.removeTree(target);
     return "content-mismatch";
   }
@@ -752,7 +783,18 @@ const STABLE_COPY_ATTEMPTS = 3;
  * stores the live logo by NAME, with no hash, so a logo replaced whole between the snapshot and the
  * copy is indistinguishable from the original. That limit is stated, not hidden.
  */
-function copyStable(fs: BackupFs, source: string, target: string): string | null {
+function copyStable(fs: BackupFs, source: string, target: string, earlyAccess: boolean, maxBytes: number): string | null {
+  // Without a lease, a retry or cleanup of an existing EA staging name could
+  // overwrite or remove an object we no longer own. Refuse the package instead.
+  if (earlyAccess) {
+    const before = fs.sha256(source);
+    fs.copyFileExclusive(source, target, maxBytes);
+    const copy = fs.sha256(target);
+    const after = fs.sha256(source);
+    if (before !== copy || copy !== after)
+      throw new BackupPackageError("CREATE_FAILED", "Early Access copy changed during backup; staging retained for inspection");
+    return copy;
+  }
   for (let attempt = 0; attempt < STABLE_COPY_ATTEMPTS; attempt++) {
     const before = fs.sha256(source);
     fs.copyFile(source, target);
@@ -776,6 +818,7 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
   const migrations = opts.migrations ?? MIGRATIONS;
   if (fs.stat(opts.destDir)) throw new BackupPackageError("DESTINATION_EXISTS", "A backup already exists at that location");
 
+  const earlyAccess = opts.expectedEarlyAccessToken !== undefined;
   const staging = join(dirname(opts.destDir), `${basename(opts.destDir)}.partial-${randomBytes(6).toString("hex")}`);
   try {
     if (opts.expectedEarlyAccessToken !== undefined) assertEarlyAccessBackupIdentity(db, opts.expectedEarlyAccessToken);
@@ -815,7 +858,7 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
       fs.mkdir(join(staging, ...entryDir.split("/")));
       for (const name of [...names].sort()) {
         // takeAsset checks the name BEFORE it is joined to any path.
-        const reason = takeAsset(fs, kind, name, join(srcDir, name), join(staging, ...entryDir.split("/"), name));
+        const reason = takeAsset(fs, kind, name, join(srcDir, name), join(staging, ...entryDir.split("/"), name), earlyAccess);
         if (reason) missingAssets.push({ kind, name, reason });
         else add(`${entryDir}/${name}`, kind);
       }
@@ -828,7 +871,7 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
       const target = join(staging, SETTINGS_ENTRY);
       if (sStat.kind !== "file" || sStat.size > LIMITS.settingsBytes) {
         settings = "invalid-at-source";
-      } else if (copyStable(fs, settingsSrc, target) === null) {
+      } else if (copyStable(fs, settingsSrc, target, earlyAccess, LIMITS.settingsBytes) === null) {
         settings = "changed-during-backup";
       } else {
         // The COPY is validated, not the source: it is what the package carries.
@@ -842,6 +885,7 @@ export function createFullBackup(db: Db, opts: CreateFullBackupOptions): Created
           add(SETTINGS_ENTRY, "settings");
           settings = "included";
         } else {
+          if (earlyAccess) throw new BackupPackageError("SETTINGS_INVALID", "Early Access staged settings invalid; retained for inspection");
           fs.removeTree(target);
           settings = "invalid-at-source";
         }
