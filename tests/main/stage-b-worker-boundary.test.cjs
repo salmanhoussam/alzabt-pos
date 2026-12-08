@@ -8,7 +8,10 @@ const path = require('node:path');
 const probe = path.resolve(__dirname, '../../scripts/stage-b-worker-boundary-probe.ps1');
 function run(t, outputName, preexisting) {
   const rawRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'alzabt-boundary-test-'));
-  t.after(() => fs.rmSync(rawRoot, { recursive: true, force: true }));
+  let retain = false;
+  t.after(() => {
+    if (!retain) fs.rmSync(rawRoot, { recursive: true, force: true });
+  });
   const root = fs.realpathSync.native(rawRoot);
   const output = path.join(root, outputName);
   if (preexisting) fs.writeFileSync(output, 'synthetic-existing');
@@ -20,8 +23,14 @@ function run(t, outputName, preexisting) {
       "$raw = [IO.Path]::Combine($env:PROBE_RAW_ROOT, [IO.Path]::GetFileName($env:PROBE_OUTPUT))",
       "[ordered]@{rawRoot=$env:PROBE_RAW_ROOT; canonicalRoot=$env:RUNNER_TEMP; resolvedTemp=$temp; rawParentMatches=(([IO.Path]::GetDirectoryName($raw)).TrimEnd([char]92) -eq $temp); canonicalParentMatches=(([IO.Path]::GetDirectoryName($env:PROBE_OUTPUT)).TrimEnd([char]92) -eq $temp); nameMatches=([IO.Path]::GetFileName($env:PROBE_OUTPUT) -match '^alzabt-worker-result-[a-f0-9]{32}\\.json$'); outputExists=(Test-Path -LiteralPath $env:PROBE_OUTPUT)} | ConvertTo-Json -Compress"
     ].join('; ');
+    const diagnosticStart = performance.now();
     const diagnostic = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { env: {...env, PROBE_RAW_ROOT:rawRoot}, encoding:'utf8', timeout:60000 });
-    if (diagnostic.error) throw diagnostic.error;
+    console.log('BOUNDARY_PATH_DIAGNOSTIC elapsed_ms=' + Math.round(performance.now() - diagnosticStart) + ' error=' + (diagnostic.error?.code || 'none'));
+    if (diagnostic.error) {
+      retain = true;
+      console.log('BOUNDARY_FIXTURE_RETAINED ' + root);
+      throw diagnostic.error;
+    }
     assert.equal(diagnostic.status, 0, diagnostic.stderr);
     assert.doesNotMatch(diagnostic.stdout + diagnostic.stderr, /synthetic-secret-never-print/);
     console.log('Synthetic path diagnostic:', diagnostic.stdout.trim());
@@ -30,7 +39,19 @@ function run(t, outputName, preexisting) {
     assert.equal(facts.nameMatches, true, 'Fixture output name mismatch');
     assert.equal(facts.outputExists, false, 'Fixture output already exists');
   }
-  const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env, encoding: 'utf8', timeout: 45000 });
+  const probeStart = performance.now();
+  console.log('BOUNDARY_PROBE_BEGIN utc=' + new Date().toISOString());
+  const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env: {...env, ALZABT_BOUNDARY_TRACE:'1'}, encoding: 'utf8', timeout: 45000 });
+  // Preserve flushed phase markers on failure, not arbitrary child output.
+  const markers = (child.stderr || '').split(/\r?\n/).filter(line =>
+    /^BOUNDARY_PHASE utc=[0-9T:.Z+-]+ elapsed_ms=\d+ parent=\d+ child=\d+ phase=[a-z-]+ value=-?\d+$/.test(line));
+  for (const marker of markers) console.log(marker);
+  console.log('BOUNDARY_PROBE_END elapsed_ms=' + Math.round(performance.now() - probeStart) + ' error=' + (child.error?.code || 'none') + ' status=' + child.status + ' markers=' + markers.length);
+  if (child.error || (!preexisting && /^alzabt-worker-result-[a-f0-9]{32}\.json$/.test(outputName) && child.status !== 0)) {
+    // Refusal/timeout does not prove descendant termination or cleanup.
+    retain = true;
+    console.log('BOUNDARY_FIXTURE_RETAINED ' + root);
+  }
   if (child.error) throw child.error;
   assert.doesNotMatch(child.stdout + child.stderr, /synthetic-secret-never-print/);
   return { child, output, root };
@@ -38,6 +59,9 @@ function run(t, outputName, preexisting) {
 test('synthetic probe records same-account exposure, filtered child environment and scratch cleanup', t => {
   const { child, output, root } = run(t, 'alzabt-worker-result-' + 'a'.repeat(32) + '.json');
   assert.equal(child.status, 0, child.stderr);
+  for (const phase of ['script-start','child-start-end','wait-exited','stdout-read-end','stderr-read-end','cleanup-end','report-end']) {
+    assert.ok(child.stderr.includes('phase=' + phase + ' value=0'), 'Missing successful phase: ' + phase);
+  }
   const raw = fs.readFileSync(output, 'utf8');
   assert.doesNotMatch(raw, /synthetic-secret-never-print/);
   const report = JSON.parse(raw);
