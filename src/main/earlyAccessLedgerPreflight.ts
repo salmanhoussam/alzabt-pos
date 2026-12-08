@@ -12,8 +12,15 @@
  *   4. observe the live set again; any change refuses;
  *   5. open ONLY the staged copy (SQLite rebuilds its own state there), run quick_check, compare the
  *      ledger token;
- *   6. remove only the objects this run created, one by one; anything uncertain is retained and
- *      reported, and the preflight fails closed.
+ *   6. NEVER delete staging (WP-SQ1-R1, 2026-12-09). Node has no identity-bound unlink: a name, a
+ *      regular-file status, a single link count or an lstat identity read just before unlink does not
+ *      prove that the object being removed is the one this run created (it can be replaced between
+ *      the check and the unlink). Until an agreed identity-bound cleanup primitive exists, staging is
+ *      RETAINED on every non-fresh run, success or refusal, and reported by name, kind, size and
+ *      origin only (never contents or hashes). An unrecognised or changed staging state refuses.
+ *      Consequences (owner decision D-SQ1-R1, open): one full ledger copy (+ WAL, + whatever SQLite
+ *      leaves) accumulates per non-fresh start under the lock directory; disk use grows; the copies
+ *      are sensitive ledger data protected only like the profile itself.
  *
  * NOT claimed (still open): this is not a kernel lease or an atomic snapshot. The before/after
  * checks reduce uncertainty, they do not exclude a writer between them. A valid token plus
@@ -24,7 +31,7 @@ import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync, constants, copyFileSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, realpathSync, rmdirSync, unlinkSync, type BigIntStats,
+  readSync, realpathSync, type BigIntStats,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import type { EarlyAccessAdmission } from "./earlyAccessProfileAdmission";
@@ -36,11 +43,23 @@ type Suffix = (typeof SUFFIXES)[number];
 const STAGED = "ledger.sqlite";
 
 export class EarlyAccessPreflightRefusal extends Error {
-  constructor(readonly reason: string, readonly retained?: string) {
+  constructor(readonly reason: string, readonly retained?: string, readonly report?: StagingReport) {
     super(`Early Access ledger preflight refused: ${reason}${retained ? `; staging retained at ${retained}` : ""}`);
     this.name = "EarlyAccessPreflightRefusal";
   }
 }
+
+/**
+ * What is left in a retained staging directory: names, kinds, sizes and origin only. Never contents
+ * or hashes. `origin` is what this run can say, not proof of ownership:
+ *   "copied"  — a file this run copied, whose path-read identity still matches the one recorded right
+ *               after the copy (path-based, NOT an atomic ownership guarantee);
+ *   "sqlite"  — a sidecar name SQLite may create when it opens the staged copy (-wal if none was
+ *               copied, -shm, -journal); its creator is not recorded by this run;
+ *   "unknown" — anything else, or a copied name whose identity changed.
+ */
+export interface StagingEntry { name: string; kind: "file" | "directory" | "link" | "other"; size?: string; origin: "copied" | "sqlite" | "unknown" }
+export interface StagingReport { staging: string; consistent: boolean; entries: StagingEntry[] }
 
 export interface StagedDb { quickCheck(): string; assertToken(token: string): void; close(): void }
 
@@ -52,8 +71,6 @@ export interface PreflightFs {
   copyExclusive(source: string, destination: string): void;
   realpath(path: string): string;
   readdir(path: string): string[];
-  unlink(path: string): void;
-  rmdir(path: string): void;
   openStaged(path: string): StagedDb;
   newName(): string;
 }
@@ -69,8 +86,6 @@ export const nodePreflightFs: PreflightFs = {
   copyExclusive: (s, d) => copyFileSync(s, d, constants.COPYFILE_EXCL),
   realpath: (p) => realpathSync.native(p),
   readdir: (p) => readdirSync(p),
-  unlink: (p) => unlinkSync(p),
-  rmdir: (p) => rmdirSync(p),
   openStaged: (p) => {
     const db = new Database(p, { fileMustExist: true });
     return {
@@ -120,30 +135,47 @@ function plainDirectory(fs: PreflightFs, path: string): void {
   if (resolve(fs.realpath(path)).toLowerCase() !== resolve(path).toLowerCase()) refuse(`aliased path: ${path}`);
 }
 
-/** Remove only what this run may have created. Returns false (and touches nothing more) on any doubt. */
-function cleanStaging(fs: PreflightFs, staging: string): boolean {
+/** Path identity of an object, as lstat reports it. */
+const identityOf = (s: BigIntStats) => `${s.dev}:${s.ino}:${s.birthtimeNs}`;
+
+/**
+ * Inspect (never modify) a staging directory this run created. `created` maps each name this run
+ * copied to the identity recorded right after its copy; `directory` is the identity recorded right
+ * after mkdir. consistent=false means the state is unrecognised or changed: the caller refuses.
+ */
+function inspectStaging(fs: PreflightFs, staging: string, directory: string | undefined, created: ReadonlyMap<string, string>): StagingReport {
+  const report: StagingReport = { staging, consistent: true, entries: [] };
   try {
-    plainDirectory(fs, staging);
-    const allowed = new Set(SUFFIXES.map((s) => STAGED + s));
-    const entries = fs.readdir(staging);
-    if (entries.some((e) => !allowed.has(e))) return false;
-    for (const e of entries) {
-      const s = fs.lstat(join(staging, e));
-      if (!s.isFile() || s.isSymbolicLink() || s.nlink !== 1n) return false;
+    const d = fs.lstat(staging);
+    if (!d.isDirectory() || d.isSymbolicLink() || directory === undefined || identityOf(d) !== directory) report.consistent = false;
+    if (resolve(fs.realpath(staging)).toLowerCase() !== resolve(staging).toLowerCase()) report.consistent = false;
+    if (!report.consistent) return report; // do not list through a directory that is not the one created
+    const sqliteNames = new Set([STAGED + "-shm", STAGED + "-journal", ...(created.has(STAGED + "-wal") ? [] : [STAGED + "-wal"])]);
+    for (const name of fs.readdir(staging).sort()) {
+      const s = fs.lstat(join(staging, name));
+      const kind: StagingEntry["kind"] = s.isSymbolicLink() ? "link" : s.isDirectory() ? "directory" : s.isFile() ? "file" : "other";
+      const plain = kind === "file" && s.nlink === 1n;
+      const origin: StagingEntry["origin"] = plain && created.get(name) === identityOf(s) ? "copied" : plain && sqliteNames.has(name) ? "sqlite" : "unknown";
+      report.entries.push({ name, kind, ...(kind === "file" ? { size: String(s.size) } : {}), origin });
+      if (origin === "unknown") report.consistent = false;
     }
-    for (const e of entries) fs.unlink(join(staging, e));
-    fs.rmdir(staging);
-    return true;
-  } catch { return false; }
+    // The copied ledger must still be the copied object. A copied -wal may be gone: SQLite checkpoints
+    // and removes it when the staged connection closes.
+    if (!report.entries.some((e) => e.name === STAGED && e.origin === "copied")) report.consistent = false;
+    if (created.has(STAGED + "-wal") && report.entries.some((e) => e.name === STAGED + "-wal" && e.origin !== "copied")) report.consistent = false;
+  } catch { report.consistent = false; }
+  return report;
 }
 
 /**
  * Refuses (throws EarlyAccessPreflightRefusal, or the token refusal) without SQLite ever opening a
  * live file. `lockDirectory` must be the admitted protocol-2 lock directory, with the lock held.
+ * Returns the RETAINED staging report on success (undefined for a fresh admission, which stages
+ * nothing). Nothing here deletes, renames or truncates anything, in staging or elsewhere.
  */
 export function preflightEarlyAccessLedgerSnapshot(ledgerPath: string, admission: EarlyAccessAdmission, lockDirectory: string,
-  fs: PreflightFs = nodePreflightFs): void {
-  if (admission.fresh) return;
+  fs: PreflightFs = nodePreflightFs): StagingReport | undefined {
+  if (admission.fresh) return undefined;
   const before = observeLedgerSet(ledgerPath, fs);
   if (!before[""].present) refuse("ledger missing");
   if (before["-journal"].present) refuse("unexpected rollback journal");
@@ -154,13 +186,20 @@ export function preflightEarlyAccessLedgerSnapshot(ledgerPath: string, admission
   const staging = join(lockDirectory, fs.newName());
   try { fs.mkdir(staging); }
   catch (err) { refuse((err as NodeJS.ErrnoException).code === "EEXIST" ? "staging collision" : "staging could not be created"); }
+  let directory: string | undefined;
+  const created = new Map<string, string>();
   let failure: unknown;
   try {
     plainDirectory(fs, staging);
+    directory = identityOf(fs.lstat(staging));
     const staged = join(staging, STAGED);
+    const copy = (source: string, name: string) => {
+      fs.copyExclusive(source, join(staging, name));
+      created.set(name, identityOf(fs.lstat(join(staging, name))));
+    };
     try {
-      fs.copyExclusive(ledgerPath, staged);
-      if (before["-wal"].present) fs.copyExclusive(ledgerPath + "-wal", staged + "-wal");
+      copy(ledgerPath, STAGED);
+      if (before["-wal"].present) copy(ledgerPath + "-wal", STAGED + "-wal");
     } catch (err) { if (err instanceof EarlyAccessPreflightRefusal) throw err; refuse("copy failed"); }
     const after = observeLedgerSet(ledgerPath, fs);
     if (JSON.stringify(after) !== JSON.stringify(before)) refuse("live ledger or sidecars changed during copy");
@@ -174,10 +213,12 @@ export function preflightEarlyAccessLedgerSnapshot(ledgerPath: string, admission
       db.assertToken(admission.ledgerToken);
     } finally { db.close(); }
   } catch (err) { failure = err; }
-  if (!cleanStaging(fs, staging)) {
-    // Fail closed and keep the evidence: copies are sensitive ledger data, reported by path.
-    const reason = failure instanceof Error ? `${failure.message}; staging cleanup uncertain` : "staging cleanup uncertain";
-    throw new EarlyAccessPreflightRefusal(reason, staging);
+  // Retained in every case (WP-SQ1-R1). Reported by name, kind, size and origin only.
+  const report = inspectStaging(fs, staging, directory, created);
+  if (failure) {
+    const reason = failure instanceof EarlyAccessPreflightRefusal ? failure.reason : failure instanceof Error ? failure.message : String(failure);
+    throw Object.assign(new EarlyAccessPreflightRefusal(reason, staging, report), { cause: failure });
   }
-  if (failure) throw failure;
+  if (!report.consistent) throw new EarlyAccessPreflightRefusal("staging changed or unrecognised after validation", staging, report);
+  return report;
 }

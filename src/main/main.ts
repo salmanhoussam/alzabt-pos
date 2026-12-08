@@ -1074,7 +1074,12 @@ function startTill(): void {
   const earlyLedgerId = earlyAdmission ? reserveEarlyAccessLedger(earlyAdmission, plan.ledgerPath, plan.existing) : undefined;
   // WP-SQ1: never let SQLite open a live file before the token is verified on a staged copy.
   // Staging lives under the protocol-2 lock directory (held by this process), never in the profile.
-  if (earlyAdmission) preflightEarlyAccessLedgerSnapshot(plan.ledgerPath, earlyAdmission, admitEarlyAccessLockDirectory(dirname(earlyAdmission.profile)));
+  // WP-SQ1-R1: staging is never deleted automatically; it is retained and reported (names, kinds,
+  // sizes, origin; never contents) until an agreed identity-bound cleanup primitive exists.
+  if (earlyAdmission) {
+    const retained = preflightEarlyAccessLedgerSnapshot(plan.ledgerPath, earlyAdmission, admitEarlyAccessLockDirectory(dirname(earlyAdmission.profile)));
+    if (retained) log.warn("ea-preflight-staging-retained", { staging: basename(retained.staging), entries: retained.entries });
+  }
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
   const restoreLock = new RestoreLock(() => existsSync(join(userData, RESTORE_DIR, JOURNAL_FILE)));
