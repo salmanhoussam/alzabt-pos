@@ -144,11 +144,12 @@ test('ordinary backup retains retry and incomplete-settings behavior',t=>{
 });
 
 // Inject faults at the actual node:fs descriptor operations, not BackupFs.copyFileExclusive.
-// Only the synthetic settings transfer is targeted; hashing and SQLite use their real paths.
+// Target a multi-chunk live logo: settings are capped at one 64 KiB copy chunk.
+// Hashing and SQLite retain their real paths.
 for (const fault of ['partial-write','read-error','write-error','fsync-error','source-change']) {
-  test('EA exclusive settings copy retains actual staged bytes on '+fault, t => {
+  test('EA exclusive live logo copy retains actual staged bytes on '+fault, t => {
     const chunk=64*1024;
-    const original=Buffer.from(JSON.stringify({language:'ar',padding:'a'.repeat(chunk+4096)}));
+    const original=Buffer.alloc(chunk+4096,0x61);
     const changed=Buffer.from(original);
     changed[chunk+10]=0x62;
     let sourcePath,sourceFd,targetFd,targetPath,targetIdentity;
@@ -159,7 +160,7 @@ for (const fault of ['partial-write','read-error','write-error','fsync-error','s
       openSync(file,flags,...args){
         const fd=fs.openSync(file,flags,...args);
         if(file===sourcePath&&flags==='r'&&!targetPath)sourceFd=fd;
-        if(typeof file==='string'&&flags==='wx'&&path.basename(file)==='settings.json'){
+        if(typeof file==='string'&&flags==='wx'&&path.basename(file)==='shop.png'){
           assert.ok(sourceFd!==undefined,'copy source opened first');
           assert.equal(targetPath,undefined,'no retry of exclusive destination');
           targetFd=fd;targetPath=file;targetIdentity=identity(file);active=true;
@@ -200,17 +201,19 @@ for (const fault of ['partial-write','read-error','write-error','fsync-error','s
       },
     };
     const f=fixture(t,overrides);
-    sourcePath=path.join(f.opts.userDataDir,'settings.json');
-    fs.writeFileSync(sourcePath,original,{flag:'wx'});
+    const files=seedPackageFiles(f);
+    sourcePath=files[1].source;
+    assert.ok(original.length>chunk&&original.length<=f.LIMITS.assetBytes,'fixture must admit multiple copy chunks');
+    fs.writeFileSync(sourcePath,original);
     const originalIdentity=identity(sourcePath);
     let failure;
     try{f.build();}catch(e){failure=e;}
-    assert.equal(hits,1,'exact fault seam reached once');
+    assert.equal(hits,1,'exact fault seam reached once; reads='+reads+' writes='+writes+' target='+String(targetPath)+' failure='+String(failure));
     assert.ok(failure instanceof f.BackupPackageError,'must refuse package');
     assert.match(failure.message,fault==='source-change'?/copy changed during backup/:new RegExp('synthetic copy '+fault));
     assert.equal(fs.existsSync(f.dest),false);
     const stages=f.stages();assert.equal(stages.length,1);
-    assert.equal(targetPath,path.join(stages[0],'settings.json'));
+    assert.equal(targetPath,path.join(stages[0],...files[1].relative.split('/')));
     assert.equal(identity(targetPath),targetIdentity,'same staged object retained');
     assert.deepEqual([...closed].sort(),['source','target'],'both transfer descriptors closed');
     assert.equal(fs.existsSync(path.join(stages[0],'ledger.sqlite')),true);
