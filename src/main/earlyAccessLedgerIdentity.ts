@@ -4,10 +4,16 @@ import type { EarlyAccessAdmission } from "./earlyAccessProfileAdmission";
 
 const REFUSED = "Early Access ledger identity refused";
 
+/** Only the completed identity-row comparison below emits this typed refusal.
+ * Query/open/close errors remain distinct even when their messages match REFUSED. */
+export class EarlyAccessLedgerTokenRefusal extends Error {
+  constructor() { super(REFUSED); }
+}
+
 /** Read-only query; no fallback, adoption or implicit creation. */
 export function assertEarlyAccessLedgerToken(db: Db, token: string): void {
   const rows = db.prepare("SELECT id, token FROM early_access_ledger_identity").all() as Array<{ id: number | bigint; token: string }>;
-  if (rows.length !== 1 || Number(rows[0]?.id) !== 1 || rows[0]?.token !== token) throw Error(REFUSED);
+  if (rows.length !== 1 || Number(rows[0]?.id) !== 1 || rows[0]?.token !== token) throw new EarlyAccessLedgerTokenRefusal();
 }
 
 /** Do not let a fresh reservation adopt an unexpected SQLite schema. */

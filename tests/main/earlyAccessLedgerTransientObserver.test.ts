@@ -21,7 +21,10 @@
  * verified (accepted = a consistent retained-staging report returned; refused = the exact token
  * refusal thrown, staging retained); any other outcome fails the case. Negative controls prove an
  * early refusal, an I/O or SQLite failure, or a wrongly typed error cannot pass. A watcher 'error'
- * event makes the observation inconclusive. Main-ledger in-place notification counts are logged
+ * event makes the observation inconclusive. R2c additionally requires the actual typed identity
+ * comparison refusal, its exact cause and verified check/close phases, and restores case-specific
+ * control predicates. These are empirical observations, not complete kernel event coverage.
+ * Main-ledger in-place notification counts are logged
  * observations, not asserted invariants.
  *
  * Not claimed: directory notifications do not report opens, reads, locks or memory-mapped access of
@@ -35,11 +38,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EarlyAccessAdmission } from "../../src/main/earlyAccessProfileAdmission";
+import { assertEarlyAccessLedgerToken, EarlyAccessLedgerTokenRefusal } from "../../src/main/earlyAccessLedgerIdentity";
 import {
-  EarlyAccessPreflightRefusal, nodePreflightFs, preflightEarlyAccessLedgerSnapshot, type PreflightFs, type StagingReport,
+  EarlyAccessPreflightRefusal, nodePreflightFs, preflightEarlyAccessLedgerSnapshot, PREFLIGHT_STAGING_PREFIX, type PreflightFs, type StagingReport,
 } from "../../src/main/earlyAccessLedgerPreflight";
 
 const BETTER_SQLITE3 = createRequire(join(process.cwd(), "package.json")).resolve("better-sqlite3");
@@ -131,27 +135,105 @@ async function observe(dir: string, operation: () => unknown): Promise<Observati
   } finally { w.close(); }
 }
 
-/**
- * The intended outcome of each labelled case:
- *   completed     — the operation returned (the JavaScript control);
- *   accepted      — the preflight RETURNED a consistent retained-staging report;
- *   refused-token — the preflight THREW EarlyAccessPreflightRefusal whose reason is exactly the
- *                   ledger token refusal, with its staging retained.
- * Anything else — an early refusal for another reason, an I/O or SQLite error, an unexpected
- * return — is "unexpected" and never counts as evidence.
- */
+/** The witness delegates to the real staged adapter; it does not replace its token check. */
+interface StagedWitness {
+  opens: number;
+  stagedPath?: string;
+  checks: number;
+  quickCheckOk: boolean;
+  tokenCalls: number;
+  tokenArgument?: string;
+  tokenOutcome?: Outcome;
+  closes: number;
+  closeCompleted: boolean;
+}
+interface ObservedCase {
+  live: string;
+  run: () => unknown;
+  lock?: string;
+  requestedToken?: string;
+  witness?: StagedWitness;
+}
+
+function witnessedPreflight(live: string, lock: string, ledger: string, token: string, fs: PreflightFs): ObservedCase {
+  const witness: StagedWitness = { opens: 0, checks: 0, quickCheckOk: false, tokenCalls: 0, closes: 0, closeCompleted: false };
+  const observed: PreflightFs = { ...fs, openStaged: (p) => {
+    witness.opens++;
+    witness.stagedPath = p;
+    const db = fs.openStaged(p);
+    return {
+      quickCheck: () => { witness.checks++; const result = db.quickCheck(); witness.quickCheckOk = result === "ok"; return result; },
+      assertToken: (t) => {
+        witness.tokenCalls++;
+        witness.tokenArgument = t;
+        try { db.assertToken(t); witness.tokenOutcome = { kind: "returned", value: undefined }; }
+        catch (error) { witness.tokenOutcome = { kind: "threw", error }; throw error; }
+      },
+      close: () => { witness.closes++; db.close(); witness.closeCompleted = true; },
+    };
+  } };
+  return { live, lock, requestedToken: token, witness, run: () => preflightEarlyAccessLedgerSnapshot(ledger, admission(token), lock, observed) };
+}
+
+/** Validate the returned report, not just its two headline fields. No ownership guarantee. */
+function consistentRetainedReport(value: unknown, c: ObservedCase): value is StagingReport {
+  if (typeof value !== "object" || value === null || !c.lock || !c.witness?.stagedPath) return false;
+  const r = value as Partial<StagingReport>;
+  if (typeof r.staging !== "string" || r.consistent !== true || !Array.isArray(r.entries)
+    || dirname(r.staging) !== c.lock || !basename(r.staging).startsWith(PREFLIGHT_STAGING_PREFIX)
+    || join(r.staging, "ledger.sqlite") !== c.witness.stagedPath) return false;
+  const allowed = new Set(["ledger.sqlite", "ledger.sqlite-wal", "ledger.sqlite-shm", "ledger.sqlite-journal"]);
+  const names = new Set<string>();
+  for (const e of r.entries) {
+    if (!e || !allowed.has(e.name) || names.has(e.name) || e.kind !== "file"
+      || typeof e.size !== "string" || !/^\d+$/.test(e.size)
+      || (e.name === "ledger.sqlite" ? e.origin !== "copied"
+        : e.name === "ledger.sqlite-wal" ? !["copied", "sqlite"].includes(e.origin) : e.origin !== "sqlite")) return false;
+    names.add(e.name);
+  }
+  if (!names.has("ledger.sqlite")) return false;
+  // Compare the reported names/sizes against the retained synthetic objects after completion.
+  // This is an observation, not a race-free filesystem or ownership assertion.
+  try {
+    const d = lstatSync(r.staging);
+    return d.isDirectory() && !d.isSymbolicLink()
+      && JSON.stringify(readdirSync(r.staging).sort()) === JSON.stringify([...names].sort())
+      && r.entries.every((e) => {
+        const st = lstatSync(join(r.staging!, e.name), { bigint: true });
+        return st.isFile() && !st.isSymbolicLink() && st.nlink === 1n && String(st.size) === e.size;
+      });
+  } catch { return false; }
+}
+
 type Expected = "completed" | "accepted" | "refused-token";
 type Verdict = "accepted" | "refused" | "completed" | "unexpected";
-function classify(o: Observation, expected: Expected): Verdict {
+function classify(o: Observation, expected: Expected, c: ObservedCase): Verdict {
   const out = o.outcome;
   if (!out) return "unexpected";
   if (expected === "completed") return out.kind === "returned" ? "completed" : "unexpected";
+  const w = c.witness;
+  if (!w || w.opens !== 1 || w.checks !== 1 || !w.quickCheckOk || w.tokenCalls !== 1
+    || w.tokenArgument !== c.requestedToken || w.closes !== 1 || !w.closeCompleted) return "unexpected";
   if (expected === "accepted") {
-    const r = out.kind === "returned" ? (out.value as StagingReport | undefined) : undefined;
-    return r && typeof r.staging === "string" && r.consistent === true ? "accepted" : "unexpected";
+    return w.tokenOutcome?.kind === "returned" && out.kind === "returned"
+      && consistentRetainedReport(out.value, c) ? "accepted" : "unexpected";
   }
   const e = out.kind === "threw" ? out.error : undefined;
-  return e instanceof EarlyAccessPreflightRefusal && e.reason === TOKEN_REFUSAL && typeof e.retained === "string" ? "refused" : "unexpected";
+  const tokenError = w.tokenOutcome?.kind === "threw" ? w.tokenOutcome.error : undefined;
+  return c.requestedToken !== TOKEN && tokenError instanceof EarlyAccessLedgerTokenRefusal
+    && e instanceof EarlyAccessPreflightRefusal && e.reason === TOKEN_REFUSAL
+    && (e as Error & { cause?: unknown }).cause === tokenError
+    && typeof e.retained === "string" && consistentRetainedReport(e.report, c) && e.retained === e.report.staging
+    ? "refused" : "unexpected";
+}
+
+// Restore the original case-specific predicates: a journal-only notification is not a control hit;
+// the JavaScript create/remove control needs a WAL rename notification, not a change notification.
+type Detection = "js-wal-rename" | "sqlite-wal-shm" | false;
+function detectsControl(events: string[], detection: Detection): boolean {
+  if (detection === "js-wal-rename") return events.includes(`rename:${LEDGER}-wal`);
+  if (detection === "sqlite-wal-shm") return events.some((e) => e.endsWith("-wal") || e.endsWith("-shm"));
+  return false;
 }
 
 interface Tally { accepted: number; refused: number; completed: number; unexpected: number; verified: number; detected: number; endStateMissed: number; ledgerChanges: number[] }
@@ -162,19 +244,20 @@ interface Tally { accepted: number; refused: number; completed: number; unexpect
  * any unexpected outcome. `mustDetect` = negative control (sidecar events required); otherwise the
  * subject (no live name events, unchanged end state).
  */
-async function runCase(label: string, n: number, expected: Expected, mustDetect: boolean,
-  make: () => { live: string; run: () => unknown }): Promise<Tally> {
+async function runCase(label: string, n: number, expected: Expected, mustDetect: Detection,
+  make: () => ObservedCase): Promise<Tally> {
   const t: Tally = { accepted: 0, refused: 0, completed: 0, unexpected: 0, verified: 0, detected: 0, endStateMissed: 0, ledgerChanges: [] };
   for (let i = 0; i < n; i++) {
-    const { live, run } = make();
+    const c = make();
+    const { live, run } = c;
     const before = inventory(live);
     const o = await observe(live, run);
     expect(o.conclusive, `${label} #${i}: ${o.reason}`).toBe(true);
-    const v = classify(o, expected);
+    const v = classify(o, expected, c);
     t[v]++;
     const endUnchanged = JSON.stringify(inventory(live)) === JSON.stringify(before);
     if (endUnchanged) t.endStateMissed++;
-    const sawSidecar = o.nameEvents.some((e) => /-(wal|shm|journal)$/.test(e));
+    const sawSidecar = detectsControl(o.nameEvents, mustDetect);
     if (sawSidecar) t.detected++;
     if (!mustDetect) {
       expect(o.nameEvents, `${label} #${i}`).toEqual([]);
@@ -183,7 +266,7 @@ async function runCase(label: string, n: number, expected: Expected, mustDetect:
     t.ledgerChanges.push(o.ledgerChangeEvents);
     if (v !== "unexpected") t.verified++;
   }
-  console.log(`[R2b] ${label}: accepted=${t.accepted} refused=${t.refused} completed=${t.completed} unexpected=${t.unexpected}`
+  console.log(`[R2c] ${label}: accepted=${t.accepted} refused=${t.refused} completed=${t.completed} unexpected=${t.unexpected}`
     + ` verified=${t.verified}/${n}${mustDetect ? ` detected=${t.detected}/${n} end-state-missed=${t.endStateMissed}/${n}` : ""}`
     + ` main-ledger-change-notifications=${JSON.stringify(t.ledgerChanges)}`);
   expect(t.unexpected, `${label}: unexpected outcomes`).toBe(0);
@@ -205,12 +288,12 @@ const m1 = (ledger: string, mode: "writable" | "readonly"): PreflightFs => ({ ..
 
 const preflightCase = (kind: "clean" | "abrupt", token: string, fs?: PreflightFs) => () => {
   const { live, lock, ledger } = setup(kind);
-  return { live, run: () => preflightEarlyAccessLedgerSnapshot(ledger, admission(token), lock, fs ?? nodePreflightFs) };
+  return witnessedPreflight(live, lock, ledger, token, fs ?? nodePreflightFs);
 };
 
 describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout: R2_BUDGET_MS }, () => {
   it(`negative control (JavaScript): a -wal created and removed inside the window is detected ${REPEAT}/${REPEAT}`, async () => {
-    const t = await runCase("JS create-and-remove -wal", REPEAT, "completed", true, () => {
+    const t = await runCase("JS create-and-remove -wal", REPEAT, "completed", "js-wal-rename", () => {
       const { live, ledger } = setup("clean");
       return { live, run: () => { writeFileSync(ledger + "-wal", ""); unlinkSync(ledger + "-wal"); } };
     });
@@ -219,9 +302,9 @@ describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout:
 
   for (const mode of ["writable", "readonly"] as const) {
     it(`negative control (native SQLite, M1 ${mode} live open, clean ledger): -wal/-shm events detected ${REPEAT}/${REPEAT}`, async () => {
-      const t = await runCase(`M1 ${mode}, clean ledger`, REPEAT, "accepted", true, () => {
+      const t = await runCase(`M1 ${mode}, clean ledger`, REPEAT, "accepted", "sqlite-wal-shm", () => {
         const { live, lock, ledger } = setup("clean");
-        return { live, run: () => preflightEarlyAccessLedgerSnapshot(ledger, admission(), lock, m1(ledger, mode)) };
+        return witnessedPreflight(live, lock, ledger, TOKEN, m1(ledger, mode));
       });
       // The point of R2: for the writable mutant the end-state detector alone misses it.
       if (mode === "writable") expect(t.endStateMissed).toBe(REPEAT);
@@ -244,13 +327,95 @@ describe("WP-SQ1-R2b: an unexpected operation outcome cannot produce a passing o
         .rejects.toThrow(/unexpected outcomes/);
     });
   }
-  it("a non-refusal exception (plain Error) labelled refused FAILS, and a refusal labelled accepted FAILS", async () => {
+  it("a non-refusal exception (plain Error) labelled refused FAILS", async () => {
     await expect(runCase("NEGATIVE plain Error, labelled refused", 1, "refused-token", false, () => {
       const { live } = setup("clean");
-      return { live, run: () => { throw new Error(TOKEN_REFUSAL); } }; // right words, wrong type: still unexpected
+      return { live, run: () => { throw new Error(TOKEN_REFUSAL); } }; // right words, wrong source
     })).rejects.toThrow(/unexpected outcomes/);
+  });
+  it("a real token refusal labelled accepted FAILS independently", async () => {
     await expect(runCase("NEGATIVE token refusal, labelled accepted", 1, "accepted", false, preflightCase("clean", "foreign")))
       .rejects.toThrow(/unexpected outcomes/);
+  });
+
+  for (const phase of ["quickCheck", "assertToken", "close-valid-token", "close-masks-token-refusal"] as const) {
+    it(`wrapped same-message ${phase} error labelled refused FAILS`, async () => {
+      const injected = new Error(TOKEN_REFUSAL);
+      const fs: PreflightFs = { ...nodePreflightFs, openStaged: (p) => {
+        const db = nodePreflightFs.openStaged(p);
+        return {
+          quickCheck: () => { if (phase === "quickCheck") throw injected; return db.quickCheck(); },
+          assertToken: (t) => { if (phase === "assertToken") throw injected; db.assertToken(t); },
+          close: () => { db.close(); if (phase.startsWith("close-")) throw injected; },
+        };
+      } };
+      const make = preflightCase("clean", phase === "close-valid-token" ? TOKEN : "foreign", fs);
+      let wrapped: unknown;
+      let actual: ObservedCase | undefined;
+      await expect(runCase(`NEGATIVE wrapped ${phase}`, 1, "refused-token", false, () => {
+        const c = make(); actual = c;
+        const original = c.run;
+        return { ...c, run: () => {
+          try { return original(); } catch (error) { wrapped = error; throw error; }
+        } };
+      })).rejects.toThrow(/unexpected outcomes/);
+      // Check OUTSIDE the observed operation: a failed assertion inside it would itself be an
+      // unexpected error and could make this negative control appear to pass for the wrong reason.
+      expect(wrapped).toBeInstanceOf(EarlyAccessPreflightRefusal);
+      const e = wrapped as EarlyAccessPreflightRefusal & { cause?: unknown };
+      expect(e.reason).toBe(TOKEN_REFUSAL);
+      expect(e.cause).toBe(injected);
+      expect(consistentRetainedReport(e.report, actual!)).toBe(true);
+      expect(actual?.witness?.opens).toBe(1);
+      expect(actual?.witness?.checks).toBe(1);
+      expect(actual?.witness?.tokenCalls).toBe(phase === "quickCheck" ? 0 : 1);
+      expect(actual?.witness?.closes).toBe(1);
+      expect(actual?.witness?.closeCompleted).toBe(!phase.startsWith("close-"));
+      if (phase === "close-masks-token-refusal") {
+        const t = actual?.witness?.tokenOutcome;
+        expect(t?.kind).toBe("threw");
+        expect(t?.kind === "threw" ? t.error : undefined).toBeInstanceOf(EarlyAccessLedgerTokenRefusal);
+      }
+    });
+  }
+
+});
+
+describe("WP-SQ1-R2c: refusal provenance and control specificity", () => {
+  it("the real identity comparison emits a typed refusal; a matching query error retains its own identity", () => {
+    const { ledger } = setup("clean");
+    const db = new Database(ledger, { fileMustExist: true });
+    try {
+      const real = db as unknown as Parameters<typeof assertEarlyAccessLedgerToken>[0];
+      expect(() => assertEarlyAccessLedgerToken(real, TOKEN)).not.toThrow();
+      expect(() => assertEarlyAccessLedgerToken(real, "foreign")).toThrow(EarlyAccessLedgerTokenRefusal);
+      const queryError = new Error(TOKEN_REFUSAL);
+      const broken = { prepare: () => ({ all: () => { throw queryError; } }) } as unknown as typeof real;
+      let error: unknown;
+      try { assertEarlyAccessLedgerToken(broken, "foreign"); } catch (e) { error = e; }
+      expect(error).toBe(queryError);
+      expect(error).not.toBeInstanceOf(EarlyAccessLedgerTokenRefusal);
+    } finally { db.close(); }
+  });
+  it("a two-field report is not acceptance evidence even after a real successful preflight", () => {
+    const c = preflightCase("clean", TOKEN)();
+    const report = c.run();
+    const o: Observation = { conclusive: true, nameEvents: [], ledgerChangeEvents: 0, outcome: { kind: "returned", value: report } };
+    expect(classify(o, "accepted", c)).toBe("accepted");
+    const r = report as StagingReport;
+    const incomplete = { staging: r.staging, consistent: true };
+    expect(classify({ ...o, outcome: { kind: "returned", value: incomplete } }, "accepted", c)).toBe("unexpected");
+    expect(classify({ ...o, outcome: { kind: "returned", value: { ...r, entries: [] } } }, "accepted", c)).toBe("unexpected");
+  });
+  it("journal-only or WAL-change-only events cannot satisfy the JavaScript rename control", () => {
+    expect(detectsControl([`rename:${LEDGER}-journal`], "js-wal-rename")).toBe(false);
+    expect(detectsControl([`change:${LEDGER}-wal`], "js-wal-rename")).toBe(false);
+    expect(detectsControl([`rename:${LEDGER}-wal`], "js-wal-rename")).toBe(true);
+  });
+  it("journal-only events cannot satisfy either SQLite control", () => {
+    expect(detectsControl([`rename:${LEDGER}-journal`], "sqlite-wal-shm")).toBe(false);
+    expect(detectsControl([`change:${LEDGER}-shm`], "sqlite-wal-shm")).toBe(true);
+    expect(detectsControl([`rename:${LEDGER}-wal`], "sqlite-wal-shm")).toBe(true);
   });
 });
 
