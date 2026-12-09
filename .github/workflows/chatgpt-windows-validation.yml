@@ -11,7 +11,7 @@ permissions:
   id-token: none
 jobs:
   validation:
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '8cc72960e7832014422b155ad0ac7b9f1b2da8c1' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '64f4ed75ac8bf3f7331fedce733b108ad993dd35' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 120
     defaults:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 14
           persist-credentials: false
       - name: Bind exact validation checkpoint
         env:
@@ -32,8 +32,11 @@ jobs:
           New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:GITHUB_SHA) { throw 'Checkout/workflow mismatch' }
-          if ((git rev-parse HEAD^).Trim() -cne '8cc72960e7832014422b155ad0ac7b9f1b2da8c1') { throw 'Unexpected parent' }
-          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne '8c1a1875365e7a5150b393ba313980772e57711b') { throw 'Unexpected parent tree' }
+          if ((git rev-parse HEAD^).Trim() -cne '7b69a6208decafdac806e4283d44fb4a6bedf899') { throw 'Unexpected parent' }
+          if ((git rev-parse 'HEAD~1^{tree}').Trim() -cne '14c1268bff444d4dec5338a2cce6ad0f3692f6bd') { throw 'Unexpected parent tree' }
+          git merge-base --is-ancestor '64f4ed75ac8bf3f7331fedce733b108ad993dd35' HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected integration ancestry' }
+          if ((git rev-list --count '64f4ed75ac8bf3f7331fedce733b108ad993dd35..HEAD').Trim() -cne '13') { throw 'Unexpected integration commit count' }
           $paths = @(git diff --name-only HEAD^ HEAD)
           $expected = @('.github/workflows/chatgpt-windows-validation.yml','tests/main/stage-b-synthetic-workflow.test.cjs')
           if ($LASTEXITCODE -ne 0 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Unexpected changed paths' }
