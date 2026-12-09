@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ const LEGACY_PROFILE = "Alzabt-POS-Early-Access-20261207"; // protocol 1 (54c6f1
 const LEGACY_IDENTITY = `${LEGACY_PROFILE}.identity`;
 const dirs: string[] = [];
 // Real path of the temp root, so the parent validation (no aliases) applies to the fixture itself.
-const temp = () => { const d = mkdtempSync(join(tmpdir(), "ea-proto-")); dirs.push(d); return d; };
+const temp = () => { const d = mkdtempSync(join(realpathSync.native(tmpdir()), "ea-proto-")); dirs.push(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 /** Every entry under dir: relative path -> "dir" or the file's SHA-256. lstat only (never follows a link). */

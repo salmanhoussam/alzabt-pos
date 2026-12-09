@@ -15,7 +15,7 @@ import {
 const BETTER_SQLITE3 = createRequire(join(process.cwd(), "package.json")).resolve("better-sqlite3");
 const TOKEN = "original-token";
 const dirs: string[] = [];
-const temp = () => { const d = mkdtempSync(join(realpathSync(tmpdir()), "ea-sq1-")); dirs.push(d); return d; };
+const temp = () => { const d = mkdtempSync(join(realpathSync.native(tmpdir()), "ea-sq1-")); dirs.push(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 const admission = (token = TOKEN, fresh = false) => ({ fresh, ledgerToken: token }) as unknown as EarlyAccessAdmission;

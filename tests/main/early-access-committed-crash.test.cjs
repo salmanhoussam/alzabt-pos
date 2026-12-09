@@ -35,10 +35,10 @@ async function killWriter(file) {
 }
 
 test('ready synthetic profile recovers committed WAL row after process kill, discarding uncommitted row', async t => {
-  const parent=fs.realpathSync(os.tmpdir());
+  const parent=fs.realpathSync.native(os.tmpdir());
   const root=fs.mkdtempSync(path.join(parent,'alzabt-ea-commit-kill-'));
   const initial=fs.lstatSync(root,{bigint:true});
-  t.after(()=>{const s=fs.lstatSync(root,{bigint:true});const real=fs.realpathSync(root);
+  t.after(()=>{const s=fs.lstatSync(root,{bigint:true});const real=fs.realpathSync.native(root);
     if(!s.isDirectory()||s.isSymbolicLink()||s.dev!==initial.dev||s.ino!==initial.ino||s.birthtimeNs!==initial.birthtimeNs||
       path.resolve(real).toLowerCase()!==path.resolve(root).toLowerCase()||path.resolve(path.dirname(real)).toLowerCase()!==path.resolve(parent).toLowerCase()||
       !path.basename(real).startsWith('alzabt-ea-commit-kill-')) throw Error('Refusing unexpected fixture cleanup');

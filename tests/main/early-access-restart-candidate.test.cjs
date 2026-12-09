@@ -42,7 +42,7 @@ function lockDir(a){ const d=path.join(path.dirname(a.profile),'Alzabt-POS-Early
 const {openDatabase} = load('src/persistence/db.ts');
 const {snapshotDatabase} = load('src/persistence/backup.ts');
 const migrations = [{version:1,name:'test-only',sql:'CREATE TABLE sales (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL) STRICT;'}];
-function fixture(t) { const p=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'alzabt-ea-restart-')); t.after(()=>fs.rmSync(p,{recursive:true,force:true})); return p; }
+function fixture(t) { const p=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'alzabt-ea-restart-')); t.after(()=>fs.rmSync(p,{recursive:true,force:true})); return p; }
 function ledger(a){ return path.join(a.profile,'alzabt-pos-ledger.sqlite'); }
 function open(a, existing) {
   const p=ledger(a), id=profile.reserveEarlyAccessLedger(a,p,existing);
@@ -62,7 +62,7 @@ test('missing established ledger refuses without recreating it',t=>{const p=fixt
 test('missing profile with surviving external identity refuses',t=>{const p=fixture(t),a=init(p);fs.renameSync(a.profile,a.profile+'.retained');assert.throws(()=>profile.admitEarlyAccessProfile(p));assert.equal(fs.existsSync(a.profile),false);});
 test('missing anchor with surviving profile refuses',t=>{const p=fixture(t),a=init(p);fs.renameSync(a.anchor,a.anchor+'.retained');assert.throws(()=>profile.admitEarlyAccessProfile(p));});
 test('ledger replacement by rename refuses at admission',t=>{const p=fixture(t),a=init(p);fs.renameSync(ledger(a),ledger(a)+'.retained');fs.copyFileSync(ledger(a)+'.retained',ledger(a));assert.throws(()=>profile.admitEarlyAccessProfile(p));});
-test('foreign SQLite data copied in-place refuses at read-only token check',t=>{const p=fixture(t),a=init(p),q=fixture(t),b=init(q);fs.copyFileSync(ledger(b),ledger(a));const bytes=fs.readFileSync(ledger(a));const admitted=profile.admitEarlyAccessProfile(p);assert.throws(()=>open(admitted,true));assert.deepEqual(fs.readFileSync(ledger(a)),bytes);});
+test('foreign SQLite data copied in-place refuses at read-only token check',t=>{const p=fixture(t),a=init(p),q=fixture(t),b=init(q);fs.copyFileSync(ledger(b),ledger(a));const bytes=fs.readFileSync(ledger(a));const admitted=profile.admitEarlyAccessProfile(p);assert.throws(()=>open(admitted,true),e=>e instanceof preflight.EarlyAccessPreflightRefusal && e.reason === "Early Access ledger identity refused" && e.cause instanceof binding.EarlyAccessLedgerTokenRefusal && typeof e.retained === "string" && e.report?.consistent === true);assert.deepEqual(fs.readFileSync(ledger(a)),bytes);});
 test('fresh reservation refuses adoption of a nonempty SQLite schema',t=>{const p=fixture(t),a=profile.admitEarlyAccessProfile(p);const id=profile.reserveEarlyAccessLedger(a,ledger(a),false);const d=new SqlitePort(ledger(a));d.exec('CREATE TABLE foreign_data(x INTEGER)');d.close();assert.throws(()=>openDatabase(ledger(a),migrations,{fileMustExist:true,beforeWrite(db){profile.assertEarlyAccessReservedFile(a,id);binding.assertEarlyAccessEmptyLedger(db);}}));});
 test('replaced or corrupt ready record refuses',t=>{const p=fixture(t),a=init(p);const r=path.join(a.anchor,'ready.json');fs.appendFileSync(r,'\n');assert.throws(()=>profile.admitEarlyAccessProfile(p));});
 test('hard-linked ledger refuses',t=>{const p=fixture(t),a=init(p);fs.linkSync(ledger(a),ledger(a)+'.link');assert.throws(()=>profile.admitEarlyAccessProfile(p));});

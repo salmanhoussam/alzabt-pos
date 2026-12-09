@@ -59,7 +59,7 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 const admission = (token = TOKEN) => ({ fresh: false, ledgerToken: token }) as unknown as EarlyAccessAdmission;
 
 function setup(kind: "clean" | "abrupt") {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "ea-sq1r2-")); dirs.push(root);
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ea-sq1r2-")); dirs.push(root);
   const live = join(root, "profile"), lock = join(root, "Alzabt-POS-Early-Access-p2.lock");
   mkdirSync(live); mkdirSync(lock);
   const ledger = join(live, LEDGER);
