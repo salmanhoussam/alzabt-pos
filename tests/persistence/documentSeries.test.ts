@@ -2,6 +2,7 @@
  * Recovery document series (migration 22; owner decision OWN-2; management OWN-R3/R5). Synthetic data only.
  *
  *   M  migration: v21 → v22 keeps every issued number and its display; a ledger with no series behaves as before
+ *   R2 a profile created after rotation still issues inside the band
  *   R  rotation: counters, invoice and receipt numbers move to a fresh band; labels carry the series code
  *   I  idempotent retry with the same rotation id (interrupted activation retried): no second epoch
  *   E  repeated recovery events: distinct epochs and bands, no number issued twice
@@ -77,6 +78,16 @@ describe("recovery document series", () => {
     // historical numbers unchanged
     expect(val(db, "SELECT min(receipt_number) FROM sales")).toBe(1);
     expect(original).toBeLessThan(RECOVERY_FLOOR);
+    db.close();
+  });
+
+  it("R2: a company profile created AFTER the rotation still issues invoices inside the band", () => {
+    const db = openDatabase(t.dbPath);
+    rotateDocumentSeries(db, { reason: "restore", rotationId: "act-r2-0001", now: NOW, randomBand: seq([321_000]) });
+    profile(db); // save() inserts next_invoice_number = 1
+    const company = new CompanyProfileRepository(db);
+    expect(company.allocateInvoiceNumber(NOW)).toBe(321_000 * SERIES_SPAN + 1);
+    expect(company.allocateInvoiceNumber(NOW)).toBe(321_000 * SERIES_SPAN + 2);
     db.close();
   });
 
