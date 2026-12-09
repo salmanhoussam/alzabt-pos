@@ -36,6 +36,9 @@ const BETTER_SQLITE3 = createRequire(join(process.cwd(), "package.json")).resolv
 const TOKEN = "original-token";
 const LEDGER = "alzabt-pos-ledger.sqlite";
 const REPEAT = 20;
+// Time budget, not an assertion: 20 repetitions (each spawning a writer for the abrupt case) took
+// 7-10 s alone and exceeded the 30 s default when run beside the other files (focused run 1, kept).
+const R2_BUDGET_MS = 180_000;
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const admission = (token = TOKEN) => ({ fresh: false, ledgerToken: token }) as unknown as EarlyAccessAdmission;
@@ -114,7 +117,7 @@ const m1 = (ledger: string, mode: "writable" | "readonly"): PreflightFs => ({ ..
   return { quickCheck: () => String(db.pragma("quick_check", { simple: true })), assertToken: () => {}, close: () => db.close() };
 } });
 
-describe("WP-SQ1-R2: the observer is validated before it is trusted", () => {
+describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout: R2_BUDGET_MS }, () => {
   it(`negative control (JavaScript): a -wal created and removed inside the window is detected ${REPEAT}/${REPEAT}`, async () => {
     let detected = 0;
     for (let i = 0; i < REPEAT; i++) {
@@ -147,7 +150,7 @@ describe("WP-SQ1-R2: the observer is validated before it is trusted", () => {
   }
 });
 
-describe("WP-SQ1-R2: the real staged preflight creates or removes no live name during the operation", () => {
+describe("WP-SQ1-R2: the real staged preflight creates or removes no live name during the operation", { timeout: R2_BUDGET_MS }, () => {
   for (const kind of ["clean", "abrupt"] as const) {
     for (const outcome of ["accepted", "refused"] as const) {
       it(`${kind} ledger, ${outcome}: zero live name events across ${REPEAT} runs`, async () => {
