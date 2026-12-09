@@ -16,6 +16,14 @@
  *   - negative controls that MUST be detected, repeated: a JavaScript create-and-remove of a -wal,
  *     and the native M1 case (SQLite opens the clean live ledger and removes its own -wal/-shm).
  *
+ * WP-SQ1-R2b (Abbas, correction review of 188a20a): the operation's return value or error is
+ * captured and classified, never swallowed. An iteration counts only when its labelled outcome is
+ * verified (accepted = a consistent retained-staging report returned; refused = the exact token
+ * refusal thrown, staging retained); any other outcome fails the case. Negative controls prove an
+ * early refusal, an I/O or SQLite failure, or a wrongly typed error cannot pass. A watcher 'error'
+ * event makes the observation inconclusive. Main-ledger in-place notification counts are logged
+ * observations, not asserted invariants.
+ *
  * Not claimed: directory notifications do not report opens, reads, locks or memory-mapped access of
  * an existing file, and NTFS may report or coalesce in-place writes lazily. Persistent content/mtime
  * changes stay covered by the end-state inventory. Complete per-operation observation needs kernel
@@ -30,10 +38,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EarlyAccessAdmission } from "../../src/main/earlyAccessProfileAdmission";
-import { nodePreflightFs, preflightEarlyAccessLedgerSnapshot, type PreflightFs } from "../../src/main/earlyAccessLedgerPreflight";
+import {
+  EarlyAccessPreflightRefusal, nodePreflightFs, preflightEarlyAccessLedgerSnapshot, type PreflightFs, type StagingReport,
+} from "../../src/main/earlyAccessLedgerPreflight";
 
 const BETTER_SQLITE3 = createRequire(join(process.cwd(), "package.json")).resolve("better-sqlite3");
 const TOKEN = "original-token";
+const TOKEN_REFUSAL = "Early Access ledger identity refused"; // earlyAccessLedgerIdentity.ts REFUSED, exactly
 const LEDGER = "alzabt-pos-ledger.sqlite";
 const REPEAT = 20;
 // Time budget, not an assertion: 20 repetitions (each spawning a writer for the abrupt case) took
@@ -78,94 +89,180 @@ const until = async (cond: () => boolean, ms: number) => {
   return true;
 };
 
-interface Observation { conclusive: boolean; reason?: string; nameEvents: string[]; ledgerChangeEvents: number }
+/** What the observed operation actually did. Never swallowed: every outcome is classified below. */
+type Outcome = { kind: "returned"; value: unknown } | { kind: "threw"; error: unknown };
+interface Observation { conclusive: boolean; reason?: string; nameEvents: string[]; ledgerChangeEvents: number; outcome?: Outcome }
 
-/** Run `operation` (synchronous) under a validated directory observer. */
-async function observe(dir: string, operation: () => void): Promise<Observation> {
+/**
+ * Run `operation` (synchronous) under a validated directory observer. Its return value or thrown
+ * error is CAPTURED, not swallowed (WP-SQ1-R2b, Abbas's correction review of 188a20a).
+ */
+async function observe(dir: string, operation: () => unknown): Promise<Observation> {
   const events: Array<{ type: string; name: string | null }> = [];
+  let watcherError: unknown;
   const w = watch(dir, { persistent: true }, (type, name) => { events.push({ type, name: name === null ? null : String(name) }); });
+  w.on("error", (e) => { watcherError = e; });
+  const inconclusive = (reason: string, outcome?: Outcome): Observation => ({ conclusive: false, reason, nameEvents: [], ledgerChangeEvents: 0, outcome });
   try {
     const barrier = async () => {
       const m = `barrier-${randomUUID()}`;
       writeFileSync(join(dir, m), ""); unlinkSync(join(dir, m));
       return until(() => events.filter((e) => e.name === m && e.type === "rename").length >= 2, 5000);
     };
-    if (!(await barrier())) return { conclusive: false, reason: "observer not live before the operation", nameEvents: [], ledgerChangeEvents: 0 };
+    // Readiness: the watcher must report a marker created and removed BEFORE the operation.
+    if (!(await barrier())) return inconclusive("observer not live before the operation");
     const start = events.length;
-    try { operation(); } catch { /* refusals are expected; the observation is the subject */ }
-    if (!(await barrier())) return { conclusive: false, reason: "ordering barrier not observed after the operation", nameEvents: [], ledgerChangeEvents: 0 };
+    let outcome: Outcome;
+    try { outcome = { kind: "returned", value: operation() }; } catch (error) { outcome = { kind: "threw", error }; }
+    // Collection: a second marker AFTER the operation must arrive; delivery is in order.
+    if (!(await barrier())) return inconclusive("ordering barrier not observed after the operation", outcome);
+    if (watcherError !== undefined) return inconclusive(`watcher error: ${String(watcherError)}`, outcome);
     const window = events.slice(start).filter((e) => !(e.name ?? "").startsWith("barrier-"));
-    if (window.some((e) => e.name === null)) return { conclusive: false, reason: "notification without a name (overflow)", nameEvents: [], ledgerChangeEvents: 0 };
+    if (window.some((e) => e.name === null)) return inconclusive("notification without a name (overflow)", outcome);
     const isLedgerSet = (n: string) => n === LEDGER || n.startsWith(`${LEDGER}-`);
     return {
       conclusive: true,
+      outcome,
       // Name creation/removal of ANY ledger-set name, and ANY notification on a sidecar name.
       nameEvents: window.filter((e) => isLedgerSet(e.name!) && (e.type === "rename" || e.name !== LEDGER)).map((e) => `${e.type}:${e.name}`),
-      // In-place notifications on the main ledger file (writes, attributes, last-access). Reported, see below.
+      // In-place notifications on the main ledger file. Logged as an observation, not asserted.
       ledgerChangeEvents: window.filter((e) => e.name === LEDGER && e.type === "change").length,
     };
   } finally { w.close(); }
 }
 
 /**
+ * The intended outcome of each labelled case:
+ *   completed     — the operation returned (the JavaScript control);
+ *   accepted      — the preflight RETURNED a consistent retained-staging report;
+ *   refused-token — the preflight THREW EarlyAccessPreflightRefusal whose reason is exactly the
+ *                   ledger token refusal, with its staging retained.
+ * Anything else — an early refusal for another reason, an I/O or SQLite error, an unexpected
+ * return — is "unexpected" and never counts as evidence.
+ */
+type Expected = "completed" | "accepted" | "refused-token";
+type Verdict = "accepted" | "refused" | "completed" | "unexpected";
+function classify(o: Observation, expected: Expected): Verdict {
+  const out = o.outcome;
+  if (!out) return "unexpected";
+  if (expected === "completed") return out.kind === "returned" ? "completed" : "unexpected";
+  if (expected === "accepted") {
+    const r = out.kind === "returned" ? (out.value as StagingReport | undefined) : undefined;
+    return r && typeof r.staging === "string" && r.consistent === true ? "accepted" : "unexpected";
+  }
+  const e = out.kind === "threw" ? out.error : undefined;
+  return e instanceof EarlyAccessPreflightRefusal && e.reason === TOKEN_REFUSAL && typeof e.retained === "string" ? "refused" : "unexpected";
+}
+
+interface Tally { accepted: number; refused: number; completed: number; unexpected: number; verified: number; detected: number; endStateMissed: number; ledgerChanges: number[] }
+
+/**
+ * One labelled case, `n` times. An iteration counts toward the evidence only when the observation is
+ * conclusive AND the operation reached its intended outcome. The final assertions fail the test on
+ * any unexpected outcome. `mustDetect` = negative control (sidecar events required); otherwise the
+ * subject (no live name events, unchanged end state).
+ */
+async function runCase(label: string, n: number, expected: Expected, mustDetect: boolean,
+  make: () => { live: string; run: () => unknown }): Promise<Tally> {
+  const t: Tally = { accepted: 0, refused: 0, completed: 0, unexpected: 0, verified: 0, detected: 0, endStateMissed: 0, ledgerChanges: [] };
+  for (let i = 0; i < n; i++) {
+    const { live, run } = make();
+    const before = inventory(live);
+    const o = await observe(live, run);
+    expect(o.conclusive, `${label} #${i}: ${o.reason}`).toBe(true);
+    const v = classify(o, expected);
+    t[v]++;
+    const endUnchanged = JSON.stringify(inventory(live)) === JSON.stringify(before);
+    if (endUnchanged) t.endStateMissed++;
+    const sawSidecar = o.nameEvents.some((e) => /-(wal|shm|journal)$/.test(e));
+    if (sawSidecar) t.detected++;
+    if (!mustDetect) {
+      expect(o.nameEvents, `${label} #${i}`).toEqual([]);
+      expect(endUnchanged, `${label} #${i}: end state changed`).toBe(true);
+    }
+    t.ledgerChanges.push(o.ledgerChangeEvents);
+    if (v !== "unexpected") t.verified++;
+  }
+  console.log(`[R2b] ${label}: accepted=${t.accepted} refused=${t.refused} completed=${t.completed} unexpected=${t.unexpected}`
+    + ` verified=${t.verified}/${n}${mustDetect ? ` detected=${t.detected}/${n} end-state-missed=${t.endStateMissed}/${n}` : ""}`
+    + ` main-ledger-change-notifications=${JSON.stringify(t.ledgerChanges)}`);
+  expect(t.unexpected, `${label}: unexpected outcomes`).toBe(0);
+  expect(t.verified, `${label}: verified ${t.verified}/${n}`).toBe(n);
+  if (mustDetect) expect(t.detected, `${label}: detected ${t.detected}/${n}`).toBe(n);
+  return t;
+}
+
+/**
  * Mutants: the staged-copy open is redirected to the LIVE ledger. "writable" is the documented M1
  * (SQ1 report): SQLite creates and, on close, removes its own -wal/-shm, so the end state is
- * identical. "readonly" is the old removed preflight: its sidecars persist.
+ * identical. "readonly" is the old removed preflight: its sidecars persist. The mutant skips the
+ * token check, so its intended outcome is "accepted" (it returns a consistent report).
  */
 const m1 = (ledger: string, mode: "writable" | "readonly"): PreflightFs => ({ ...nodePreflightFs, openStaged: () => {
   const db = new Database(ledger, { readonly: mode === "readonly", fileMustExist: true });
   return { quickCheck: () => String(db.pragma("quick_check", { simple: true })), assertToken: () => {}, close: () => db.close() };
 } });
 
+const preflightCase = (kind: "clean" | "abrupt", token: string, fs?: PreflightFs) => () => {
+  const { live, lock, ledger } = setup(kind);
+  return { live, run: () => preflightEarlyAccessLedgerSnapshot(ledger, admission(token), lock, fs ?? nodePreflightFs) };
+};
+
 describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout: R2_BUDGET_MS }, () => {
   it(`negative control (JavaScript): a -wal created and removed inside the window is detected ${REPEAT}/${REPEAT}`, async () => {
-    let detected = 0;
-    for (let i = 0; i < REPEAT; i++) {
+    const t = await runCase("JS create-and-remove -wal", REPEAT, "completed", true, () => {
       const { live, ledger } = setup("clean");
-      const before = inventory(live);
-      const o = await observe(live, () => { writeFileSync(ledger + "-wal", ""); unlinkSync(ledger + "-wal"); });
-      expect(o.conclusive, o.reason).toBe(true);
-      expect(inventory(live)).toEqual(before); // the end-state detector alone sees nothing
-      if (o.nameEvents.includes(`rename:${LEDGER}-wal`)) detected++;
-    }
-    expect(detected).toBe(REPEAT);
+      return { live, run: () => { writeFileSync(ledger + "-wal", ""); unlinkSync(ledger + "-wal"); } };
+    });
+    expect(t.endStateMissed).toBe(REPEAT); // the end-state detector alone sees nothing
   });
 
   for (const mode of ["writable", "readonly"] as const) {
     it(`negative control (native SQLite, M1 ${mode} live open, clean ledger): -wal/-shm events detected ${REPEAT}/${REPEAT}`, async () => {
-      let detected = 0, endStateMissed = 0;
-      for (let i = 0; i < REPEAT; i++) {
+      const t = await runCase(`M1 ${mode}, clean ledger`, REPEAT, "accepted", true, () => {
         const { live, lock, ledger } = setup("clean");
-        const before = inventory(live);
-        const o = await observe(live, () => preflightEarlyAccessLedgerSnapshot(ledger, admission(), lock, m1(ledger, mode)));
-        expect(o.conclusive, o.reason).toBe(true);
-        if (JSON.stringify(inventory(live)) === JSON.stringify(before)) endStateMissed++;
-        if (o.nameEvents.some((e) => e.endsWith("-wal") || e.endsWith("-shm"))) detected++;
-      }
-      expect(detected).toBe(REPEAT);
+        return { live, run: () => preflightEarlyAccessLedgerSnapshot(ledger, admission(), lock, m1(ledger, mode)) };
+      });
       // The point of R2: for the writable mutant the end-state detector alone misses it.
-      if (mode === "writable") expect(endStateMissed).toBe(REPEAT);
-      console.log(`[R2] M1 ${mode}, clean ledger: observer detected ${detected}/${REPEAT}; end-state alone missed ${endStateMissed}/${REPEAT}`);
+      if (mode === "writable") expect(t.endStateMissed).toBe(REPEAT);
     });
   }
 });
 
+describe("WP-SQ1-R2b: an unexpected operation outcome cannot produce a passing observer result", { timeout: R2_BUDGET_MS }, () => {
+  // Each injected failure leaves the live set untouched and produces no live name events, so the
+  // R2 checks alone (as committed in 66d6963) would have PASSED it. Now each must fail the case.
+  const injected: Array<[string, Expected, PreflightFs]> = [
+    ["early refusal for another reason (header), labelled accepted", "accepted", { ...nodePreflightFs, readHeader: () => Buffer.alloc(100) }],
+    ["early refusal for another reason (header), labelled refused", "refused-token", { ...nodePreflightFs, readHeader: () => Buffer.alloc(100) }],
+    ["I/O failure during the copy, labelled refused", "refused-token", { ...nodePreflightFs, copyExclusive: () => { throw new Error("EIO injected"); } }],
+    ["SQLite open failure on the staged copy, labelled accepted", "accepted", { ...nodePreflightFs, openStaged: () => { throw new Error("SQLITE_CANTOPEN injected"); } }],
+  ];
+  for (const [label, expected, fs] of injected) {
+    it(`${label}: the case FAILS with unexpected outcomes`, async () => {
+      await expect(runCase(`NEGATIVE ${label}`, 2, expected, false, preflightCase("clean", expected === "accepted" ? TOKEN : "foreign", fs)))
+        .rejects.toThrow(/unexpected outcomes/);
+    });
+  }
+  it("a non-refusal exception (plain Error) labelled refused FAILS, and a refusal labelled accepted FAILS", async () => {
+    await expect(runCase("NEGATIVE plain Error, labelled refused", 1, "refused-token", false, () => {
+      const { live } = setup("clean");
+      return { live, run: () => { throw new Error(TOKEN_REFUSAL); } }; // right words, wrong type: still unexpected
+    })).rejects.toThrow(/unexpected outcomes/);
+    await expect(runCase("NEGATIVE token refusal, labelled accepted", 1, "accepted", false, preflightCase("clean", "foreign")))
+      .rejects.toThrow(/unexpected outcomes/);
+  });
+});
+
 describe("WP-SQ1-R2: the real staged preflight creates or removes no live name during the operation", { timeout: R2_BUDGET_MS }, () => {
   for (const kind of ["clean", "abrupt"] as const) {
-    for (const outcome of ["accepted", "refused"] as const) {
-      it(`${kind} ledger, ${outcome}: zero live name events across ${REPEAT} runs`, async () => {
-        const ledgerChanges: number[] = [];
-        for (let i = 0; i < REPEAT; i++) {
-          const { live, lock, ledger } = setup(kind);
-          const before = inventory(live);
-          const o = await observe(live, () => preflightEarlyAccessLedgerSnapshot(ledger, admission(outcome === "accepted" ? TOKEN : "foreign"), lock));
-          expect(o.conclusive, o.reason).toBe(true);
-          expect(o.nameEvents).toEqual([]);
-          expect(inventory(live)).toEqual(before);
-          ledgerChanges.push(o.ledgerChangeEvents);
-        }
-        console.log(`[R2] ${kind}/${outcome}: main-ledger in-place notifications per run = ${JSON.stringify(ledgerChanges)}`);
-      });
-    }
+    it(`${kind} ledger, accepted: verified returned consistent report, zero live name events, ${REPEAT} runs`, async () => {
+      const t = await runCase(`${kind}/accepted`, REPEAT, "accepted", false, preflightCase(kind, TOKEN));
+      expect(t.accepted).toBe(REPEAT);
+    });
+    it(`${kind} ledger, refused: verified token refusal, zero live name events, ${REPEAT} runs`, async () => {
+      const t = await runCase(`${kind}/refused`, REPEAT, "refused-token", false, preflightCase(kind, "foreign"));
+      expect(t.refused).toBe(REPEAT);
+    });
   }
 });
