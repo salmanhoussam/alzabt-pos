@@ -291,6 +291,77 @@ const preflightCase = (kind: "clean" | "abrupt", token: string, fs?: PreflightFs
   return witnessedPreflight(live, lock, ledger, token, fs ?? nodePreflightFs);
 };
 
+/**
+ * WP-CI-R2d: negative controls that prove WHICH phase refused (Abbas, review of b1af713, finding 1).
+ * `phase` names the preflight step the injection targets; the proof requires that step to have been
+ * reached and to be the source of the refusal. `earlierRefusal` (reverse control) makes the preflight
+ * refuse before that step for an unrelated reason: the lock directory reported as aliased (the hosted
+ * 8.3 symptom), or, for the header phase which precedes the lock check, the ledger made unobservable.
+ */
+type Phase = "header" | "copy" | "open" | "token";
+interface InjectedControl { label: string; expected: Expected; token: string; phase: Phase; n: number; earlierReasonPrefix: "aliased" | "observe"; earlierRefusal?: boolean }
+const LOCK_NAME = "Alzabt-POS-Early-Access-p2.lock";
+const injectedControls: InjectedControl[] = [
+  { label: "early refusal for another reason (header), labelled accepted", expected: "accepted", token: TOKEN, phase: "header", n: 2, earlierReasonPrefix: "observe" },
+  { label: "early refusal for another reason (header), labelled refused", expected: "refused-token", token: "foreign", phase: "header", n: 2, earlierReasonPrefix: "observe" },
+  { label: "I/O failure during the copy, labelled refused", expected: "refused-token", token: "foreign", phase: "copy", n: 2, earlierReasonPrefix: "aliased" },
+  { label: "SQLite open failure on the staged copy, labelled accepted", expected: "accepted", token: TOKEN, phase: "open", n: 2, earlierReasonPrefix: "aliased" },
+];
+const tokenLabelledAccepted: InjectedControl = { label: "token refusal, labelled accepted", expected: "accepted", token: "foreign", phase: "token", n: 1, earlierReasonPrefix: "aliased" };
+const PHASE_REASON: Record<Phase, string> = {
+  header: "not an SQLite header", copy: "copy failed", open: "staged copy could not be opened", token: TOKEN_REFUSAL,
+};
+
+async function runInjectedControl(control: InjectedControl) {
+  const calls = { readHeader: 0, copyExclusive: 0, openStaged: 0 };
+  const fs: PreflightFs = { ...nodePreflightFs };
+  if (control.phase === "header") fs.readHeader = () => { calls.readHeader++; return Buffer.alloc(100); };
+  if (control.phase === "copy") fs.copyExclusive = () => { calls.copyExclusive++; throw new Error("EIO injected"); };
+  if (control.phase === "open") fs.openStaged = () => { calls.openStaged++; throw new Error("SQLITE_CANTOPEN injected"); };
+  if (control.earlierRefusal) {
+    if (control.earlierReasonPrefix === "aliased") fs.realpath = (p) => (basename(p) === LOCK_NAME ? `${p}-alias` : nodePreflightFs.realpath(p));
+    else fs.lstat = (p) => { if (basename(p) === LEDGER) throw Object.assign(new Error("EACCES injected"), { code: "EACCES" }); return nodePreflightFs.lstat(p); };
+  }
+  const errors: unknown[] = [], cases: ObservedCase[] = [];
+  const make = preflightCase("clean", control.token, fs);
+  let failed = false, failure = "";
+  try {
+    await runCase(`NEGATIVE ${control.label}`, control.n, control.expected, false, () => {
+      const c = make(); cases.push(c);
+      const original = c.run;
+      return { ...c, run: () => { try { return original(); } catch (error) { errors.push(error); throw error; } } };
+    });
+  } catch (e) { failure = String((e as Error)?.message ?? e); failed = /unexpected outcomes/.test(failure); }
+  // The proof is evaluated OUTSIDE the observed operation (same reasoning as the wrapped-phase controls).
+  const proof: string[] = [];
+  const need = (ok: boolean, what: string) => { if (!ok) proof.push(what); };
+  need(errors.length === control.n && cases.length === control.n, `one captured refusal per iteration (${errors.length}/${control.n})`);
+  const injectedCalls = control.phase === "header" ? calls.readHeader : control.phase === "copy" ? calls.copyExclusive : control.phase === "open" ? calls.openStaged : undefined;
+  if (injectedCalls !== undefined) need(injectedCalls === control.n, `injected ${control.phase} reached ${injectedCalls}/${control.n}`);
+  errors.forEach((error, i) => {
+    const e = error as EarlyAccessPreflightRefusal & { cause?: unknown };
+    const w = cases[i]?.witness;
+    need(error instanceof EarlyAccessPreflightRefusal, `#${i} typed preflight refusal`);
+    need(e?.reason === PHASE_REASON[control.phase], `#${i} reason ${JSON.stringify(e?.reason)} is the ${control.phase} reason`);
+    if (control.phase === "header") {
+      need(e?.retained === undefined && w?.opens === 0, `#${i} refused before staging`);
+    } else {
+      need(typeof e?.retained === "string" && e.retained === e.report?.staging, `#${i} retained path equals the report's staging`);
+      need(w?.opens === (control.phase === "copy" ? 0 : 1), `#${i} staged open count fits the ${control.phase} phase`);
+    }
+    if (control.phase === "open") need(w?.checks === 0, `#${i} no quick_check after a failed open`);
+    if (control.phase === "token") {
+      need(e?.cause instanceof EarlyAccessLedgerTokenRefusal, `#${i} cause is the typed token refusal`);
+      need(w?.tokenCalls === 1 && w?.checks === 1 && w?.closes === 1 && w?.closeCompleted === true, `#${i} token comparison reached and connection closed`);
+      need(consistentRetainedReport(e?.report, cases[i]!), `#${i} consistent retained report`);
+    }
+  });
+  const reason = (errors[0] as EarlyAccessPreflightRefusal | undefined)?.reason;
+  console.log(`[R2d] ${control.label}${control.earlierRefusal ? " (REVERSE)" : ""}: failed-with-unexpected=${failed} proof=${JSON.stringify(proof)} reason=${JSON.stringify(reason)}`);
+  if (!failed) console.log(`[R2d] runCase outcome: ${failure || "did not reject"}`);
+  return { failed, proof, reason };
+}
+
 describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout: R2_BUDGET_MS }, () => {
   it(`negative control (JavaScript): a -wal created and removed inside the window is detected ${REPEAT}/${REPEAT}`, async () => {
     const t = await runCase("JS create-and-remove -wal", REPEAT, "completed", "js-wal-rename", () => {
@@ -315,16 +386,19 @@ describe("WP-SQ1-R2: the observer is validated before it is trusted", { timeout:
 describe("WP-SQ1-R2b: an unexpected operation outcome cannot produce a passing observer result", { timeout: R2_BUDGET_MS }, () => {
   // Each injected failure leaves the live set untouched and produces no live name events, so the
   // R2 checks alone (as committed in 66d6963) would have PASSED it. Now each must fail the case.
-  const injected: Array<[string, Expected, PreflightFs]> = [
-    ["early refusal for another reason (header), labelled accepted", "accepted", { ...nodePreflightFs, readHeader: () => Buffer.alloc(100) }],
-    ["early refusal for another reason (header), labelled refused", "refused-token", { ...nodePreflightFs, readHeader: () => Buffer.alloc(100) }],
-    ["I/O failure during the copy, labelled refused", "refused-token", { ...nodePreflightFs, copyExclusive: () => { throw new Error("EIO injected"); } }],
-    ["SQLite open failure on the staged copy, labelled accepted", "accepted", { ...nodePreflightFs, openStaged: () => { throw new Error("SQLITE_CANTOPEN injected"); } }],
-  ];
-  for (const [label, expected, fs] of injected) {
-    it(`${label}: the case FAILS with unexpected outcomes`, async () => {
-      await expect(runCase(`NEGATIVE ${label}`, 2, expected, false, preflightCase("clean", expected === "accepted" ? TOKEN : "foreign", fs)))
-        .rejects.toThrow(/unexpected outcomes/);
+  //
+  // WP-CI-R2d (Abbas, review of b1af713, finding 1): "the case FAILS with unexpected outcomes" alone is
+  // also produced by a preflight that refuses EARLIER than the intended injection (for example the
+  // short-path alias refusal seen on the hosted runner). Each control below therefore ALSO proves,
+  // outside the observed operation, that its intended phase was reached: the injected function was
+  // called, the refusal carries the exact reason that phase produces, and the witness shows how far the
+  // preflight got. The reverse controls further down show that an earlier refusal for another reason
+  // still satisfies the old criterion but FAILS this proof.
+  for (const control of injectedControls) {
+    it(`${control.label}: the case FAILS with unexpected outcomes AND its intended phase was reached`, async () => {
+      const { failed, proof } = await runInjectedControl(control);
+      expect(failed).toBe(true);
+      expect(proof).toEqual([]);
     });
   }
   it("a non-refusal exception (plain Error) labelled refused FAILS", async () => {
@@ -333,10 +407,22 @@ describe("WP-SQ1-R2b: an unexpected operation outcome cannot produce a passing o
       return { live, run: () => { throw new Error(TOKEN_REFUSAL); } }; // right words, wrong source
     })).rejects.toThrow(/unexpected outcomes/);
   });
-  it("a real token refusal labelled accepted FAILS independently", async () => {
-    await expect(runCase("NEGATIVE token refusal, labelled accepted", 1, "accepted", false, preflightCase("clean", "foreign")))
-      .rejects.toThrow(/unexpected outcomes/);
+  it("a real token refusal labelled accepted FAILS independently, and the token comparison was reached", async () => {
+    const { failed, proof } = await runInjectedControl(tokenLabelledAccepted);
+    expect(failed).toBe(true);
+    expect(proof).toEqual([]);
   });
+
+  // Reverse controls (WP-CI-R2d): the preflight is made to refuse BEFORE each control's intended phase,
+  // for an unrelated reason. The old criterion alone still "passes"; the phase proof must not.
+  for (const control of [...injectedControls, tokenLabelledAccepted]) {
+    it(`reverse control — earlier unrelated refusal posing as "${control.label}": old criterion passes, phase proof FAILS`, async () => {
+      const { failed, proof, reason } = await runInjectedControl({ ...control, label: `REVERSE ${control.label}`, earlierRefusal: true });
+      expect(failed).toBe(true);            // the criterion b1af713 relied on is satisfied by the wrong reason
+      expect(proof.length).toBeGreaterThan(0); // the phase proof detects it
+      expect(reason).toMatch(control.earlierReasonPrefix === "aliased" ? /^aliased path: / : /^cannot observe /);
+    });
+  }
 
   for (const phase of ["quickCheck", "assertToken", "close-valid-token", "close-masks-token-refusal"] as const) {
     it(`wrapped same-message ${phase} error labelled refused FAILS`, async () => {

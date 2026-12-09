@@ -55,6 +55,21 @@ function open(a, existing) {
   } catch(e){db.close();throw e;}
 }
 function init(p){ const a=profile.admitEarlyAccessProfile(p); const db=open(a,false); db.prepare('INSERT INTO sales VALUES (1,123)').run(); db.close(); return a; }
+// WP-CI-R2d (Abbas, review of b1af713, finding 2): bind the retained path to the report and OBSERVE it.
+// The refusal's retained path must be the report's staging, lie in this profile's lock directory, exist
+// as a plain directory, and list exactly the reported entries with their reported kinds and sizes; the
+// staged ledger copy must be present with origin "copied". An observation after the refusal, not an
+// ownership or race-free guarantee.
+function retainedBoundToReport(e,a){
+  const r=e&&e.report;
+  if(typeof e.retained!=='string'||!r||r.consistent!==true||e.retained!==r.staging) return false;
+  if(path.dirname(e.retained)!==lockDir(a)||!path.basename(e.retained).startsWith(preflight.PREFLIGHT_STAGING_PREFIX)) return false;
+  const d=fs.lstatSync(e.retained); if(!d.isDirectory()||d.isSymbolicLink()) return false;
+  const names=r.entries.map(x=>x.name).sort();
+  if(JSON.stringify(fs.readdirSync(e.retained).sort())!==JSON.stringify(names)) return false;
+  if(!r.entries.some(x=>x.name==='ledger.sqlite'&&x.origin==='copied')) return false;
+  return r.entries.every(x=>{const s=fs.lstatSync(path.join(e.retained,x.name));return x.kind==='file'&&s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&String(s.size)===x.size;});
+}
 test('fresh ledger reopens repeatedly with its recorded sale and stable token',t=>{const p=fixture(t),a=init(p);for(let i=0;i<3;i++){const b=profile.admitEarlyAccessProfile(p);assert.equal(b.fresh,false);assert.equal(b.ledgerToken,a.ledgerToken);const db=open(b,true);try{assert.equal(db.prepare('SELECT amount FROM sales').get().amount,123);}finally{db.close();}}});
 test('existing unclaimed profile is not adopted or modified',t=>{const p=fixture(t),q=path.join(p,profile.EARLY_ACCESS_PROFILE);fs.mkdirSync(q);fs.writeFileSync(path.join(q,'alzabt-pos-ledger.sqlite'),'foreign');assert.throws(()=>profile.admitEarlyAccessProfile(p));assert.equal(fs.readFileSync(path.join(q,'alzabt-pos-ledger.sqlite'),'utf8'),'foreign');assert.equal(fs.existsSync(path.join(p,profile.EARLY_ACCESS_IDENTITY)),false);});
 test('interrupted first launch refuses rather than guessing',t=>{const p=fixture(t);const a=profile.admitEarlyAccessProfile(p);profile.reserveEarlyAccessLedger(a,ledger(a),false);assert.throws(()=>profile.admitEarlyAccessProfile(p));});
@@ -62,7 +77,7 @@ test('missing established ledger refuses without recreating it',t=>{const p=fixt
 test('missing profile with surviving external identity refuses',t=>{const p=fixture(t),a=init(p);fs.renameSync(a.profile,a.profile+'.retained');assert.throws(()=>profile.admitEarlyAccessProfile(p));assert.equal(fs.existsSync(a.profile),false);});
 test('missing anchor with surviving profile refuses',t=>{const p=fixture(t),a=init(p);fs.renameSync(a.anchor,a.anchor+'.retained');assert.throws(()=>profile.admitEarlyAccessProfile(p));});
 test('ledger replacement by rename refuses at admission',t=>{const p=fixture(t),a=init(p);fs.renameSync(ledger(a),ledger(a)+'.retained');fs.copyFileSync(ledger(a)+'.retained',ledger(a));assert.throws(()=>profile.admitEarlyAccessProfile(p));});
-test('foreign SQLite data copied in-place refuses at read-only token check',t=>{const p=fixture(t),a=init(p),q=fixture(t),b=init(q);fs.copyFileSync(ledger(b),ledger(a));const bytes=fs.readFileSync(ledger(a));const admitted=profile.admitEarlyAccessProfile(p);assert.throws(()=>open(admitted,true),e=>e instanceof preflight.EarlyAccessPreflightRefusal && e.reason === "Early Access ledger identity refused" && e.cause instanceof binding.EarlyAccessLedgerTokenRefusal && typeof e.retained === "string" && e.report?.consistent === true);assert.deepEqual(fs.readFileSync(ledger(a)),bytes);});
+test('foreign SQLite data copied in-place refuses at read-only token check',t=>{const p=fixture(t),a=init(p),q=fixture(t),b=init(q);fs.copyFileSync(ledger(b),ledger(a));const bytes=fs.readFileSync(ledger(a));const admitted=profile.admitEarlyAccessProfile(p);assert.throws(()=>open(admitted,true),e=>e instanceof preflight.EarlyAccessPreflightRefusal && e.reason === "Early Access ledger identity refused" && e.cause instanceof binding.EarlyAccessLedgerTokenRefusal && retainedBoundToReport(e,admitted));assert.deepEqual(fs.readFileSync(ledger(a)),bytes);});
 test('fresh reservation refuses adoption of a nonempty SQLite schema',t=>{const p=fixture(t),a=profile.admitEarlyAccessProfile(p);const id=profile.reserveEarlyAccessLedger(a,ledger(a),false);const d=new SqlitePort(ledger(a));d.exec('CREATE TABLE foreign_data(x INTEGER)');d.close();assert.throws(()=>openDatabase(ledger(a),migrations,{fileMustExist:true,beforeWrite(db){profile.assertEarlyAccessReservedFile(a,id);binding.assertEarlyAccessEmptyLedger(db);}}));});
 test('replaced or corrupt ready record refuses',t=>{const p=fixture(t),a=init(p);const r=path.join(a.anchor,'ready.json');fs.appendFileSync(r,'\n');assert.throws(()=>profile.admitEarlyAccessProfile(p));});
 test('hard-linked ledger refuses',t=>{const p=fixture(t),a=init(p);fs.linkSync(ledger(a),ledger(a)+'.link');assert.throws(()=>profile.admitEarlyAccessProfile(p));});
