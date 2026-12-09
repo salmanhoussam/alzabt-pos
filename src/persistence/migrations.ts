@@ -2887,4 +2887,39 @@ ALTER TABLE invoices ADD COLUMN confirmed_request_identity TEXT
   ));
 `,
   },
+  {
+    version: 22,
+    name: "document_series",
+    // Recovery document series (owner OWN-2). See src/domain/documentNumber.ts for the band model.
+    // Nothing is backfilled and no issued number changes: a ledger without a series row behaves
+    // exactly as before. Only document_numbers_forward is replaced, to additionally allow ONE jump of
+    // a counter to the active recovery series' base (never back into a band it is already in), and to
+    // refuse +1 steps that would leave the current series.
+    sql: `
+CREATE TABLE document_series (
+  band        INTEGER PRIMARY KEY CHECK (band BETWEEN 100000 AND 899999),
+  epoch       INTEGER NOT NULL UNIQUE CHECK (epoch > 0),
+  reason      TEXT    NOT NULL CHECK (reason IN ('continuity', 'restore')),
+  rotation_id TEXT    NOT NULL UNIQUE CHECK (length(rotation_id) BETWEEN 8 AND 100),
+  created_at  TEXT    NOT NULL CHECK (length(created_at) > 0)
+) STRICT;
+CREATE TRIGGER document_series_next_epoch BEFORE INSERT ON document_series
+WHEN NEW.epoch <> coalesce((SELECT max(epoch) FROM document_series), 0) + 1
+BEGIN SELECT RAISE(ABORT, 'ledger: a recovery series takes the next epoch'); END;
+CREATE TRIGGER document_series_no_update BEFORE UPDATE ON document_series
+BEGIN SELECT RAISE(ABORT, 'ledger: a recovery series is immutable'); END;
+CREATE TRIGGER document_series_no_delete BEFORE DELETE ON document_series
+BEGIN SELECT RAISE(ABORT, 'ledger: a recovery series cannot be deleted'); END;
+DROP TRIGGER document_numbers_forward;
+CREATE TRIGGER document_numbers_forward BEFORE UPDATE ON document_numbers
+WHEN NEW.kind <> OLD.kind
+  OR (NEW.last_no = OLD.last_no + 1 AND (
+        (OLD.last_no < 1000000000000 AND NEW.last_no >= 1000000000000)
+     OR (OLD.last_no >= 1000000000000 AND NEW.last_no % 10000000 = 0)))
+  OR (NEW.last_no <> OLD.last_no + 1 AND NOT (
+        NEW.last_no IS (SELECT band * 10000000 FROM document_series ORDER BY epoch DESC LIMIT 1)
+    AND (OLD.last_no < NEW.last_no OR OLD.last_no >= NEW.last_no + 10000000)))
+BEGIN SELECT RAISE(ABORT, 'ledger: document numbers only move forward by one within their series, or start the active recovery series'); END;
+`,
+  },
 ];

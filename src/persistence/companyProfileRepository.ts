@@ -14,6 +14,8 @@
  * starts at 61 while its till receipts are at 4,312; the two sequences never meet.
  */
 import type { Db } from "./db";
+import { activeSeries } from "./documentSeries";
+import { RECOVERY_FLOOR, SERIES_SPAN } from "../domain/documentNumber";
 
 /** The profile as stored. Every optional field is NULL when not given, never "". */
 export interface CompanyProfileRow {
@@ -139,6 +141,10 @@ export class CompanyProfileRepository {
    * business rule, not SQL.
    */
   setNextInvoiceNumber(next: number, now: Date): CompanyProfileRow {
+    // Recovery series (OWN-2): the start point is the series' own; it is never moved by hand, and a
+    // hand-set original number may not enter the recovery number space.
+    if (activeSeries(this.db)) throw new Error("company_profile: the invoice sequence belongs to an active recovery series");
+    if (!Number.isSafeInteger(next) || next < 1 || next >= RECOVERY_FLOOR) throw new Error("company_profile: invoice number out of range");
     this.db
       .prepare("UPDATE company_profile SET next_invoice_number = ?, updated_at = ? WHERE id = 'company'")
       .run(next, now.toISOString());
@@ -158,7 +164,16 @@ export class CompanyProfileRepository {
       .prepare("SELECT next_invoice_number AS n FROM company_profile WHERE id = 'company'")
       .get() as { n: bigint } | undefined;
     if (!row) throw new Error("company_profile: no profile — an invoice cannot be numbered");
-    const allocated = Number(row.n);
+    let allocated = Number(row.n);
+    const series = activeSeries(this.db);
+    if (series) {
+      // Never issue outside the active band (also corrects a profile created after the rotation).
+      const base = series.band * SERIES_SPAN;
+      if (!(allocated > base && allocated < base + SERIES_SPAN)) allocated = base + 1;
+      if (allocated + 1 > base + SERIES_SPAN) throw new Error("company_profile: the recovery invoice series is exhausted");
+    } else if (allocated >= RECOVERY_FLOOR) {
+      throw new Error("company_profile: the original invoice series is exhausted");
+    }
     this.db
       .prepare(
         "UPDATE company_profile SET next_invoice_number = ?, updated_at = ? WHERE id = 'company'",

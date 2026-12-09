@@ -16,6 +16,7 @@ export const BUSINESS_TABLES = [
   "advance_applications", "advance_attempts", "advance_corrections", "advance_refunds",
   "audit_events", // no migration seeds a row; any row is an operator or business event
   "catalog_categories", "catalog_imports", "catalog_product_images", "catalog_products",
+  "document_series", // a recovery series exists only after a recovery or restore activation: history
   "collection_attempts", "collection_documents", "company_profile", "customer_advances",
   "external_references", "invoice_line_batches", "invoice_lines", "invoice_reconciliation", "invoices",
   "obligations", "parties", "party_contact_history", "receipt_attempt_lines", "receipt_attempts", "receipts",

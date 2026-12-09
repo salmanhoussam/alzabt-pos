@@ -10,6 +10,8 @@
  * the next open. Both are proven by behavioural tests (tests/persistence/*).
  */
 import { DomainError } from "../domain/errors";
+import { activeSeries } from "./documentSeries";
+import { RECOVERY_FLOOR, SERIES_SPAN } from "../domain/documentNumber";
 import { money } from "../domain/money";
 import type {
   ExternalPaymentEvidence,
@@ -275,10 +277,17 @@ export class SaleRepository {
   // inject a fault between them. Both transaction-owning entry points use these statements.
 
   protected nextReceiptNumber(): number {
-    const row = this.db.prepare("SELECT coalesce(max(receipt_number), 0) + 1 AS n FROM sales").get() as {
-      n: bigint;
-    };
-    return toSafeNumber(row.n, "receipt number");
+    // Recovery series (OWN-2): the next number is taken WITHIN the active band (or, with no series,
+    // within the original numbers), so a lower band drawn later never continues another band.
+    const series = activeSeries(this.db);
+    const lo = series ? series.band * SERIES_SPAN : 0;
+    const hi = series ? lo + SERIES_SPAN : RECOVERY_FLOOR;
+    const row = this.db
+      .prepare("SELECT coalesce(max(receipt_number), ?) + 1 AS n FROM sales WHERE receipt_number > ? AND receipt_number < ?")
+      .get(lo, lo, hi) as { n: bigint };
+    const n = toSafeNumber(row.n, "receipt number");
+    if (n >= hi) throw new Error("sales: the receipt number series is exhausted");
+    return n;
   }
 
   protected insertTender(saleId: string, seq: number, tender: SingleTender): void {

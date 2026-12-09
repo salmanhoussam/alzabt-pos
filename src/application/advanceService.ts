@@ -30,6 +30,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { createHash } from "node:crypto";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { businessDateOf } from "../domain/businessDay";
 import { DomainError } from "../domain/errors";
 import { type ObligationRecord, cleanPaymentReference, ledgerAmount } from "../domain/ledger";
@@ -160,7 +161,7 @@ const hash = (o: unknown): string => createHash("sha256").update(JSON.stringify(
 
 /** `ADV-000001`: six digits, never reset (owner decision D7). Wider numbers are printed in full. */
 export function formatAdvanceNo(docNo: number): string {
-  return `ADV-${String(docNo).padStart(6, "0")}`;
+  return formatDocumentNumber("ADV", docNo); // recovery series: ADV-K7QF-000001 (OWN-2)
 }
 
 const KEY_SHAPE = /^[A-Za-z0-9_-]{8,100}$/;
@@ -225,7 +226,7 @@ export interface AdvanceRefundView {
 
 /** `REF-000001`: six digits, never reset, issued in order (D-P4a/b). */
 export function formatRefundNo(docNo: number): string {
-  return `REF-${String(docNo).padStart(6, "0")}`;
+  return formatDocumentNumber("REF", docNo); // recovery series: REF-K7QF-000001 (OWN-2)
 }
 
 export interface ApplyAdvanceResult {

@@ -112,6 +112,9 @@ export const COUNTED_TABLES = [
   "sale_tenders",
   "external_references",
   "document_numbers",
+  // Migration 22 — recovery document series (OWN-2). Without it a restored ledger would forget which
+  // bands were used and could not tell its own recovery history.
+  "document_series",
   "collection_documents",
   "customer_advances",
   "advance_applications",

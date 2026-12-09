@@ -30,6 +30,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { createHash } from "node:crypto";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { businessDateOf } from "../domain/businessDay";
 import { assertAcceptedNewCollection } from "../domain/acceptedPayments";
 import { DomainError } from "../domain/errors";
@@ -149,7 +150,7 @@ export interface CollectionDocumentView {
 
 /** `COL-000001`: six digits, never reset, issued in order with the money (D-P4a/b). */
 export function formatCollectionNo(docNo: number): string {
-  return `COL-${String(docNo).padStart(6, "0")}`;
+  return formatDocumentNumber("COL", docNo); // recovery series: COL-K7QF-000001 (OWN-2)
 }
 
 export interface PostResult<T> {
