@@ -97,7 +97,7 @@ it("locks on the dedicated directory, never on the shared Roaming root", () => {
   expect(s.calls).not.toContain(`lock:${PARENT}`);
   expect(s.calls.indexOf(`lock:${LOCK_DIR}`)).toBeLessThan(s.calls.indexOf("prepare"));
 });
-it("reports another generation's data explicitly and never admits, adopts or opens a profile", () => {
+it("reports an unrecognised Early Access entry explicitly and never admits, adopts or opens a profile", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, () => true, false, ["Alzabt-POS-Early-Access-20261207", "Alzabt-POS-Early-Access-20261207.identity"]);
   expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check"]);
   expect(s.exit).toHaveBeenCalledWith(1);
@@ -122,7 +122,7 @@ it("lock lifecycle: a second start is refused while held, and a restart proceeds
   expect(scenario(meta, false, true, acquire).calls).toContain("main");
 });
 
-it("D-SQ3: an unfinished earlier setup is reported with its own dialog and never admitted or opened", () => {
+it("D-SQ3: an anchor without ready.json (setup may be incomplete or unrecognised) is reported with its own dialog and never admitted or opened", () => {
   const s = scenario('{"alzabtFlavor":"early-access-20261207"}', false, true, () => true, false, [], ["anchor-path", "profile-path"]);
   expect(s.calls).toEqual(["admit-lock-dir", `set:userData:${LOCK_DIR}`, `lock:${LOCK_DIR}`, "legacy-check", "init-check"]);
   expect(s.exit).toHaveBeenCalledWith(1);

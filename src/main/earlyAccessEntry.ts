@@ -25,10 +25,11 @@ try {
     app.setPath("userData", lockDir);
     if (app.getPath("userData") !== lockDir || !app.requestSingleInstanceLock())
       throw Error("Early Access instance refused");
-    // D-SX1: data of any other Early Access generation is reported and left exactly as it is.
+    // D-SX1: any unrecognised Early Access entry is reported and left exactly as it is.
     const others = findOtherEarlyAccessGenerations(parent);
     if (others.length > 0) throw new EarlyAccessLegacyConflict(others, parent);
-    // D-SQ3 (option A): a setup that did not finish is reported and left exactly as it is.
+    // D-SQ3 (option A): an anchor without ready.json (setup may be incomplete, or the state is
+    // unrecognised) is reported and left exactly as it is.
     const interrupted = findInterruptedInitialization(parent);
     if (interrupted) throw new EarlyAccessInterruptedInitialization(interrupted);
     const admission = admitEarlyAccessProfile(parent);

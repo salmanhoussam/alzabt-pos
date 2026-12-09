@@ -70,7 +70,7 @@ describe("protocol-bound naming (D-SX1)", () => {
     const files = ["src/main/earlyAccessEntry.ts", "src/main/earlyAccessStartupProtocol.ts", "src/main/earlyAccessLockParent.ts"];
     const text = files.map((f) => readFileSync(join(__dirname, "..", "..", f), "utf8").replace(/\r\n/g, "\n")).join("\0");
     expect({ protocol: EARLY_ACCESS_STARTUP_PROTOCOL, sha256: createHash("sha256").update(text).digest("hex") })
-      .toEqual({ protocol: 2, sha256: "52abd04417069dc9f23a265606fc324aab3347bb97dc3bf8de040c8cd547706e" });
+      .toEqual({ protocol: 2, sha256: "4f5f83f0a256bbac2517bf758753931f0bd47b4b63888858940bebfafe65a8a9" });
   });
 });
 
@@ -155,11 +155,32 @@ describe("D-SX4: the operator diagnostic", () => {
     const d = legacyConflictDiagnostic(parent, [LEGACY_PROFILE, LEGACY_IDENTITY]);
     for (const n of [LEGACY_PROFILE, LEGACY_IDENTITY]) expect(d.body).toContain(join(parent, n));
     // The protocol-2 lock directory may already exist, so "nothing was changed" would overclaim.
-    expect(d.body).toContain("The existing data folders and ledger data were not changed.");
-    expect(d.body).toContain("ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.");
+    expect(d.body).toContain("An unrecognized Alzabt Early Access entry was found on this computer.");
+    expect(d.body).toContain("The entries listed below were not changed.");
+    expect(d.body).toContain("عنصر غير معروف");
+    expect(d.body).toContain("ولم تُغيَّر العناصر المذكورة أدناه.");
     expect(d.body.toLowerCase()).not.toContain("nothing was changed");
     expect(d.body).not.toContain("لم يُغيَّر أيّ شيء");
     expect(d.body).toContain("authorised manual procedure");
+  });
+
+  // Abbas P2 (2026-12-09): the predicate is "carries the prefix and is not ours". It proves neither
+  // version ordering (older / future) nor that the entry holds data.
+  const OVERCLAIM = /earlier|older|previous|version's|generation|data from|ledger data|سابق|قديم|بيانات/i;
+  it.each([
+    ["unknown entry (a stray file)", "alzabt-pos-early-access-notes.txt"],
+    ["future protocol", "alzabt-pos-early-access-p9"],
+    ["protocol-1 name", LEGACY_PROFILE],
+  ])("%s: detected, refused, and described without claiming its version or contents", (_label, name) => {
+    const p = temp();
+    if (name.endsWith(".txt")) writeFileSync(join(p, name), "x"); else mkdirSync(join(p, name));
+    const before = inventory(p);
+    expect(findOtherEarlyAccessGenerations(p)).toEqual([name]);
+    const e = new EarlyAccessLegacyConflict([name], p);
+    expect(e.diagnostic.body).toContain(join(p, name));
+    expect(e.diagnostic.body.replace(join(p, name), "")).not.toMatch(OVERCLAIM);
+    expect(e.message.replace(name, "")).not.toMatch(OVERCLAIM);
+    expect(inventory(p)).toEqual(before);
   });
 
   it("never tells anyone to delete, move or rename the data (every such line is a prohibition)", () => {
@@ -168,7 +189,7 @@ describe("D-SX4: the operator diagnostic", () => {
     for (const line of d.body.split(/\r?\n/).filter((l) => risky.test(l))) {
       expect(/^Do not |^لا تحذف/.test(line), line).toBe(true);
     }
-    expect(d.body).toMatch(/Do not delete, move or rename these folders/);
+    expect(d.body).toMatch(/Do not delete, move or rename these entries/);
   });
 
   it("the refusal carries this diagnostic", () => {
@@ -193,12 +214,30 @@ describe("D-SQ3 option A: an unfinished setup is detected read-only and reported
   it("the diagnostic is bilingual, claims only what is true, and never suggests removing data", () => {
     const d = interruptedInitializationDiagnostic(["C:/a/anchor", "C:/a/profile"]);
     expect(d.body).toContain("C:/a/anchor"); expect(d.body).toContain("C:/a/profile");
-    expect(d.body).toContain("The existing data folders and ledger data were not changed.");
-    expect(d.body).toContain("ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.");
+    expect(d.body).toContain("Setup on this computer may be incomplete, or the existing state is unrecognized.");
+    expect(d.body).toContain("قد يكون إعداد «الضابط» على هذا الجهاز غير مكتمل، أو أنّ الحالة الموجودة غير معروفة.");
+    expect(d.body).toContain("The entries listed below were not changed.");
+    expect(d.body).toContain("ولم تُغيَّر العناصر المذكورة أدناه.");
     expect(d.body).toContain("authorised manual procedure");
     expect(d.body.toLowerCase()).not.toContain("nothing was changed");
+    // Abbas P2: an anchor without ready.json does not prove that setup started or failed.
+    expect(d.body).not.toMatch(/did not finish|previous setup|was interrupted|لم يكتمل|مرّة سابقة/i);
     const risky = /delete|remove|erase|move|rename|wipe|reset|recreate|حذف|تحذف|انقل|تنقل|امسح|تمسح|غيّر أسماء|تغيّر أسماء/i;
     for (const line of d.body.split(/\r?\n/).filter((l) => risky.test(l))) expect(/^Do not |^لا تحذف/.test(line), line).toBe(true);
     expect(new EarlyAccessInterruptedInitialization(["x"]).diagnostic).toEqual(interruptedInitializationDiagnostic(["x"]));
+  });
+
+  it("foreign anchor: a directory with the anchor name that this program never made is detected the same way, untouched, and not called a failed setup", () => {
+    const p = temp();
+    mkdirSync(join(p, EARLY_ACCESS_IDENTITY));
+    writeFileSync(join(p, EARLY_ACCESS_IDENTITY, "unrelated.bin"), "made by something else");
+    const before = inventory(p);
+    const found = findInterruptedInitialization(p);
+    expect(found).toEqual([join(p, EARLY_ACCESS_IDENTITY), join(p, EARLY_ACCESS_PROFILE)]);
+    const e = new EarlyAccessInterruptedInitialization(found!);
+    expect(e.message).toMatch(/may be incomplete, or the existing state is unrecognized/);
+    expect(e.message).not.toMatch(/did not finish|previous setup/i);
+    expect(e.diagnostic.body).not.toMatch(/did not finish|previous setup|لم يكتمل|مرّة سابقة/i);
+    expect(inventory(p)).toEqual(before);
   });
 });

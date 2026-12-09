@@ -24,18 +24,23 @@ import { EARLY_ACCESS_NAMESPACE_PREFIX } from "./earlyAccessNamespace";
 export const EARLY_ACCESS_STARTUP_PROTOCOL = 2;
 export const EARLY_ACCESS_LOCK_DIRECTORY = `${EARLY_ACCESS_PROFILE}.lock`;
 
-/** Thrown so the entry can report a legacy conflict explicitly instead of a generic refusal. */
+/**
+ * Thrown so the entry can report an unrecognised Early Access entry explicitly instead of a generic
+ * refusal. The name alone proves neither which version made it (older, future or none) nor that it
+ * holds data, and nothing here claims either.
+ */
 export class EarlyAccessLegacyConflict extends Error {
   readonly diagnostic: { title: string; body: string };
   constructor(readonly names: readonly string[], parent: string) {
-    super(`Early Access entry refused: data from another Early Access generation is present (${names.join(", ")}). The existing data folders and ledger data were not changed.`);
+    super(`Early Access entry refused: unrecognized Early Access entries are present (${names.join(", ")}). The listed entries were not changed.`);
     this.name = "EarlyAccessLegacyConflict";
     this.diagnostic = legacyConflictDiagnostic(parent, names);
   }
 }
 
 /**
- * D-SX4 (owner, 2026-12-08): what the operator sees when another generation's data is present.
+ * D-SX4 (owner, 2026-12-08), wording narrowed 2026-12-09 (Abbas P2): what the operator sees when
+ * an unrecognised entry carrying the Early Access prefix is present.
  * Refuse, preserve everything, require an authorised manual recovery. It must NEVER tell anyone to
  * delete, move or rename that data. No automatic migration exists, and none is offered.
  */
@@ -44,11 +49,11 @@ export function legacyConflictDiagnostic(parent: string, names: readonly string[
   return {
     title: "Alzabt POS — لا يمكن التشغيل / Cannot start",
     body: [
-      "وُجدت بيانات من إصدار تجريبي سابق من «الضابط» على هذا الجهاز. لم يتم تشغيل البرنامج، ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.",
-      "لا تحذف هذه المجلّدات ولا تنقلها ولا تغيّر أسماءها. استعادتها تتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
+      "وُجد على هذا الجهاز عنصر غير معروف يحمل اسم النسخة التجريبية من «الضابط». لم يتم تشغيل البرنامج، ولم تُغيَّر العناصر المذكورة أدناه.",
+      "لا تحذف هذه العناصر ولا تنقلها ولا تغيّر أسماءها. التعامل معها يتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
       "",
-      "Data from an earlier Alzabt Early Access version was found on this computer. The program did not start. The existing data folders and ledger data were not changed.",
-      "Do not delete, move or rename these folders. Recovering them requires an authorised manual procedure from the Alzabt team — please contact us.",
+      "An unrecognized Alzabt Early Access entry was found on this computer. The program did not start. The entries listed below were not changed.",
+      "Do not delete, move or rename these entries. Handling them requires an authorised manual procedure from the Alzabt team — please contact us.",
       "",
       where,
     ].join("\n"),
@@ -79,7 +84,7 @@ export function admitEarlyAccessLockDirectory(parent: string, fs: LockDirectoryF
   return dir;
 }
 
-/** Names this protocol owns. Anything else carrying the Early Access prefix belongs to another generation. */
+/** Names this protocol owns. Anything else carrying the Early Access prefix is unrecognised (origin unknown). */
 export function currentEarlyAccessNames(): readonly string[] {
   return [EARLY_ACCESS_PROFILE, EARLY_ACCESS_IDENTITY, EARLY_ACCESS_LOCK_DIRECTORY];
 }
@@ -91,8 +96,9 @@ export function findOtherEarlyAccessGenerations(parent: string, list: (dir: stri
 }
 
 /**
- * D-SQ3 option A (owner, 2026-12-09): setup did not finish (the anchor exists, its ready.json does
- * not). Read-only. The state is UNKNOWN, not "empty": a missing ready.json does not prove that no
+ * D-SQ3 option A (owner, 2026-12-09): the anchor exists, its ready.json does not. Setup may be
+ * incomplete, or the anchor is something this program did not create; the predicate cannot tell
+ * which (wording narrowed 2026-12-09, Abbas P2). Read-only. The state is UNKNOWN, not "empty": a missing ready.json does not prove that no
  * valuable data exists. Anything else (a missing or odd anchor) is left to admission's own refusal.
  */
 export function findInterruptedInitialization(parent: string,
@@ -105,16 +111,16 @@ export function findInterruptedInitialization(parent: string,
   return [anchor, join(parent, EARLY_ACCESS_PROFILE)];
 }
 
-/** Same rules as the legacy diagnostic: claim only what is true, never suggest removing data. */
+/** Same rules as the unrecognised-entry diagnostic: claim only what is true, never suggest removing anything. */
 export function interruptedInitializationDiagnostic(paths: readonly string[]): { title: string; body: string } {
   return {
     title: "Alzabt POS — لا يمكن التشغيل / Cannot start",
     body: [
-      "لم يكتمل إعداد «الضابط» على هذا الجهاز في مرّة سابقة. لم يتم تشغيل البرنامج، ولم تُغيَّر مجلّدات البيانات الموجودة ولا بيانات الدفتر.",
-      "لا تحذف هذه المجلّدات ولا تنقلها ولا تغيّر أسماءها. استعادتها تتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
+      "قد يكون إعداد «الضابط» على هذا الجهاز غير مكتمل، أو أنّ الحالة الموجودة غير معروفة. لم يتم تشغيل البرنامج، ولم تُغيَّر العناصر المذكورة أدناه.",
+      "لا تحذف هذه العناصر ولا تنقلها ولا تغيّر أسماءها. التعامل معها يتمّ فقط بإجراء يدوي معتمد من فريق الضابط — تواصل معنا.",
       "",
-      "A previous Alzabt setup on this computer did not finish. The program did not start. The existing data folders and ledger data were not changed.",
-      "Do not delete, move or rename these folders. Recovering them requires an authorised manual procedure from the Alzabt team — please contact us.",
+      "Setup on this computer may be incomplete, or the existing state is unrecognized. The program did not start. The entries listed below were not changed.",
+      "Do not delete, move or rename these entries. Handling them requires an authorised manual procedure from the Alzabt team — please contact us.",
       "",
       paths.map((p) => `  ${p}`).join("\n"),
     ].join("\n"),
@@ -124,7 +130,7 @@ export function interruptedInitializationDiagnostic(paths: readonly string[]): {
 export class EarlyAccessInterruptedInitialization extends Error {
   readonly diagnostic: { title: string; body: string };
   constructor(readonly paths: readonly string[]) {
-    super("Early Access entry refused: a previous setup did not finish. The existing data folders and ledger data were not changed.");
+    super("Early Access entry refused: setup may be incomplete, or the existing state is unrecognized. The listed entries were not changed.");
     this.name = "EarlyAccessInterruptedInitialization";
     this.diagnostic = interruptedInitializationDiagnostic(paths);
   }
