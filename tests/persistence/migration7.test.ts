@@ -348,10 +348,13 @@ describe("migration 7 — v6 to v7", () => {
 
       // TRANSITION (migration 19): the four before, plus the tender seal, the legacy-shape guard and the
       // balance-needs-a-customer rule (D-P1a / D-P2a).
+      // TRANSITION (migration 22 R2, document series): plus sales_issue_order, which records each receipt's
+      // issuance order (lists are ordered by issuance, not by number). Old: the seven below without it.
       expect(objects(db, "trigger", "sales")).toEqual([
         "sales_credit_requires_active_customer",
         "sales_immutable_delete",
         "sales_immutable_update",
+        "sales_issue_order",
         "sales_legacy_shape_has_no_tender",
         "sales_pos_balance_requires_customer",
         "sales_pos_unpaid_requires_no_tender",
