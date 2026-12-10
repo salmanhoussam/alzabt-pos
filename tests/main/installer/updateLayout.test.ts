@@ -1,5 +1,6 @@
 /**
- * WP-I1 preparation: launch/rollback decisions (U3) and the interruption simulations UT1–UT9.
+ * WP-I1 preparation: launch/rollback decisions (U3) and the interruption SIMULATIONS UT1–UT9 (WP-I1-R2: SIMULATED —
+ * pure decisions on the state after each step; no real process interruption, install, switch or rollback).
  * Pure state; no filesystem, installer or process is touched.
  */
 import { describe, expect, it } from "vitest";
@@ -51,8 +52,8 @@ function afterInterruption(k: number): LaunchState {
     failedStarts: {}, ledgerSchema: done.has("migrate") ? 22 : 21,
   };
 }
-describe("UT1–UT9: an interruption at every step leaves a safe launch decision", () => {
-  UPDATE_STEPS.forEach((step, k) => it(`UT${k + 1} after '${step}'`, () => {
+describe("UT1–UT9 (SIMULATED, not real interruptions): the state after every step leaves a safe launch decision", () => {
+  UPDATE_STEPS.forEach((step, k) => it(`UT${k + 1} (simulated) after '${step}'`, () => {
     const s = afterInterruption(k); const d = decideLaunch(s);
     expect(d.action).toBe("launch");
     if (d.action !== "launch") return;
@@ -62,11 +63,11 @@ describe("UT1–UT9: an interruption at every step leaves a safe launch decision
     // before the pointer switch the OLD version keeps running; after it, NEW (first start or good)
     expect(d.version).toEqual(k < UPDATE_STEPS.indexOf("switch-pointer") ? OLD : NEW);
   }));
-  it("UT8: a crash loop of the new version BEFORE migration rolls back to the old version", () => {
+  it("UT8 (simulated): a crash loop of the new version BEFORE migration rolls back to the old version", () => {
     const s = { ...afterInterruption(UPDATE_STEPS.indexOf("first-start-U2-pre-migration")), failedStarts: { [versionKey(NEW)]: 3 } };
     expect(decideLaunch(s)).toMatchObject({ action: "launch", version: OLD, reason: "rollback-previous" });
   });
-  it("UT9: a crash loop AFTER migration is maintenance (restore the pre-migration snapshot), never the old executable", () => {
+  it("UT9 (simulated): a crash loop AFTER migration is maintenance (restore the pre-migration snapshot), never the old executable", () => {
     const s = { ...afterInterruption(UPDATE_STEPS.indexOf("migrate")), failedStarts: { [versionKey(NEW)]: 3 } };
     expect(decideLaunch(s).action).toBe("maintenance");
   });

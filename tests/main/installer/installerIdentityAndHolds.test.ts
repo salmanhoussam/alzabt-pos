@@ -1,9 +1,18 @@
 /**
  * WP-I1 preparation: every installer identity is distinct (a held Early Access / synthetic build can never upgrade
  * or uninstall another flavour), and the packaging HOLDS stay effective. Reads files only; nothing is built.
+ *
+ * WP-I1-R2 (WAVE 3, I1-IDENTITY): the R1 check filtered absent values out BEFORE checking uniqueness, so it passed
+ * without every field. It now uses validateInstallerIdentities (presence and validity first, then uniqueness). The
+ * REAL configs currently have findings — standard has no explicit NSIS guid; preview's output equals standard's
+ * ("release"); early-access and synthetic outputs are nested inside it. Changing installer configs is the INSTALLER-
+ * POLICY decision (identity/signing), not this round's, so I-REAL pins EXACTLY today's findings: a new problem fails,
+ * a fixed one fails too (so the pin is updated deliberately), and nothing is filtered away.
+ * Validating identities is not evidence of a real installation, upgrade or uninstall.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { type FlavourIdentity, validateInstallerIdentities } from "../../../src/main/installer/installerIdentity";
 
 const read = (p: string) => readFileSync(p, "utf8");
 const field = (src: string, k: string) => (new RegExp(`${k}:\\s*['"]([^'"]+)['"]`).exec(src) ?? [])[1] ?? null;
@@ -14,15 +23,60 @@ const flavours = {
   synthetic: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/synthetic-validation.electron-builder.cjs")),
   preview: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/preview.electron-builder.cjs")),
 };
-describe("installer identities", () => {
-  it("appId, productName and NSIS guid are distinct across flavours", () => {
-    for (const k of ["appId", "productName", "guid"] as const) {
-      const vals = Object.values(flavours).map((f) => f[k]).filter((v): v is string => v !== null && v !== undefined);
-      expect(new Set(vals).size).toBe(vals.length);
-    }
+const summary = (r: ReturnType<typeof validateInstallerIdentities>) => r.problems.map((p) => `${p.code}:${p.field}:${p.flavours.join("+")}`).sort();
+describe("installer identities (real configs)", () => {
+  it("I-REAL the real flavours: appId and productName complete, valid and distinct; today's findings pinned exactly", () => {
+    const r = validateInstallerIdentities(flavours);
+    expect(summary(r)).toEqual([
+      "missing:guid:standard",
+      "not-evaluated:guid:earlyAccess+preview+standard+synthetic",
+      "overlapping-output:output:earlyAccess+preview",
+      "overlapping-output:output:earlyAccess+standard",
+      "overlapping-output:output:preview+standard",
+      "overlapping-output:output:preview+synthetic",
+      "overlapping-output:output:standard+synthetic",
+    ].sort());
+    expect(r.ok).toBe(false); // pinned findings, awaiting INSTALLER-POLICY; never reported as a pass
     expect(flavours.earlyAccess.appId).toMatch(/earlyaccess/);
-    expect(flavours.earlyAccess.output).not.toBe(flavours.standard.output);
   });
+});
+describe("installer identities (synthetic negative controls)", () => {
+  const G = (n: number) => `0000000${n}-0000-4000-8000-00000000000${n}`;
+  const good = (): Record<string, FlavourIdentity> => ({
+    a: { appId: "com.example.a", productName: "Example A", guid: G(1), output: "release/a" },
+    b: { appId: "com.example.b", productName: "Example B", guid: G(2), output: "release/b" },
+  });
+  const codes = (f: Record<string, FlavourIdentity>) => summary(validateInstallerIdentities(f));
+  it("C0 complete, valid, distinct, non-overlapping flavours pass", () => expect(validateInstallerIdentities(good())).toEqual({ ok: true, problems: [] }));
+  for (const field of ["appId", "productName", "guid", "output"] as const) {
+    it(`C1 missing ${field} is refused and its uniqueness is NOT evaluated`, () => {
+      const f = good(); f.b = { ...f.b, [field]: undefined };
+      expect(codes(f)).toEqual([`missing:${field}:b`, `not-evaluated:${field}:a+b`]);
+    });
+    it(`C2 empty ${field} is refused`, () => { const f = good(); f.b = { ...f.b, [field]: "  " }; expect(codes(f)).toContain(`invalid:${field}:b`); });
+  }
+  it("C3 R1 reverse control: the R1 filter accepts a flavour WITHOUT a guid; R2 refuses it", () => {
+    const f = good(); f.b = { ...f.b, guid: null };
+    const vals = Object.values(f).map((x) => x.guid).filter((v): v is string => v !== null && v !== undefined); // R1's algorithm
+    expect(new Set(vals).size).toBe(vals.length); // R1: "distinct" -> passes
+    expect(validateInstallerIdentities(f).ok).toBe(false); // R2: refused
+  });
+  it("C4 duplicates are refused case-insensitively (appId, productName, guid)", () => {
+    const f = good(); f.b = { ...f.b, appId: "COM.EXAMPLE.A", productName: "example a", guid: G(1).toUpperCase() };
+    expect(codes(f)).toEqual(["duplicate:appId:a+b", "duplicate:guid:a+b", "duplicate:productName:a+b"]);
+  });
+  it("C5 invalid formats are refused (appId, guid, productName with control characters)", () => {
+    const f = good(); f.b = { ...f.b, appId: "not an id", guid: "1234", productName: "A\u0007B" };
+    expect(codes(f)).toEqual(expect.arrayContaining(["invalid:appId:b", "invalid:guid:b", "invalid:productName:b"]));
+  });
+  for (const [label, out] of [["absolute drive path", "C:/release"], ["absolute root path", "/release"], ["backslash", "release\\b"], ["parent segment", "release/../b"], ["empty segment", "release//b"], ["dot segment", "./release"]] as const)
+    it(`C6 unsafe output (${label}) is refused`, () => { const f = good(); f.b = { ...f.b, output: out }; expect(codes(f)).toContain("unsafe-output:output:b"); });
+  it("C7 equal and nested outputs are refused", () => {
+    const eq = good(); eq.b = { ...eq.b, output: "release/a" }; expect(codes(eq)).toEqual(["overlapping-output:output:a+b"]);
+    const ne = good(); ne.b = { ...ne.b, output: "release/a/b" }; expect(codes(ne)).toEqual(["overlapping-output:output:a+b"]);
+    const prefixOnly = good(); prefixOnly.b = { ...prefixOnly.b, output: "release/ab" }; expect(validateInstallerIdentities(prefixOnly).ok).toBe(true); // a string prefix is not nesting
+  });
+  it("C8 a non-string value is invalid, never coerced", () => { const f = good(); f.b = { ...f.b, guid: 42 }; expect(codes(f)).toContain("invalid:guid:b"); });
 });
 describe("packaging holds stay effective (WP-I1 does not lift them)", () => {
   it("the Early Access and synthetic builder configs end in an unconditional throw", () => {

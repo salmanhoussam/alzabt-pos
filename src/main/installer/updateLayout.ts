@@ -78,7 +78,13 @@ export function decideLaunch(s: LaunchState, opts: { maxFailedStarts?: number } 
   return rollback(`the active version failed to start ${s.failedStarts[versionKey(active.id)]} times`);
 }
 
-/** The ordered update steps; each is a safe interruption point (UT1–UT9 simulate an interruption after each). */
+/**
+ * The ordered update steps; each is designed as a safe interruption point.
+ * WP-I1-R2 (WAVE 3, I1-UT): UT1–UT9 in tests/main/installer/updateLayout.test.ts are SIMULATIONS — UT1–UT7 feed the
+ * pure decideLaunch() the state that WOULD exist after each step, and UT8–UT9 feed it simulated crash-loop counts.
+ * No process is interrupted, nothing is installed, switched or rolled back. They are not evidence of a real
+ * interruption, update or rollback; that requires a real installed synthetic matrix under separate authorization.
+ */
 export const UPDATE_STEPS = [
   "U1-pre-update-snapshot-by-current", // the CURRENT version takes and verifies a backup before anything changes
   "install-side-by-side",              // new versions\<key>\ directory; the current one is untouched
