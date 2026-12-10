@@ -470,3 +470,133 @@ jobs:
           path: ${{ runner.temp }}/m5-wave1-p0-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  stage_a1_admission:
+    name: Stage A1 frozen BUILD4 admission (runtime held)
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '57dcebcead3b47042eb47b71bce70a0592fc13cb' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EVENT_BEFORE: ${{ github.event.before }}
+      EVENT_AFTER: ${{ github.event.after }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind exact checkpoint and admit frozen source files
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $evidence = Join-Path $env:RUNNER_TEMP 'stage-a1-admission-evidence'
+          $inputs = Join-Path $env:RUNNER_TEMP 'stage-a1-admission-inputs'
+          New-Item -ItemType Directory -Path $evidence,$inputs -ErrorAction Stop | Out-Null
+          "A1_EVIDENCE=$evidence" >> $env:GITHUB_ENV
+          "A1_INPUTS=$inputs" >> $env:GITHUB_ENV
+          $env:A1_INPUTS = $inputs
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/ChatGPT' -or $env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'Wrong runner or scope' }
+          if ($env:EVENT_BEFORE -cne '57dcebcead3b47042eb47b71bce70a0592fc13cb' -or $env:EVENT_AFTER -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong event or source identity' }
+          if ((git rev-parse 'HEAD^').Trim() -cne '57dcebcead3b47042eb47b71bce70a0592fc13cb' -or (git rev-parse 'HEAD~1^{tree}').Trim() -cne '5239174b1e83428d931a0cceb78435d919bb0da9') { throw 'Wrong parent' }
+          $paths = @(git diff --name-only HEAD^ HEAD)
+          $expected = @('.github/workflows/chatgpt-windows-validation.yml','management/electron-a1-hosted/admit-frozen-build4.py','management/electron-a1-hosted/test-admit-frozen-build4.py')
+          if ($paths.Count -ne 3 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Wrong change scope' }
+          if (@(git status --porcelain=v1 --untracked-files=all).Count) { throw 'Dirty checkout' }
+          git log -1 --format='%H %T %P' | Set-Content (Join-Path $evidence 'source.txt')
+          python --version | Set-Content (Join-Path $evidence 'python-version.txt')
+          @'
+          import hashlib, io, os, pathlib, subprocess, zipfile
+          def checked(path, sha):
+              data=subprocess.check_output(['git','show','HEAD:'+path])
+              if hashlib.sha256(data).hexdigest()!=sha: raise ValueError('Pinned identity mismatch: '+path)
+              return data
+          checked('package-lock.json','03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5')
+          prefix='management/electron-a1-hosted/'
+          checked(prefix+'verify-hosted.py','154be505befd9963c92c88628a71e57fdf965d8e0ccb2f849a1631aaf0ec15ea')
+          root=pathlib.Path(os.environ['A1_INPUTS'])
+          for name,sha in [('admit-frozen-build4.py','e5ed0a69864167692002ce1cad5869bf5d3b7ca6579be1e388f377c2f6c468da'),('test-admit-frozen-build4.py','f70c1e088577a958fc5c4786cacdb9688e98c99c9225f76c3d2d42b767f5e9b4')]:
+              (root/name).write_bytes(checked(prefix+name,sha))
+          data=checked(prefix+'BUILD4-RESUME-01-candidate.zip','57274cb7157d4c184a1a4d4ba03e8791a617c9662fa30bbbc06bbdb3681d1c34')
+          names={'README.md','prepare-inputs.ps1','verify-inputs.ps1','prepare-inputs.tests.ps1','input-policy.json'}
+          prefix='management/electron-a1-inputs/'
+          dest=root/'candidate'; dest.mkdir()
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              if len(z.infolist())!=5 or set(z.namelist())!={prefix+n for n in names}: raise ValueError('Wrong candidate archive scope')
+              for n in names: (dest/n).write_bytes(z.read(prefix+n))
+          print('Frozen original and successor source identities verified')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Source identity check failed' }
+      - name: Run eight frozen admission controls
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = Join-Path $env:A1_EVIDENCE 'admission-controls.log'
+          & python (Join-Path $env:A1_INPUTS 'test-admit-frozen-build4.py') *> $log
+          $code = $LASTEXITCODE
+          Get-Content -LiteralPath $log
+          if ($code -ne 0 -or @(Select-String -LiteralPath $log -Pattern '^test_.* \.\.\. ok$').Count -ne 8 -or @(Select-String -LiteralPath $log -Pattern '^Ran 8 tests in ').Count -ne 1 -or @(Select-String -LiteralPath $log -Pattern '^OK$').Count -ne 1) { throw 'Admission controls failed' }
+      - name: Run exact candidate synthetic tests on both PowerShell editions
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $test = Join-Path $env:A1_INPUTS 'candidate/prepare-inputs.tests.ps1'
+          foreach ($shell in @('powershell.exe','pwsh.exe')) {
+            $tag = $shell.Replace('.exe','')
+            $log = Join-Path $env:A1_EVIDENCE "$tag-tests.log"
+            & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $test -FixtureRoot (Join-Path $env:A1_INPUTS "$tag-fixtures") *> $log
+            $code = $LASTEXITCODE
+            Get-Content -LiteralPath $log
+            if ($code -ne 0 -or @(Select-String -LiteralPath $log -Pattern '^RESULT passed=22 failed=0 fixture=').Count -ne 1 -or @(Select-String -LiteralPath $log -Pattern '^PASS ').Count -ne 22 -or @(Select-String -LiteralPath $log -Pattern '^FAIL ').Count -ne 0) { throw "Synthetic tests failed: $tag exit $code" }
+          }
+      - name: Acquire exact upstream archives as inert data
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Start-Transcript -Path (Join-Path $env:A1_EVIDENCE 'acquisition.log')
+          try {
+            $e = Join-Path $env:A1_INPUTS 'electron.zip'
+            $s = Join-Path $env:A1_INPUTS 'sqlite.tgz'
+            curl.exe --fail --location --proto '=https' --proto-redir '=https' --max-time 600 --output $e 'https://github.com/electron/electron/releases/download/v44.10.0/electron-v44.10.0-win32-x64.zip'
+            curl.exe --fail --location --proto '=https' --proto-redir '=https' --max-time 180 --output $s 'https://registry.npmjs.org/better-sqlite3/-/better-sqlite3-13.0.3.tgz'
+            if ((Get-Item -LiteralPath $e).Length -ne 157979095 -or (Get-FileHash -LiteralPath $e -Algorithm SHA256).Hash.ToLowerInvariant() -cne '64c2d874fea1bd4c8d2e1f2df3a547497044159a6b853dee7fcdff357ff0e3cd' -or (Get-Item -LiteralPath $s).Length -ne 11402131 -or (Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash.ToLowerInvariant() -cne '77e0513dc1a469fb3bceec4c7fb5ad3f403109787eda05be047ec17fd56868cb') { throw 'Upstream archive mismatch' }
+            Get-FileHash -LiteralPath $e,$s -Algorithm SHA256
+          } finally { Stop-Transcript }
+      - name: Prepare complete bundle using Windows PowerShell 5.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $candidate = Join-Path $env:A1_INPUTS 'candidate/prepare-inputs.ps1'
+          $log = Join-Path $env:A1_EVIDENCE 'prepare.log'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $candidate -ElectronZip (Join-Path $env:A1_INPUTS 'electron.zip') -SqliteTgz (Join-Path $env:A1_INPUTS 'sqlite.tgz') -OutputDirectory (Join-Path $env:A1_INPUTS 'prepared-NOT-APPROVED') -EvidenceFile (Join-Path $env:A1_EVIDENCE 'prepare.json') *> $log
+          $code = $LASTEXITCODE
+          Get-Content -LiteralPath $log
+          if ($code -ne 0) { throw "Preparation failed: $code" }
+          $j = Get-Content -LiteralPath (Join-Path $env:A1_EVIDENCE 'prepare.json') -Raw | ConvertFrom-Json
+          if ($j.status -cne 'PREPARED-NOT-APPROVED' -or $j.published -ne $true) { throw 'Preparation outcome mismatch' }
+      - name: Enforce frozen manifest and compare all files with source archives
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $bundle = Join-Path $env:A1_INPUTS 'prepared-NOT-APPROVED'
+          $hash = (Get-FileHash -LiteralPath (Join-Path $bundle 'manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -cne '6658e330187f77b3984e11b0ada89c9462cb3391a16381da5eebc5bbdea4431a') { throw 'Frozen independently reviewed manifest mismatch' }
+          $log = Join-Path $env:A1_EVIDENCE 'frozen-admission.json'
+          & python (Join-Path $env:A1_INPUTS 'admit-frozen-build4.py') --electron (Join-Path $env:A1_INPUTS 'electron.zip') --sqlite (Join-Path $env:A1_INPUTS 'sqlite.tgz') --bundle $bundle > $log
+          $code = $LASTEXITCODE
+          Get-Content -LiteralPath $log
+          if ($code -ne 0) { throw 'Frozen admission failed' }
+          $j = Get-Content -LiteralPath $log -Raw | ConvertFrom-Json
+          if ($j.status -cne 'MATCH-NOT-APPROVED' -or $j.electron_entries -ne 73 -or $j.sqlite_entries -ne 68 -or $j.files -ne 99 -or $j.manifest_sha256 -cne '6658e330187f77b3984e11b0ada89c9462cb3391a16381da5eebc5bbdea4431a' -or $j.manifest_policy -cne 'FROZEN-PS51-BUILD4-RESUME01') { throw 'Frozen admission outcome mismatch' }
+          Copy-Item -LiteralPath (Join-Path $bundle 'manifest.json') -Destination (Join-Path $env:A1_EVIDENCE 'manifest.json')
+          "FROZEN BUILD4 ADMISSION MATCH; RUNTIME NOT APPROVED; ELECTRON NOT RUN; PACKAGING HELD" | Set-Content -LiteralPath (Join-Path $env:A1_EVIDENCE 'STATUS.txt')
+      - name: Upload admission evidence only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage-a1-admission-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stage-a1-admission-evidence/
+          if-no-files-found: error
+          retention-days: 7
