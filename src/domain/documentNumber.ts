@@ -14,9 +14,14 @@
  *   - original-series numbers are all below RECOVERY_FLOOR (10^12) and are never rewritten;
  *   - the printed label is derived from the NUMBER ALONE (`K7QF-000001`), so printing and lookup need
  *     no database read;
- *   - the band is random, so a ledger restored from an older backup (whose own counter is rolled back
- *     with it) does not re-derive a band already used by a lost history. A caller that knows used
- *     bands from outside the database excludes them as well (see rotateDocumentSeries).
+ *   - the band is random and avoids every band this database records and every band the caller
+ *     excludes (rotateDocumentSeries). Randomness does NOT make a lost history's band impossible to
+ *     draw again (corrected after the independent review of 6a2f4db): with K bands used only by a
+ *     lost, unrecorded history and M excluded bands, one rotation repeats one of them with probability
+ *     K / (800,000 − M). Knowledge of used bands outside the ledger is the registry design's job
+ *     (BAND-DESIGN-REVIEW-R2); no uniqueness is claimed from randomness alone.
+ *   - lists are ordered by ISSUANCE (document_issue_order), never by the number: a later series may
+ *     have a lower band.
  * Largest number: 899,999 × 10^7 + 9,999,999 < 2^53, so JavaScript numbers stay exact.
  *
  * The displayed format is a candidate; the owner accepts the final printed form.

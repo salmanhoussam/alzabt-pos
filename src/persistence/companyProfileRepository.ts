@@ -15,7 +15,7 @@
  */
 import type { Db } from "./db";
 import { activeSeries } from "./documentSeries";
-import { RECOVERY_FLOOR, SERIES_SPAN } from "../domain/documentNumber";
+import { RECOVERY_FLOOR, SERIES_SPAN, seriesCode } from "../domain/documentNumber";
 
 /** The profile as stored. Every optional field is NULL when not given, never "". */
 export interface CompanyProfileRow {
@@ -128,7 +128,9 @@ export class CompanyProfileRepository {
                    @email, @logoPath, @taxpayerNumber, @commercialRegister, @vatNumber, @taxEnabled,
                    @taxRateBp, @taxLabel, @startNumber, @now, @now)`,
         )
-        .run({ ...bind, startNumber });
+        // A profile created while a recovery series is active starts at that series' first number:
+        // a paper-book start point belongs to the original series only (review 6a2f4db, finding 1).
+        .run({ ...bind, startNumber: initialInvoiceNumber(this.db, startNumber) });
     }
     const row = this.find();
     if (!row) throw new Error("company_profile: the profile could not be read back");
@@ -164,16 +166,10 @@ export class CompanyProfileRepository {
       .prepare("SELECT next_invoice_number AS n FROM company_profile WHERE id = 'company'")
       .get() as { n: bigint } | undefined;
     if (!row) throw new Error("company_profile: no profile — an invoice cannot be numbered");
-    let allocated = Number(row.n);
-    const series = activeSeries(this.db);
-    if (series) {
-      // Never issue outside the active band (also corrects a profile created after the rotation).
-      const base = series.band * SERIES_SPAN;
-      if (!(allocated > base && allocated < base + SERIES_SPAN)) allocated = base + 1;
-      if (allocated + 1 > base + SERIES_SPAN) throw new Error("company_profile: the recovery invoice series is exhausted");
-    } else if (allocated >= RECOVERY_FLOOR) {
-      throw new Error("company_profile: the original invoice series is exhausted");
-    }
+    // Review 6a2f4db finding 1: the counter is NEVER corrected or rewound here. A value outside the
+    // series it must belong to is either exhaustion (exactly one past the last usable number) or an
+    // invalid state, and both REFUSE; neither restarts the series at its first number.
+    const allocated = checkedNextNumber(Number(row.n), activeSeries(this.db), "invoice");
     this.db
       .prepare(
         "UPDATE company_profile SET next_invoice_number = ?, updated_at = ? WHERE id = 'company'",
@@ -182,3 +178,33 @@ export class CompanyProfileRepository {
     return allocated;
   }
 }
+
+/**
+ * The first invoice number of a NEW profile: the caller's start point (a paper book) in the original
+ * series; the active recovery series' first number once a series exists.
+ */
+export function initialInvoiceNumber(db: Db, startNumber: number): number {
+  const series = activeSeries(db);
+  return series ? series.band * SERIES_SPAN + 1 : startNumber;
+}
+
+/**
+ * Validates a "next number" against the series it must be issued in. Returns it unchanged when it is
+ * issuable; throws `DocumentNumberExhausted` when it is exactly one past the series' last usable
+ * number; throws `DocumentCounterInvalid` for anything else. Shared by every numbering consumer that
+ * keeps a next-number counter (review 6a2f4db finding 1: "never restart an exhausted series").
+ */
+export function checkedNextNumber(next: number, series: { band: number } | null, what: string): number {
+  if (!Number.isSafeInteger(next)) throw new DocumentCounterInvalid(`${what}: the next number is not an integer (${next})`);
+  if (series) {
+    const first = series.band * SERIES_SPAN + 1, end = (series.band + 1) * SERIES_SPAN; // end = first unusable
+    if (next === end) throw new DocumentNumberExhausted(`${what}: the recovery series ${seriesCode(series.band)} is exhausted`);
+    if (next < first || next > end) throw new DocumentCounterInvalid(`${what}: the next number ${next} is outside the active recovery series ${seriesCode(series.band)}`);
+    return next;
+  }
+  if (next === RECOVERY_FLOOR) throw new DocumentNumberExhausted(`${what}: the original series is exhausted`);
+  if (next < 1 || next > RECOVERY_FLOOR) throw new DocumentCounterInvalid(`${what}: the next number ${next} is outside the original series`);
+  return next;
+}
+export class DocumentNumberExhausted extends Error { readonly code = "DOCUMENT_SERIES_EXHAUSTED"; }
+export class DocumentCounterInvalid extends Error { readonly code = "DOCUMENT_COUNTER_INVALID"; }

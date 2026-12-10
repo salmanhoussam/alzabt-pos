@@ -17,6 +17,7 @@
  * document.
  */
 import type { Db } from "./db";
+import { bandFromCode, parseDocumentNumber, SERIES_SPAN } from "../domain/documentNumber";
 
 export interface LineBatchRow {
   readonly id: string;
@@ -381,12 +382,15 @@ export class InvoiceRepository {
     return Number(row.n);
   }
 
-  /** Finalized invoices, newest number first. The reprint list. */
+  /**
+   * Finalized invoices, most recently ISSUED first. The reprint list. Ordered by issuance, not by the
+   * number: a recovery series may have a lower band than the one before it (review of 6a2f4db).
+   */
   listFinalized(limit = 100, offset = 0): InvoiceRow[] {
     return this.db
       .prepare(
         `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE status = 'final'
-          ORDER BY invoice_number DESC LIMIT ? OFFSET ?`,
+          ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'invoice' AND number = invoices.invoice_number) DESC LIMIT ? OFFSET ?`,
       )
       .all(limit, offset) as InvoiceRow[];
   }
@@ -409,13 +413,20 @@ export class InvoiceRepository {
     // `%`, `_` and the escape character itself are escaped, so a customer called "50%" searches
     // for that string and not for "any 50 followed by anything".
     const like = `%${term.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    // Recovery labels (R2): a full label ("K7QF-000001") finds that number; a series code alone
+    // ("K7QF" or "K7QF-") finds the whole series. Raw digits keep their old LIKE behaviour.
+    const exact = parseDocumentNumber(null, term);
+    const code = /^\s*([0-9A-HJKMNP-TV-Z]{4})-?\s*$/i.exec(term);
+    const band = code ? bandFromCode((code[1] ?? "").toUpperCase()) : null;
+    const lo = band === null ? null : band * SERIES_SPAN + 1, hi = band === null ? null : (band + 1) * SERIES_SPAN - 1;
     return this.db
       .prepare(
         `SELECT ${INVOICE_COLUMNS} FROM invoices
           WHERE status = 'final'
-            AND (customer_name LIKE ? ESCAPE '\\' OR CAST(invoice_number AS TEXT) LIKE ? ESCAPE '\\')
-          ORDER BY invoice_number DESC LIMIT ?`,
+            AND (customer_name LIKE ? ESCAPE '\\' OR CAST(invoice_number AS TEXT) LIKE ? ESCAPE '\\'
+                 OR invoice_number = ? OR invoice_number BETWEEN ? AND ?)
+          ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'invoice' AND number = invoices.invoice_number) DESC LIMIT ?`,
       )
-      .all(like, like, limit) as InvoiceRow[];
+      .all(like, like, exact, lo, hi, limit) as InvoiceRow[];
   }
 }

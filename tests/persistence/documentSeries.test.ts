@@ -61,7 +61,7 @@ describe("recovery document series", () => {
     profile(db);
     const company = new CompanyProfileRepository(db);
     const original = company.allocateInvoiceNumber(NOW);
-    const { series, created } = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0001-continuity", now: NOW, randomBand: seq([435_123]) });
+    const { series, created } = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0001-continuity", target: "wd-target-0001", now: NOW, randomBand: seq([435_123]) });
     expect(created).toBe(true);
     expect(series).toMatchObject({ band: 435_123, epoch: 1, reason: "continuity" });
     const base = 435_123 * SERIES_SPAN;
@@ -83,7 +83,7 @@ describe("recovery document series", () => {
 
   it("R2: a company profile created AFTER the rotation still issues invoices inside the band", () => {
     const db = openDatabase(t.dbPath);
-    rotateDocumentSeries(db, { reason: "restore", rotationId: "act-r2-0001", now: NOW, randomBand: seq([321_000]) });
+    rotateDocumentSeries(db, { reason: "restore", rotationId: "act-r2-0001", target: "wd-target-0001", now: NOW, randomBand: seq([321_000]) });
     profile(db); // save() inserts next_invoice_number = 1
     const company = new CompanyProfileRepository(db);
     expect(company.allocateInvoiceNumber(NOW)).toBe(321_000 * SERIES_SPAN + 1);
@@ -93,9 +93,9 @@ describe("recovery document series", () => {
 
   it("I: an interrupted activation retried with the same rotation id gets the same series back", () => {
     const db = openDatabase(t.dbPath);
-    const a = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0002-retry", now: NOW, randomBand: seq([200_001]) });
+    const a = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0002-retry", target: "wd-target-0001", now: NOW, randomBand: seq([200_001]) });
     issue(db, "collection");
-    const b = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0002-retry", now: NOW, randomBand: seq([300_002]) });
+    const b = rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-0002-retry", target: "wd-target-0001", now: NOW, randomBand: seq([300_002]) });
     expect(b.created).toBe(false);
     expect(b.series).toEqual(a.series);
     expect(listSeries(db)).toHaveLength(1);
@@ -108,10 +108,10 @@ describe("recovery document series", () => {
     const issued = new Set<number>();
     const add = (n: number) => { expect(issued.has(n)).toBe(false); issued.add(n); };
     add(sell(service));
-    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-e-0001", now: NOW, randomBand: seq([700_000]) });
+    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-e-0001", target: "wd-target-0001", now: NOW, randomBand: seq([700_000]) });
     add(sell(service)); add(sell(service));
     // a LOWER band drawn later must not continue the higher band's numbers
-    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-e-0002", now: NOW, randomBand: seq([700_000, 150_000]) });
+    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-e-0002", target: "wd-target-0001", now: NOW, randomBand: seq([700_000, 150_000]) });
     expect(activeSeries(db)).toMatchObject({ epoch: 2, band: 150_000 });
     const n = sell(service); add(n);
     expect(n).toBe(150_000 * SERIES_SPAN + 1);
@@ -121,10 +121,10 @@ describe("recovery document series", () => {
 
   it("B: restoring an OLDER backup rotates and excludes a band known to be used by the lost history", () => {
     const live = openDatabase(t.dbPath);
-    rotateDocumentSeries(live, { reason: "continuity", rotationId: "act-b-0001", now: NOW, randomBand: seq([111_111]) });
+    rotateDocumentSeries(live, { reason: "continuity", rotationId: "act-b-0001", target: "wd-target-0001", now: NOW, randomBand: seq([111_111]) });
     issue(live, "collection");
     const backup = live.serialize(); // the backup is taken here
-    rotateDocumentSeries(live, { reason: "continuity", rotationId: "act-b-0002", now: NOW, randomBand: seq([222_222]) });
+    rotateDocumentSeries(live, { reason: "continuity", rotationId: "act-b-0002", target: "wd-target-0001", now: NOW, randomBand: seq([222_222]) });
     const lost = [issue(live, "collection"), issue(live, "collection")]; // printed, then the disk is lost
     live.close();
     // load the older backup bytes into a fresh file (synthetic restore; no application restore path is used)
@@ -132,7 +132,7 @@ describe("recovery document series", () => {
     const r = openDatabase(t.dbPath + ".restored");
     expect(activeSeries(r)).toMatchObject({ epoch: 1, band: 111_111 }); // the backup's own state
     // the random draw would hit the lost band, but the band registry outside the database excludes it
-    const { series } = rotateDocumentSeries(r, { reason: "restore", rotationId: "restore-b-0003", now: NOW, randomBand: seq([222_222, 333_333]), excludeBands: [222_222] });
+    const { series } = rotateDocumentSeries(r, { reason: "restore", rotationId: "restore-b-0003", target: "wd-target-0001", now: NOW, randomBand: seq([222_222, 333_333]), excludeBands: [222_222] });
     expect(series).toMatchObject({ band: 333_333, epoch: 2, reason: "restore" });
     const next = issue(r, "collection");
     expect(lost).not.toContain(next);
@@ -142,11 +142,11 @@ describe("recovery document series", () => {
   it("T: the triggers refuse an arbitrary jump, a second jump into the same band, a stale-series jump and any edit", () => {
     const db = openDatabase(t.dbPath);
     expect(() => db.prepare("UPDATE document_numbers SET last_no = 999 WHERE kind = 'collection'").run()).toThrow(/only move forward/);
-    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-t-0001", now: NOW, randomBand: seq([400_000]) });
+    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-t-0001", target: "wd-target-0001", now: NOW, randomBand: seq([400_000]) });
     issue(db, "collection");
     const base1 = 400_000 * SERIES_SPAN;
     expect(() => db.prepare("UPDATE document_numbers SET last_no = ? WHERE kind = 'collection'").run(base1)).toThrow(/only move forward/);
-    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-t-0002", now: NOW, randomBand: seq([500_000]) });
+    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-t-0002", target: "wd-target-0001", now: NOW, randomBand: seq([500_000]) });
     expect(() => db.prepare("UPDATE document_numbers SET last_no = ? WHERE kind = 'collection'").run(base1)).toThrow(/only move forward/); // stale series
     expect(() => db.prepare("UPDATE document_series SET band = 600000").run()).toThrow(/immutable/);
     expect(() => db.prepare("DELETE FROM document_series").run()).toThrow(/cannot be deleted/);
@@ -158,7 +158,7 @@ describe("recovery document series", () => {
     const db = openDatabase(t.dbPath);
     issue(db, "advance");
     const before = counters(db);
-    expect(() => rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-f-0001", now: NOW, randomBand: seq([450_000]), faultAfterInsert: () => { throw new Error("injected"); } })).toThrow("injected");
+    expect(() => rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-f-0001", target: "wd-target-0001", now: NOW, randomBand: seq([450_000]), faultAfterInsert: () => { throw new Error("injected"); } })).toThrow("injected");
     expect(listSeries(db)).toHaveLength(0);
     expect(counters(db)).toEqual(before);
     db.close();
@@ -193,7 +193,7 @@ describe("recovery document series", () => {
     const company = new CompanyProfileRepository(db);
     expect(() => company.setNextInvoiceNumber(RECOVERY_FLOOR, NOW)).toThrow(/out of range/);
     company.setNextInvoiceNumber(61, NOW); // the paper-book case still works in the original series
-    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-g-0001", now: NOW, randomBand: seq([250_000]) });
+    rotateDocumentSeries(db, { reason: "continuity", rotationId: "act-g-0001", target: "wd-target-0001", now: NOW, randomBand: seq([250_000]) });
     expect(() => company.setNextInvoiceNumber(70, NOW)).toThrow(/recovery series/);
     db.close();
   });

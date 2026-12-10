@@ -39,7 +39,7 @@ describe("recovery document series — display, printing and lookup", () => {
     const before = sell(); expect(before.receiptNumber).toBe(1);
     const html1 = render(ok<SaleReceiptDto>(ipc.getSaleReceipt({ saleId: before.id })));
     expect(html1).toContain("#1</bdi>");
-    const { series } = rotateDocumentSeries(h.db, { reason: "continuity", rotationId: "display-0001", now: new Date(), randomBand: () => 456_789 });
+    const { series } = rotateDocumentSeries(h.db, { reason: "continuity", rotationId: "display-0001", target: "wd-target-0001", now: new Date(), randomBand: () => 456_789 });
     const after = sell(); expect(after.receiptNumber).toBe(456_789 * SERIES_SPAN + 1);
     const html2 = render(ok<SaleReceiptDto>(ipc.getSaleReceipt({ saleId: after.id })));
     expect(html2).toContain(`#${seriesCode(456_789)}-000001`);

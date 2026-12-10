@@ -15,7 +15,7 @@ export class SaleReceiptRepository {
   withinHistory(saleId: string, limit: number): boolean {
     return (
       this.db
-        .prepare("SELECT 1 FROM (SELECT id FROM sales ORDER BY receipt_number DESC LIMIT ?) WHERE id = ?")
+        .prepare("SELECT 1 FROM (SELECT s.id FROM sales AS s JOIN document_issue_order AS o ON o.kind = 'sale' AND o.number = s.receipt_number ORDER BY o.seq DESC LIMIT ?) WHERE id = ?")
         .get(limit, saleId) !== undefined
     );
   }

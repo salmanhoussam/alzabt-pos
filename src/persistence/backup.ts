@@ -115,6 +115,9 @@ export const COUNTED_TABLES = [
   // Migration 22 — recovery document series (OWN-2). Without it a restored ledger would forget which
   // bands were used and could not tell its own recovery history.
   "document_series",
+  // Migration 22 R2 — the issuance order of every document. Without it a restored ledger would list
+  // documents by number again, hiding a newer document whose recovery band is lower.
+  "document_issue_order",
   "collection_documents",
   "customer_advances",
   "advance_applications",

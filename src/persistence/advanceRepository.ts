@@ -377,7 +377,7 @@ export class AdvanceRepository {
 
   listAdvances(customerId: string): AdvanceRecord[] {
     return (
-      this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE customer_id = ? ORDER BY doc_no`).all(customerId) as AdvanceRow[]
+      this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE customer_id = ? ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'advance' AND number = customer_advances.doc_no)`).all(customerId) as AdvanceRow[]
     ).map(advance);
   }
 
@@ -462,11 +462,11 @@ export class AdvanceRepository {
 
   /** DEC-35zz++ Option A: every REF- of one business day, in number order (owner's «استردادات اليوم»). */
   listRefundsOnDay(businessDate: string): AdvanceRefundRecord[] {
-    return (this.db.prepare(`${REF_SELECT} WHERE business_date = ? ORDER BY doc_no`).all(businessDate) as RefundRow[]).map(refund);
+    return (this.db.prepare(`${REF_SELECT} WHERE business_date = ? ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'advance_refund' AND number = advance_refunds.doc_no)`).all(businessDate) as RefundRow[]).map(refund);
   }
 
   listRefunds(advanceId: string): AdvanceRefundRecord[] {
-    return (this.db.prepare(`${REF_SELECT} WHERE advance_id = ? ORDER BY doc_no`).all(advanceId) as RefundRow[]).map(refund);
+    return (this.db.prepare(`${REF_SELECT} WHERE advance_id = ? ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'advance_refund' AND number = advance_refunds.doc_no)`).all(advanceId) as RefundRow[]).map(refund);
   }
 
   /** A debt raised by a sale that was later voided owes nothing usable: never apply money to it. */

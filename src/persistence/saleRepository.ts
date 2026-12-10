@@ -412,7 +412,8 @@ export class SaleRepository {
   /** Most recent first. */
   listSales(limit: number): SaleRecord[] {
     const rows = this.db
-      .prepare("SELECT * FROM sales ORDER BY receipt_number DESC LIMIT ?")
+      // Issuance order, not the number (review of 6a2f4db finding 2): a recovery series may have a LOWER band.
+      .prepare("SELECT s.* FROM sales AS s JOIN document_issue_order AS o ON o.kind = 'sale' AND o.number = s.receipt_number ORDER BY o.seq DESC LIMIT ?")
       .all(limit) as SaleRow[];
     return rows.map((r) => this.hydrate(r));
   }
@@ -430,7 +431,7 @@ export class SaleRepository {
       .prepare(
         `SELECT * FROM sales
           WHERE customer_id = ? AND source_type = 'pos' AND payment_status = 'paid'
-          ORDER BY completed_at, receipt_number`,
+          ORDER BY completed_at, (SELECT seq FROM document_issue_order WHERE kind = 'sale' AND number = sales.receipt_number)`,
       )
       .all(customerId) as SaleRow[];
     return rows.map((r) => this.hydrate(r));

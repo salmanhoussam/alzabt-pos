@@ -2891,16 +2891,67 @@ ALTER TABLE invoices ADD COLUMN confirmed_request_identity TEXT
     version: 22,
     name: "document_series",
     // Recovery document series (owner OWN-2). See src/domain/documentNumber.ts for the band model.
-    // Nothing is backfilled and no issued number changes: a ledger without a series row behaves
-    // exactly as before. Only document_numbers_forward is replaced, to additionally allow ONE jump of
-    // a counter to the active recovery series' base (never back into a band it is already in), and to
-    // refuse +1 steps that would leave the current series.
+    // No issued number changes: a ledger without a series row behaves exactly as before.
+    // R2 (independent review of 6a2f4db):
+    //  - PREFLIGHT, fail-closed: every existing issued number and counter must lie inside the original
+    //    series (numbers 1 … 10^12−1; counters as stated below). A ledger that does not satisfy this is
+    //    NOT migrated (the migration aborts with an explicit message; the ledger stays at version 21);
+    //  - ISSUANCE ORDER: document_issue_order records, for every issued document, a ledger-wide sequence
+    //    that never repeats and does not depend on the clock (AUTOINCREMENT). Legacy documents are
+    //    backfilled per kind in number order (the original series was strictly increasing per kind), so
+    //    every legacy document precedes every document issued after the migration;
+    //  - a series row is bound to its activation: rotation_id, reason AND target.
+    // document_numbers_forward is replaced, to additionally allow ONE jump of a counter to the active
+    // recovery series' base (never back into a band it is already in), and to refuse +1 steps that
+    // would leave the current series.
     sql: `
+CREATE TEMP TABLE m22_preflight (problems INTEGER NOT NULL);
+CREATE TEMP TRIGGER m22_preflight_refuse BEFORE INSERT ON m22_preflight WHEN NEW.problems <> 0
+BEGIN SELECT RAISE(ABORT, 'migration 22: an existing document number or counter lies outside the original series; this ledger needs maintenance before the recovery series can be added'); END;
+INSERT INTO m22_preflight (problems) SELECT
+    (SELECT count(*) FROM sales WHERE receipt_number IS NOT NULL AND (receipt_number < 1 OR receipt_number >= 1000000000000))
+  + (SELECT count(*) FROM invoices WHERE invoice_number IS NOT NULL AND (invoice_number < 1 OR invoice_number >= 1000000000000))
+  + (SELECT count(*) FROM collection_documents WHERE doc_no < 1 OR doc_no >= 1000000000000)
+  + (SELECT count(*) FROM customer_advances WHERE doc_no < 1 OR doc_no >= 1000000000000)
+  + (SELECT count(*) FROM advance_refunds WHERE doc_no < 1 OR doc_no >= 1000000000000)
+  + (SELECT count(*) FROM company_profile WHERE next_invoice_number < 1 OR next_invoice_number > 1000000000000)
+  + (SELECT count(*) FROM document_numbers WHERE last_no < 0 OR last_no >= 1000000000000);
+DROP TRIGGER m22_preflight_refuse;
+DROP TABLE m22_preflight;
+CREATE TABLE document_issue_order (
+  seq    INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind   TEXT    NOT NULL CHECK (kind IN ('sale', 'invoice', 'collection', 'advance', 'advance_refund')),
+  number INTEGER NOT NULL CHECK (number > 0),
+  UNIQUE (kind, number)
+);
+CREATE TRIGGER document_issue_order_no_update BEFORE UPDATE ON document_issue_order
+BEGIN SELECT RAISE(ABORT, 'ledger: the issuance order is immutable'); END;
+CREATE TRIGGER document_issue_order_no_delete BEFORE DELETE ON document_issue_order
+BEGIN SELECT RAISE(ABORT, 'ledger: the issuance order cannot be deleted'); END;
+INSERT INTO document_issue_order (kind, number) SELECT 'sale', receipt_number FROM sales WHERE receipt_number IS NOT NULL ORDER BY receipt_number;
+INSERT INTO document_issue_order (kind, number) SELECT 'invoice', invoice_number FROM invoices WHERE invoice_number IS NOT NULL ORDER BY invoice_number;
+INSERT INTO document_issue_order (kind, number) SELECT 'collection', doc_no FROM collection_documents ORDER BY doc_no;
+INSERT INTO document_issue_order (kind, number) SELECT 'advance', doc_no FROM customer_advances ORDER BY doc_no;
+INSERT INTO document_issue_order (kind, number) SELECT 'advance_refund', doc_no FROM advance_refunds ORDER BY doc_no;
+CREATE TRIGGER sales_issue_order AFTER INSERT ON sales WHEN NEW.receipt_number IS NOT NULL
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('sale', NEW.receipt_number); END;
+CREATE TRIGGER invoices_issue_order_insert AFTER INSERT ON invoices WHEN NEW.invoice_number IS NOT NULL
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('invoice', NEW.invoice_number); END;
+CREATE TRIGGER invoices_issue_order_number AFTER UPDATE OF invoice_number ON invoices
+WHEN OLD.invoice_number IS NULL AND NEW.invoice_number IS NOT NULL
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('invoice', NEW.invoice_number); END;
+CREATE TRIGGER collection_documents_issue_order AFTER INSERT ON collection_documents
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('collection', NEW.doc_no); END;
+CREATE TRIGGER customer_advances_issue_order AFTER INSERT ON customer_advances
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('advance', NEW.doc_no); END;
+CREATE TRIGGER advance_refunds_issue_order AFTER INSERT ON advance_refunds
+BEGIN INSERT INTO document_issue_order (kind, number) VALUES ('advance_refund', NEW.doc_no); END;
 CREATE TABLE document_series (
   band        INTEGER PRIMARY KEY CHECK (band BETWEEN 100000 AND 899999),
   epoch       INTEGER NOT NULL UNIQUE CHECK (epoch > 0),
   reason      TEXT    NOT NULL CHECK (reason IN ('continuity', 'restore')),
   rotation_id TEXT    NOT NULL UNIQUE CHECK (length(rotation_id) BETWEEN 8 AND 100),
+  target      TEXT    NOT NULL CHECK (length(target) BETWEEN 8 AND 200),
   created_at  TEXT    NOT NULL CHECK (length(created_at) > 0)
 ) STRICT;
 CREATE TRIGGER document_series_next_epoch BEFORE INSERT ON document_series
