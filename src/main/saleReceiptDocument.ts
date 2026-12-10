@@ -14,6 +14,7 @@
  * Pure (no Electron import), so it is tested in plain Node.
  */
 import type { MoneyDto, SaleReceiptDto } from "../shared/ipcContract";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { instantIn } from "./advanceDocument";
 import { escape, printDecimalOf, printMoney } from "./invoiceDocument";
 
@@ -110,7 +111,7 @@ export function renderSaleReceiptDocument(input: SaleReceiptDocumentInput): stri
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>${escape(`#${s.receiptNumber}`)}</title>
+<title>${escape(`#${formatDocumentNumber(null, s.receiptNumber)}`)}</title>
 <style>
   ${page}
   body { margin: 0; font-family: "Segoe UI", "Tahoma", "Arial", sans-serif; color: #000; }
@@ -131,7 +132,7 @@ ${input.shopName ? `<div class="shop"><bdi>${escape(input.shopName)}</bdi></div>
 ${copy ? `<p class="banner copy" data-field="copy">${t("نسخة", "COPY")}</p>` : ""}
 ${voided}
 <table>
-${row(t("رقم الإيصال", "Receipt no."), `<bdi dir="ltr" data-field="number">#${s.receiptNumber}</bdi>`, "number-row")}
+${row(t("رقم الإيصال", "Receipt no."), `<bdi dir="ltr" data-field="number">#${formatDocumentNumber(null, s.receiptNumber)}</bdi>`, "number-row")}
 ${row(t("التاريخ", "Date"), `<bdi dir="ltr" data-field="at">${escape(instantIn(s.completedAt, input.timeZone))}</bdi>`, "at-row")}
 ${row(t("البائع", "Cashier"), `<bdi data-field="cashier">${escape(s.cashierName)}</bdi>`, "cashier-row")}
 </table>

@@ -7,6 +7,7 @@
  * window's top frame.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -518,7 +519,7 @@ async function saveInvoicePdfFile(
 ): Promise<(SavedFile & { logoMissing: boolean; logoUnverified: boolean }) | null> {
   if (!mainWindow || !invoices) return null;
   const view = toInvoiceViewDto(invoices.getInvoice(invoiceId));
-  const suggested = `invoice-${view.invoice.invoiceNumber ?? "draft"}.pdf`;
+  const suggested = `invoice-${view.invoice.invoiceNumber === null ? "draft" : formatDocumentNumber(null, view.invoice.invoiceNumber)}.pdf`;
   const path = dialog.showSaveDialogSync(mainWindow, {
     title: "Save invoice PDF",
     defaultPath: join(app.getPath("documents"), suggested),
@@ -720,7 +721,7 @@ async function saveSaleReceiptPdfFile(doc: SaleReceiptDto, layout: ReceiptLayout
   if (!mainWindow) return null;
   const path = dialog.showSaveDialogSync(mainWindow, {
     title: "Save receipt PDF",
-    defaultPath: join(app.getPath("documents"), `receipt-${doc.sale.receiptNumber}${copy ? "-copy" : ""}.pdf`),
+    defaultPath: join(app.getPath("documents"), `receipt-${formatDocumentNumber(null, doc.sale.receiptNumber)}${copy ? "-copy" : ""}.pdf`),
     filters: [{ name: "PDF", extensions: ["pdf"] }],
   });
   if (!path) return null;

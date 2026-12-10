@@ -25,6 +25,8 @@ export const SERIES_SPAN = 10_000_000;
 export const BAND_MIN = 100_000;
 export const BAND_MAX = 899_999;
 export const RECOVERY_FLOOR = BAND_MIN * SERIES_SPAN; // 10^12
+/** The largest number any series can issue (band 899999, local 9,999,999): every lookup validator must accept it. */
+export const MAX_DOCUMENT_NUMBER = (BAND_MAX + 1) * SERIES_SPAN - 1;
 
 /** Crockford base32 (no I, L, O, U): unambiguous when read aloud or retyped. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

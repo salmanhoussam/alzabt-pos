@@ -13,6 +13,7 @@
  * "not recorded" or "unknown"; other channels never claim anything about sales.
  */
 import type { PosService } from "../application/posService";
+import { MAX_DOCUMENT_NUMBER } from "../domain/documentNumber";
 import { MAX_PRODUCT_ID_LENGTH } from "../domain/catalog";
 import { DomainError } from "../domain/errors";
 import type { OnlineCatalogSnapshot } from "../application/posService";
@@ -1789,7 +1790,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     }),
     findInvoiceByNumber: wrap("findInvoiceByNumber", (p) => {
       const o = exactObject(p, ["invoiceNumber"]);
-      const found = invoices().findFinalizedByNumber(count(o.invoiceNumber, "invoiceNumber", 1));
+      const found = invoices().findFinalizedByNumber(count(o.invoiceNumber, "invoiceNumber", 1, MAX_DOCUMENT_NUMBER));
       return found === null ? null : toInvoiceViewDto(found);
     }),
     searchInvoices: wrap("searchInvoices", (p) => {

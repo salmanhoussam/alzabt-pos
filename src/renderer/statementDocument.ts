@@ -1,4 +1,5 @@
 import type { StatementDocumentDto } from "../shared/ipcContract";
+import { formatDocumentNumber } from "../domain/documentNumber";
 
 /**
  * UX-REF-NUMBERS (owner finding DEC-33 #2, FIELD UAT 2026-11-06): what a merchant reads for a debt's
@@ -15,7 +16,7 @@ export function statementDocumentText(doc: StatementDocumentDto, t: (key: string
     case "invoice":
       return `${t("statement.docInvoice")} #${doc.number}`;
     case "sale":
-      return `${t("statement.docSaleReceipt")} #${doc.receiptNumber}`;
+      return `${t("statement.docSaleReceipt")} #${formatDocumentNumber(null, doc.receiptNumber)}`;
     case "manual":
       return `${t("statement.sourceManual")} ${doc.reference}`;
     case "unresolved":

@@ -12,6 +12,7 @@
  * catalog should become is decided later, deliberately, in the review queue.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatDocumentNumber } from "../../../domain/documentNumber";
 import { matchesSearch } from "../../../domain/arabic";
 import type {
   AdminProductDto,
@@ -1414,7 +1415,7 @@ export function InvoiceSheet({
           <span>
             {t("inv.sheet.number")}:{" "}
             <strong dir="ltr" data-testid="sheet-number">
-              {inv.invoiceNumber === null ? `— (${t("inv.sheet.numberAtFinalize")})` : `#${inv.invoiceNumber}`}
+              {inv.invoiceNumber === null ? `— (${t("inv.sheet.numberAtFinalize")})` : `#${formatDocumentNumber(null, inv.invoiceNumber)}`}
             </strong>
           </span>
           {/* 🔴 THE DOCUMENT SAYS WHAT IT IS, on screen as well as on paper. An outgoing sales

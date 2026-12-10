@@ -14,6 +14,7 @@
  * means. It never asserts a disagreement it cannot actually demonstrate.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatDocumentNumber } from "../../../domain/documentNumber";
 import { BASE_UNITS } from "../../../domain/catalog";
 import { matchesSearch } from "../../../domain/arabic";
 import type {
@@ -147,7 +148,7 @@ export function ReconciliationQueue({ focusInvoiceId }: { readonly focusInvoiceI
               // The classification travels as an attribute so a test can pick a row without
               // depending on the terminal's language — the badge text below is translated.
               <tr key={item.id} data-testid="review-row" data-classification={item.classification}>
-                <td dir="ltr">#{item.invoiceNumber ?? "—"}</td>
+                <td dir="ltr">#{item.invoiceNumber == null ? "—" : formatDocumentNumber(null, item.invoiceNumber)}</td>
                 <td>{item.line?.description ?? "—"}</td>
                 <td>
                   <span className="badge">{t(CLASSIFICATION_KEY[item.classification] ?? item.classification)}</span>

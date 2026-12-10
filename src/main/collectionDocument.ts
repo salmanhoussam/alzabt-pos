@@ -13,6 +13,7 @@
  * Pure (no Electron import), so it is tested in plain Node.
  */
 import type { CollectionDocumentDto, StatementDocumentDto } from "../shared/ipcContract";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { instantIn } from "./advanceDocument";
 import { escape, printMoney } from "./invoiceDocument";
 
@@ -30,7 +31,7 @@ export function debtText(d: StatementDocumentDto): string {
     case "invoice":
       return `${t("فاتورة", "Invoice")} <bdi dir="ltr">#${d.number}</bdi>`;
     case "sale":
-      return `${t("إيصال بيع", "Sale receipt")} <bdi dir="ltr">#${d.receiptNumber}</bdi>`;
+      return `${t("إيصال بيع", "Sale receipt")} <bdi dir="ltr">#${formatDocumentNumber(null, d.receiptNumber)}</bdi>`;
     case "manual":
       return `${t("دين يدوي", "Manual debt")} <bdi>${escape(d.reference)}</bdi>`;
     case "unresolved":

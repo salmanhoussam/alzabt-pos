@@ -26,6 +26,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { type Language, translate } from "../shared/i18n";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { isReceiptNumber } from "./saleOutcomeText";
 
 /**
@@ -83,14 +84,14 @@ export function invoiceOutcomeError(
     return {
       code: CODE.finalized,
       message: translate(lang, "outcome.invoiceFinalizedWithReceipt")
-        .replace("{invoice}", String(numbers.invoiceNumber))
-        .replace("{receipt}", String(numbers.receiptNumber)),
+        .replace("{invoice}", formatDocumentNumber(null, numbers.invoiceNumber as number))
+        .replace("{receipt}", formatDocumentNumber(null, numbers.receiptNumber as number)),
     };
   }
   if (hasInvoice) {
     return {
       code: CODE.finalized,
-      message: translate(lang, "outcome.invoiceFinalized").replace("{invoice}", String(numbers.invoiceNumber)),
+      message: translate(lang, "outcome.invoiceFinalized").replace("{invoice}", formatDocumentNumber(null, numbers.invoiceNumber as number)),
     };
   }
   // Still FINALIZED — the sale row proved it. Just without a number we can stand behind.

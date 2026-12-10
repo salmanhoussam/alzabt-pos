@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { formatDocumentNumber } from "../../domain/documentNumber";
 import type { SaleDto, SaleWithVoidDto } from "../../shared/ipcContract";
 import { call, errorText, fmt, pos } from "../api";
 import { Receipt } from "./Receipt";
@@ -227,12 +228,12 @@ export function HistoryScreen({ role }: { readonly role?: string }) {
                 data-payment-method={r.sale.paymentMethod ?? "none"}
               >
                 <td>
-                  <bdi dir="ltr">#{r.sale.receiptNumber}</bdi>
+                  <bdi dir="ltr">#{formatDocumentNumber(null, r.sale.receiptNumber)}</bdi>
                   {/* The document's own number, so an invoice sale is identifiable without a
                       second history page. Absent on a till sale, which has no invoice. */}
                   {r.sale.sourceType === "invoice" && (
                     <span className="badge state" data-testid="history-invoice-ref">
-                      {t("history.invoiceRef")} <bdi dir="ltr">{r.sale.invoiceNumber ?? "—"}</bdi>
+                      {t("history.invoiceRef")} <bdi dir="ltr">{r.sale.invoiceNumber == null ? "—" : formatDocumentNumber(null, r.sale.invoiceNumber)}</bdi>
                     </span>
                   )}
                 </td>
@@ -301,7 +302,7 @@ export function HistoryScreen({ role }: { readonly role?: string }) {
         <div className="overlay">
           <div className="card dialog" role="dialog" aria-modal="true" ref={dialogRef}>
             <h2>
-              {t("void.title")} <bdi dir="ltr">#{voiding.sale.receiptNumber}</bdi> —{" "}
+              {t("void.title")} <bdi dir="ltr">#{formatDocumentNumber(null, voiding.sale.receiptNumber)}</bdi> —{" "}
               <bdi dir="ltr">{fmt(voiding.sale.total)}</bdi>
             </h2>
             <p className="muted small">{t("void.body")}</p>

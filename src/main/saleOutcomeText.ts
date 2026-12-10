@@ -38,6 +38,7 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { type Language, translate } from "../shared/i18n";
+import { formatDocumentNumber } from "../domain/documentNumber";
 
 /**
  * The five things that can truthfully be said. The two `not_recorded*` kinds share one code on
@@ -96,7 +97,7 @@ export function saleOutcomeError(
       ? {
           code: CODE.recorded,
           // Digits stay 0-9 in both languages — the standing i18n rule.
-          message: translate(lang, KEY.recorded).replace("{receipt}", String(receiptNumber)),
+          message: translate(lang, KEY.recorded).replace("{receipt}", formatDocumentNumber(null, receiptNumber as number)),
         }
       : { code: CODE.recorded, message: translate(lang, "outcome.saleRecordedNoNumber") };
   }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatDocumentNumber } from "../../domain/documentNumber";
 import type { MoneyDto, SaleDto } from "../../shared/ipcContract";
 import { fmt } from "../api";
 import { fromMoneyDto } from "../../shared/dto";
@@ -54,7 +55,7 @@ export function Receipt({
           <h2>{t("receipt.done")}</h2>
         </div>
         <p className="muted small receipt-meta" data-testid="receipt-number">
-          {t("receipt.number")} <bdi dir="ltr">#{sale.receiptNumber}</bdi>
+          {t("receipt.number")} <bdi dir="ltr">#{formatDocumentNumber(null, sale.receiptNumber)}</bdi>
           {" · "}
           <bdi dir="ltr">{stamp(sale.completedAt)}</bdi>
           {" · "}

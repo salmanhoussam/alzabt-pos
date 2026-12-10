@@ -7,6 +7,7 @@
  * showing the old phone number" is a question that otherwise gets asked as a bug report.
  */
 import { useCallback, useEffect, useState } from "react";
+import { formatDocumentNumber, parseDocumentNumber } from "../../../domain/documentNumber";
 import type { InvoiceDto, ReconciliationDto } from "../../../shared/ipcContract";
 import { call, errorText, fmt, pos } from "../../api";
 import { useT } from "../../i18n";
@@ -49,7 +50,8 @@ export function InvoiceHistory({ onOpen }: { readonly onOpen: (invoiceId: string
   /** A bare number opens that invoice directly — the number printed on the paper in hand. */
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const asNumber = Number(query.trim());
+    // OWN-2: the printed form is accepted too ("1500" or a recovery label such as "K7QF-000001").
+    const asNumber = parseDocumentNumber(null, query.trim().replace(/^#/, "")) ?? NaN;
     if (query.trim() !== "" && Number.isSafeInteger(asNumber) && asNumber > 0) {
       try {
         const found = await call(pos().findInvoiceByNumber({ invoiceNumber: asNumber }));
@@ -108,7 +110,7 @@ export function InvoiceHistory({ onOpen }: { readonly onOpen: (invoiceId: string
               const open = pending.get(inv.id) ?? 0;
               return (
                 <tr key={inv.id} data-testid="history-row">
-                  <td dir="ltr">#{inv.invoiceNumber}</td>
+                  <td dir="ltr">#{inv.invoiceNumber == null ? "" : formatDocumentNumber(null, inv.invoiceNumber)}</td>
                   <td dir="ltr">{inv.invoiceDate}</td>
                   <td>{inv.customerName ?? "—"}</td>
                   <td dir="ltr">

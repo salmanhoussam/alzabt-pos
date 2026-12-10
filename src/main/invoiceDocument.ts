@@ -14,6 +14,7 @@
  * Pure (no Electron import), so it is tested in plain Node.
  */
 import type { InvoiceLineDto, InvoiceViewDto, MoneyDto } from "../shared/ipcContract";
+import { formatDocumentNumber } from "../domain/documentNumber";
 import { currencyExponent } from "../domain/money";
 
 export interface InvoiceDocumentOptions {
@@ -206,7 +207,7 @@ export function renderInvoiceDocument(view: InvoiceViewDto, options: InvoiceDocu
 <html lang="${options.language === "en" ? "en" : "ar"}" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<title>${escape(LABELS.invoice[0])} ${inv.invoiceNumber ?? ""}</title>
+<title>${escape(LABELS.invoice[0])} ${inv.invoiceNumber === null ? "" : formatDocumentNumber(null, inv.invoiceNumber)}</title>
 <style>
   /* 🔴 EVERY COLOUR AND RULE HERE IS STRUCTURAL, NOT DECORATION. The template this follows uses a
      single red accent to carry the eye from the company name to the one figure the customer must
@@ -343,7 +344,7 @@ export function renderInvoiceDocument(view: InvoiceViewDto, options: InvoiceDocu
       <td>${
         inv.invoiceNumber === null
           ? `<span class="draft">${escape("مسودة / DRAFT")}</span>`
-          : `<bdi dir="ltr">#${inv.invoiceNumber}</bdi>`
+          : `<bdi dir="ltr">#${formatDocumentNumber(null, inv.invoiceNumber)}</bdi>`
       }</td>
       <td><bdi dir="ltr">${escape(inv.invoiceDate ?? "")}</bdi></td>
       <td><bdi dir="ltr">${escape(inv.currency)}</bdi></td>
