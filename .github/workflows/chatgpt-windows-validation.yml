@@ -274,23 +274,26 @@ jobs:
 
   build4_inputs:
     name: BUILD4 complete input validation (held runtime)
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '68a7a51c0877e165796d725a71a0458b29c99b1e' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     runs-on: windows-2022
     timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
     env:
-      EVIDENCE_ROOT: ${{ runner.temp }}/management-build4-evidence
-      INPUT_ROOT: ${{ runner.temp }}/management-build4-inputs
       EVENT_BEFORE: ${{ github.event.before }}
       EVENT_AFTER: ${{ github.event.after }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
+      - name: Initialize runner-local paths
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "EVIDENCE_ROOT=$(Join-Path $env:RUNNER_TEMP 'management-build4-evidence')" >> $env:GITHUB_ENV
+          "INPUT_ROOT=$(Join-Path $env:RUNNER_TEMP 'management-build4-inputs')" >> $env:GITHUB_ENV
       - name: Bind exact source and prepare review directory
         run: |
           $ErrorActionPreference = 'Stop'
@@ -299,9 +302,12 @@ jobs:
           Start-Transcript -Path (Join-Path $env:EVIDENCE_ROOT 'identity.log')
           try {
             if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/ChatGPT' -or $env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'Wrong runner or scope' }
-            if ($env:EVENT_BEFORE -cne '6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101' -or $env:EVENT_AFTER -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong event or source identity' }
-            if ((git rev-parse 'HEAD^').Trim() -cne '6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101' -or (git rev-parse 'HEAD~1^{tree}').Trim() -cne '9e0acab1c6e14d4f38766aab2efcf4453adaba78') { throw 'Wrong frozen parent' }
-            $paths = @(git diff --name-only HEAD^ HEAD)
+            if ($env:EVENT_BEFORE -cne '68a7a51c0877e165796d725a71a0458b29c99b1e' -or $env:EVENT_AFTER -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong event or source identity' }
+            if ((git rev-parse 'HEAD^').Trim() -cne '68a7a51c0877e165796d725a71a0458b29c99b1e' -or (git rev-parse 'HEAD~1^{tree}').Trim() -cne 'f2dcad0f4e1c18272eed7e0e980dcbe1936de2fc') { throw 'Wrong correction parent' }
+            if ((git rev-parse 'HEAD~2').Trim() -cne '6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101' -or (git rev-parse 'HEAD~2^{tree}').Trim() -cne '9e0acab1c6e14d4f38766aab2efcf4453adaba78') { throw 'Wrong frozen application base' }
+            $fixPaths = @(git diff --name-only HEAD^ HEAD)
+            if ($fixPaths.Count -ne 1 -or $fixPaths[0] -cne '.github/workflows/chatgpt-windows-validation.yml') { throw 'Wrong correction scope' }
+            $paths = @(git diff --name-only HEAD~2 HEAD)
             $expected = @('.github/workflows/chatgpt-windows-validation.yml','management/electron-a1-hosted/BUILD4-RESUME-01-candidate.zip','management/electron-a1-hosted/verify-hosted.py')
             if ($paths.Count -ne 3 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Wrong change scope' }
             if (@(git status --porcelain=v1 --untracked-files=all).Count) { throw 'Dirty checkout' }
@@ -392,6 +398,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: build4-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.EVIDENCE_ROOT }}/
+          path: ${{ runner.temp }}/management-build4-evidence/
           if-no-files-found: error
           retention-days: 7
