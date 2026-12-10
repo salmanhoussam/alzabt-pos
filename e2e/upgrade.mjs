@@ -53,7 +53,8 @@ import { requireIsolatedAccount } from "./_isolation.mjs";
 requireIsolatedAccount();
 // 🔴 TRANSITION 19 -> 21 (migrations 20 advance_safety_attempts_voids and 21 invoice_confirmed_request_identity).
 // The old value was 19: this pin was already one migration stale before migration 21 landed.
-const SCHEMA = 21;
+// 🔴 TRANSITION 21 -> 22 with migration 22 (document_series, OWN-2). The old value was 21.
+const SCHEMA = 22;
 
 import { _electron as electron } from "playwright-core";
 import { spawn, execFileSync } from "node:child_process";

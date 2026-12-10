@@ -220,7 +220,8 @@ describe("M21 durable confirmation identity", () => {
     const before = old.prepare("SELECT * FROM invoices WHERE id = ?").get("historic-invoice") as Record<string, unknown>;
     const checksums = old.prepare("SELECT * FROM schema_migrations ORDER BY version").all(); old.close();
     let observed: unknown;
-    const upgraded = openDatabase(path, MIGRATIONS, { beforeMigrations: (_db, pending) => { observed = pending; } });
+    // Pinned to migration 21: this test is about M21. Migration 22 (document_series) has its own tests.
+    const upgraded = openDatabase(path, MIGRATIONS.slice(0, 21), { beforeMigrations: (_db, pending) => { observed = pending; } });
     try {
       expect(observed).toEqual({ fromVersion: 20, toVersion: 21 });
       const after = upgraded.prepare("SELECT * FROM invoices WHERE id = ?").get("historic-invoice") as Record<string, unknown>;

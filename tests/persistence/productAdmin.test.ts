@@ -93,6 +93,7 @@ describe("schema is unchanged by this feature", () => {
       [20, "advance_safety_attempts_voids"], // TRANSITION: the registry ended at 19 before migration 20
       // Migration 21 (M21) adds one column to invoices (confirmed_request_identity); no product table.
       [21, "invoice_confirmed_request_identity"], // TRANSITION: the registry ended at 20 before migration 21
+      [22, "document_series"], // TRANSITION: was 21 before migration 22 (document_series, OWN-2)
     ]);
   });
 

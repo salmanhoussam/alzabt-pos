@@ -304,7 +304,7 @@ await app.close();
   // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity, M21 — merged by M1 57339f3). The old
   // value was 20; the first real-app run on alzabt-test (2026-11-26) failed here with «got 21», the true chain length.
   // A unit pin (storeUatE2eHarness.test.ts) now ties this literal to MIGRATIONS so the next migration fails loudly there.
-  assert(f.schema === 21, `the ledger is at schema v21 (got ${f.schema})`);
+  assert(f.schema === 22, `the ledger is at schema v22 (got ${f.schema})`);
   assert(f.invoices === 0 && f.invoiceLines === 0 && f.reconciliation === 0, "no invoice exists yet");
   assert(count("company_profile") === 1, "exactly one company_profile row, however many saves happened");
   assert(Number(one("SELECT next_invoice_number AS n FROM company_profile").n) === 61, "the sequence starts at 61 as configured");
@@ -746,7 +746,7 @@ await app.close();
   // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
   // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
   // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity, M21). The old value was 20.
-  assert(f.schema === 21 && f.integrity === "ok" && f.foreignKeys === "[]", "the ledger is sound at v21");
+  assert(f.schema === 22 && f.integrity === "ok" && f.foreignKeys === "[]", "the ledger is sound at v22");
   assert(f.invoices === 1 && f.invoiceLines === 4, "the invoice and its lines survived the restart");
   assert(f.highestNumber === 61, "the invoice number is unchanged");
   assert(f.reconciliation === 4, "every reconciliation row survived");

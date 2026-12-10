@@ -294,7 +294,7 @@ await app.close();
     // 🔴 TRANSITION 18 -> 19 with migration 19 (payment_model_tenders_references_advances). The old value was 18.
     // 🔴 TRANSITION 19 -> 20 with migration 20 (advance_safety_attempts_voids). The old value was 19.
     // 🔴 TRANSITION 20 -> 21 with migration 21 (invoice_confirmed_request_identity). The old value was 20.
-    assert(n("SELECT max(version) AS n FROM schema_migrations") === 21, "the installed app's ledger is at schema v21");
+    assert(n("SELECT max(version) AS n FROM schema_migrations") === 22, "the installed app's ledger is at schema v22");
 
     const rows = db.prepare("SELECT * FROM audit_events ORDER BY seq").all();
     const types = rows.map((r) => r.event_type);

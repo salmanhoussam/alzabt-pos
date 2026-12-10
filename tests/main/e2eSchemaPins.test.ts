@@ -35,7 +35,7 @@ describe("E2E current-schema pins follow the migration source", () => {
   const max = declaredMaxMigration();
 
   it("the migration source declares the version the pins are reviewed against", () => {
-    expect(max).toBe(21);
+    expect(max).toBe(22); // TRANSITION: was 21 before migration 22 (document_series, OWN-2)
   });
 
   for (const pin of CURRENT_SCHEMA_PINS) {
