@@ -401,3 +401,72 @@ jobs:
           path: ${{ runner.temp }}/management-build4-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  m5_wave1_p0:
+    name: M5 Wave 1 P0 source and stub validation (native held)
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '170954990cc478d8810f71cc02be8cede5ada3cb' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind exact checkpoint and unpack pinned inert source subset
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_AFTER: ${{ github.event.after }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $evidence = Join-Path $env:RUNNER_TEMP 'm5-wave1-p0-evidence'
+          $inputs = Join-Path $env:RUNNER_TEMP 'm5-wave1-p0-inputs'
+          New-Item -ItemType Directory -Path $evidence,$inputs -ErrorAction Stop | Out-Null
+          "P0_INPUTS=$inputs" >> $env:GITHUB_ENV
+          "P0_EVIDENCE=$evidence" >> $env:GITHUB_ENV
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'Wrong runner' }
+          if ($env:EVENT_BEFORE -cne '170954990cc478d8810f71cc02be8cede5ada3cb' -or $env:EVENT_AFTER -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong event/source identity' }
+          if ((git rev-parse 'HEAD^').Trim() -cne '170954990cc478d8810f71cc02be8cede5ada3cb' -or (git rev-parse 'HEAD~1^{tree}').Trim() -cne '1e8babbff743f0510e010203310fd039fe4d385f') { throw 'Wrong parent' }
+          $paths = @(git diff --name-only HEAD^ HEAD)
+          $expected = @('.github/workflows/chatgpt-windows-validation.yml','management/m5-wave1-p0/P0-inputs.zip')
+          if ($paths.Count -ne 2 -or @(Compare-Object $paths $expected -CaseSensitive).Count -ne 0) { throw 'Wrong change scope' }
+          if (@(git status --porcelain=v1 --untracked-files=all).Count) { throw 'Dirty checkout' }
+          git log -1 --format='%H %T %P' | Set-Content (Join-Path $evidence 'source.txt')
+          $env:P0_INPUTS = $inputs
+          @'
+          import hashlib, io, os, pathlib, subprocess, zipfile
+          data=subprocess.check_output(['git','show','HEAD:management/m5-wave1-p0/P0-inputs.zip'])
+          if hashlib.sha256(data).hexdigest()!='7e69aa62f5280afd677ae21ee8991f63b7fdbf9d58236e42e50d6ff1af47fd05': raise RuntimeError('input archive identity mismatch')
+          root=pathlib.Path(os.environ['P0_INPUTS'])
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              expected={'P0-source.zip','source-identities.json','run-p0.py'}
+              if len(z.infolist())!=3 or set(z.namelist())!=expected: raise RuntimeError('wrong input inventory')
+              for name in expected: (root/name).write_bytes(z.read(name))
+          print('Exact P0 input archive extracted')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'P0 input admission failed' }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+      - name: Run reviewed P0 source audits and stub checks only
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:NODE_OPTIONS -or $env:NODE_PATH) { throw 'Unexpected Node environment' }
+          Get-FileHash -LiteralPath (Get-Command node.exe).Source -Algorithm SHA256 | Format-List | Out-File (Join-Path $env:P0_EVIDENCE 'node-hash.txt')
+          python (Join-Path $env:P0_INPUTS 'run-p0.py') --inputs $env:P0_INPUTS --evidence $env:P0_EVIDENCE --node-version 22.23.4 --source-sha256 9d061b1c9c0adf15f846245c06da6e6a6b503455ce709c254c4fc72d0a117220
+          if ($LASTEXITCODE -ne 0) { throw 'P0 validation failed' }
+          $result = Get-Content -Raw -LiteralPath (Join-Path $env:P0_EVIDENCE 'result.json') | ConvertFrom-Json
+          if ($result.status -cne 'P0-PASS-NOT-APPROVED') { throw 'P0 result mismatch' }
+      - name: Upload P0 evidence only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m5-wave1-p0-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m5-wave1-p0-evidence/
+          if-no-files-found: error
+          retention-days: 7
