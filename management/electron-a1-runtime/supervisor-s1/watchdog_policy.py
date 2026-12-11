@@ -84,6 +84,7 @@ class Watchdog:
         self._journal = journal
         self._vm = vm
         self._clock = clock
+        self._last_time = None
 
     def _records(self):
         records = self._journal.records()
@@ -109,12 +110,17 @@ class Watchdog:
         # A failed/uncertain append must never lead to a VM start.
         self._journal.append('LEASE_OPEN', record)
         try:
+            before_start = _time(self._clock.now())
+            _require(now.utc_ms <= before_start.utc_ms < utc_deadline and
+                     now.monotonic_ms <= before_start.monotonic_ms < record['deadline_monotonic_ms'],
+                     'LEASE_EXPIRED_OR_CLOCK_UNCERTAIN_BEFORE_START')
             _require(self._vm.start_clean(request.vm_id, request.snapshot_id) is True,
                      'VM_START_UNCONFIRMED')
         except Exception:
             # Start may have happened. Treat it as interrupted, never retry it.
             self.recover()
             raise
+        self._last_time = before_start
         return record
 
     def poll(self):
@@ -124,12 +130,16 @@ class Watchdog:
                (r['event'] == 'CONTAINMENT' and r['fields']['outcome'] == 'UNCERTAIN')
                for r in records):
             return 'TERMINAL_HOST_STATE'
-        if len(records) != 1:
+        if len(records) != 1 or self._last_time is None:
             return self.recover()
         lease = records[0]['fields']
-        now = _time(self._clock.now())
-        if now.monotonic_ms < lease['lease_start_monotonic_ms'] or now.utc_ms < lease['lease_start_utc_ms']:
+        try:
+            now = _time(self._clock.now())
+        except Exception:
             return self._contain(lease, 'HOST_INTERRUPTED', True)
+        if now.monotonic_ms < self._last_time.monotonic_ms or now.utc_ms < self._last_time.utc_ms:
+            return self._contain(lease, 'HOST_INTERRUPTED', True)
+        self._last_time = now
         if (now.monotonic_ms >= lease['deadline_monotonic_ms'] or
                 now.utc_ms >= lease['deadline_utc_ms']):
             return self._contain(lease, 'DEADLINE_TURNED_OFF', True)
@@ -139,7 +149,10 @@ class Watchdog:
             return self._contain(lease, 'HOST_INTERRUPTED', True)
         if stopped is True:
             # Check the time AFTER observing power state, not before a potentially slow query.
-            observed = _time(self._clock.now())
+            try:
+                observed = _time(self._clock.now())
+            except Exception:
+                return self._contain(lease, 'HOST_INTERRUPTED', True)
             early = (now.utc_ms <= observed.utc_ms < lease['deadline_utc_ms'] and
                      now.monotonic_ms <= observed.monotonic_ms < lease['deadline_monotonic_ms'])
             return self._contain(lease, 'GUEST_SHUTDOWN_BEFORE_DEADLINE' if early else 'DEADLINE_TURNED_OFF', not early)

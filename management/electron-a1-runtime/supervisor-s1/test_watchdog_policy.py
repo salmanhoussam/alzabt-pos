@@ -135,6 +135,25 @@ class WatchdogTests(unittest.TestCase):
     def test_clock_regression_never_early(self):
         self.w.open(self.r); self.clock.current=HostTime(999_999,99)
         self.assertEqual(self.w.poll(),'HOST_INTERRUPTED')
+    def test_deadline_passes_during_durable_append_no_start(self):
+        append=self.journal.append
+        def delayed(event,fields):
+            append(event,fields)
+            if event=='LEASE_OPEN': self.expire()
+        self.journal.append=delayed
+        with self.assertRaisesRegex(WatchdogError,'LEASE_EXPIRED_OR_CLOCK_UNCERTAIN_BEFORE_START'): self.w.open(self.r)
+        self.assertNotIn('start_clean',self.trace)
+        self.assertEqual(self.journal.records()[-2]['fields']['outcome'],'HOST_INTERRUPTED')
+    def test_restart_poll_does_not_treat_old_lease_as_live(self):
+        self.w.open(self.r)
+        restarted=Watchdog(self.auth,self.journal,self.vm,self.clock)
+        self.assertEqual(restarted.poll(),'HOST_INTERRUPTED')
+        self.assertEqual(self.trace.count('start_clean'),1)
+    def test_clock_regression_above_start_still_interrupts(self):
+        self.w.open(self.r); self.clock.current=HostTime(1_001_000,1100)
+        self.assertEqual(self.w.poll(),'RUNNING')
+        self.clock.current=HostTime(1_000_500,600)
+        self.assertEqual(self.w.poll(),'HOST_INTERRUPTED')
     def test_running_before_deadline(self):
         self.w.open(self.r)
         self.assertEqual(self.w.poll(),'RUNNING')
