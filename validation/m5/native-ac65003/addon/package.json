@@ -1,0 +1,1 @@
+{ "name": "alzabt-fs-addon-prototype", "version": "0.0.0", "private": true, "gypfile": true, "description": "Synthetic-only Node-API feasibility prototype. Not for integration." }

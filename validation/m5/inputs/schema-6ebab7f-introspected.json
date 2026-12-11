@@ -1,0 +1,1705 @@
+{
+ "schemaVersion": 0,
+ "tables": [
+  {
+   "table": "advance_applications",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "advance_id",
+    "settlement_id",
+    "amount_minor",
+    "idempotency_key",
+    "applied_by",
+    "applied_at"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "settlement_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "applied_by->operators.id",
+    "settlement_id->settlements.id",
+    "advance_id->customer_advances.id"
+   ],
+   "triggers": [
+    "advance_applications_immutable_update",
+    "advance_applications_immutable_delete",
+    "advance_applications_shape",
+    "advance_applications_not_corrected"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "advance_attempts",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "idempotency_key:TEXT"
+   ],
+   "columns": [
+    "idempotency_key",
+    "customer_id",
+    "currency",
+    "amount_minor",
+    "channel",
+    "reference",
+    "funds_confirmed",
+    "request_fingerprint",
+    "created_by",
+    "created_at",
+    "resolved_at",
+    "resolution",
+    "acknowledged_at"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    }
+   ],
+   "fks": [
+    "created_by->operators.id",
+    "customer_id->parties.id"
+   ],
+   "triggers": [
+    "advance_attempts_frozen",
+    "advance_attempts_no_delete",
+    "advance_attempts_resolution_truth"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "advance_corrections",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "advance_id",
+    "kind",
+    "successor_advance_id",
+    "funds_not_received",
+    "reason",
+    "corrected_by",
+    "corrected_at",
+    "business_date",
+    "idempotency_key",
+    "request_fingerprint"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "successor_advance_id"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "advance_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "corrected_by->operators.id",
+    "successor_advance_id->customer_advances.id",
+    "advance_id->customer_advances.id"
+   ],
+   "triggers": [
+    "advance_corrections_owner_only",
+    "advance_corrections_once",
+    "advance_corrections_unused_only",
+    "advance_corrections_successor_issued_with_it",
+    "advance_corrections_immutable_update",
+    "advance_corrections_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "advance_refunds",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "doc_no",
+    "advance_id",
+    "amount_minor",
+    "method",
+    "reason",
+    "idempotency_key",
+    "request_fingerprint",
+    "refunded_by",
+    "refunded_at",
+    "business_date"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "doc_no"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "refunded_by->operators.id",
+    "advance_id->customer_advances.id"
+   ],
+   "triggers": [
+    "advance_refunds_shape",
+    "advance_refunds_immutable_update",
+    "advance_refunds_immutable_delete",
+    "advance_refunds_not_corrected"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "audit_events",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "seq",
+    "event_type",
+    "entity_type",
+    "entity_id",
+    "actor_id",
+    "actor_name",
+    "actor_tier",
+    "occurred_at",
+    "business_date",
+    "changed_json",
+    "metadata_json",
+    "app_version",
+    "schema_version"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "seq"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [
+    "audit_events_immutable_update",
+    "audit_events_immutable_delete",
+    "audit_events_seq_monotonic"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "cashier_pin_state",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "cashier_id:TEXT"
+   ],
+   "columns": [
+    "cashier_id",
+    "failed_attempts",
+    "locked_until",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "cashier_id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "catalog_categories",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "name_ar",
+    "name_en",
+    "is_active",
+    "sort_order",
+    "created_at",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": false,
+     "cols": [
+      null
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "catalog_imports",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "source",
+    "file_name",
+    "file_sha256",
+    "row_count",
+    "inserted",
+    "updated",
+    "unchanged",
+    "deactivated",
+    "cashier_id",
+    "imported_at"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "catalog_product_images",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "product_id",
+    "bytes",
+    "mime",
+    "sha256_hex",
+    "byte_size",
+    "width_px",
+    "height_px",
+    "is_primary",
+    "origin",
+    "created_at",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": true,
+     "cols": [
+      "product_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "product_id->catalog_products.id"
+   ],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "catalog_products",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "source",
+    "source_key",
+    "sku",
+    "name_ar",
+    "name_en",
+    "selling_price_minor",
+    "currency",
+    "base_unit",
+    "price_needs_review",
+    "is_active",
+    "created_at",
+    "updated_at",
+    "category_id",
+    "barcode",
+    "brand",
+    "description_ar",
+    "description_en",
+    "is_online_visible"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": true,
+     "cols": [
+      "barcode"
+     ]
+    },
+    {
+     "origin": "c",
+     "partial": true,
+     "cols": [
+      "sku"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "source",
+      "source_key"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "category_id->catalog_categories.id"
+   ],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "collection_attempts",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "idempotency_key:TEXT"
+   ],
+   "columns": [
+    "idempotency_key",
+    "customer_id",
+    "obligation_id",
+    "currency",
+    "amount_minor",
+    "channel",
+    "reference",
+    "funds_confirmed",
+    "request_fingerprint",
+    "created_by",
+    "created_at",
+    "resolved_at",
+    "resolution"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    }
+   ],
+   "fks": [
+    "created_by->operators.id",
+    "obligation_id->obligations.id",
+    "customer_id->parties.id"
+   ],
+   "triggers": [
+    "collection_attempts_resolve_once",
+    "collection_attempts_no_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "collection_documents",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "doc_no:INTEGER"
+   ],
+   "columns": [
+    "doc_no",
+    "settlement_id",
+    "receipt_id"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "receipt_id"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "settlement_id"
+     ]
+    }
+   ],
+   "fks": [
+    "receipt_id->receipts.id",
+    "settlement_id->settlements.id"
+   ],
+   "triggers": [
+    "collection_documents_in_order",
+    "collection_documents_immutable_update",
+    "collection_documents_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "company_profile",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "name_ar",
+    "name_en",
+    "legal_name",
+    "tagline",
+    "address",
+    "phone1",
+    "phone2",
+    "email",
+    "logo_path",
+    "taxpayer_number",
+    "commercial_register",
+    "vat_number",
+    "tax_enabled",
+    "tax_rate_bp",
+    "tax_label",
+    "next_invoice_number",
+    "created_at",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "customer_advances",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "doc_no",
+    "customer_id",
+    "customer_kind",
+    "currency",
+    "amount_minor",
+    "method",
+    "provider",
+    "reference",
+    "funds_confirmed",
+    "idempotency_key",
+    "request_fingerprint",
+    "received_by",
+    "received_at",
+    "business_date",
+    "origin",
+    "corrects_advance_id"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "doc_no"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "customer_id->parties.id",
+    "customer_kind->parties.kind",
+    "corrects_advance_id->customer_advances.id",
+    "received_by->operators.id"
+   ],
+   "triggers": [
+    "customer_advances_shape",
+    "customer_advances_immutable_update",
+    "customer_advances_immutable_delete",
+    "customer_advances_needs_open_attempt",
+    "customer_advances_receipt_has_no_link",
+    "customer_advances_correction_shape",
+    "customer_advances_register_reference"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "document_numbers",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "kind:TEXT"
+   ],
+   "columns": [
+    "kind",
+    "last_no"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "kind"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [
+    "document_numbers_forward",
+    "document_numbers_no_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 3
+  },
+  {
+   "table": "external_references",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "owner_kind:TEXT",
+    "owner_id:TEXT"
+   ],
+   "columns": [
+    "provider",
+    "ref_key",
+    "ref_display",
+    "owner_kind",
+    "owner_id",
+    "legacy",
+    "registered_at"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": true,
+     "cols": [
+      "provider",
+      "ref_key"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "owner_kind",
+      "owner_id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [
+    "external_references_vs_legacy",
+    "external_references_immutable_update",
+    "external_references_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "invoice_line_batches",
+   "strict": false,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "invoice_id",
+    "idempotency_key",
+    "request_fingerprint",
+    "line_count",
+    "created_at"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "invoice_id->invoices.id"
+   ],
+   "triggers": [
+    "invoice_line_batches_immutable",
+    "invoice_line_batches_draft_only"
+   ],
+   "noDelete": false,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "invoice_lines",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "invoice_id",
+    "line_no",
+    "description",
+    "unit_label",
+    "canonical_unit",
+    "product_id",
+    "quantity_milli",
+    "unit_price_minor",
+    "line_total_minor",
+    "created_at"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "invoice_id",
+      "line_no"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "invoice_id->invoices.id"
+   ],
+   "triggers": [
+    "invoice_lines_final_immutable_update",
+    "invoice_lines_final_immutable_delete",
+    "invoice_lines_closed_invoice"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "invoice_reconciliation",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "invoice_id",
+    "invoice_line_id",
+    "classification",
+    "match_tier",
+    "matched_product_id",
+    "candidates_json",
+    "differences_json",
+    "status",
+    "selected_fields_json",
+    "resolved_at",
+    "resolution_actor_id",
+    "resolution_actor_name",
+    "failure_code",
+    "failure_message",
+    "attempt_count",
+    "created_at",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "invoice_line_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "invoice_line_id->invoice_lines.id",
+    "invoice_id->invoices.id"
+   ],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 0
+  },
+  {
+   "table": "invoices",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "status",
+    "invoice_number",
+    "invoice_date",
+    "currency",
+    "customer_name",
+    "customer_address",
+    "customer_phone",
+    "notes",
+    "subtotal_minor",
+    "tax_minor",
+    "total_minor",
+    "paid_minor",
+    "balance_due_minor",
+    "amount_in_words",
+    "issuer_snapshot_json",
+    "tax_snapshot_json",
+    "created_by_id",
+    "created_by_name",
+    "created_at",
+    "updated_at",
+    "finalized_at",
+    "customer_party_id",
+    "confirmed_request_identity"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "invoice_number"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "customer_party_id->parties.id"
+   ],
+   "triggers": [
+    "invoices_final_immutable_update",
+    "invoices_final_immutable_delete",
+    "invoices_customer_link_insert",
+    "invoices_customer_link_update"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "obligations",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "party_id",
+    "party_kind",
+    "direction",
+    "source_kind",
+    "source_ref",
+    "sale_id",
+    "currency",
+    "amount_minor",
+    "posted_by",
+    "posted_at",
+    "business_date"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "id",
+      "currency"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "source_kind",
+      "source_ref"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "party_id->parties.id",
+    "party_kind->parties.kind",
+    "posted_by->operators.id",
+    "sale_id->sales.id"
+   ],
+   "triggers": [
+    "obligations_immutable_update",
+    "obligations_immutable_delete",
+    "obligations_sale_customer_match",
+    "obligations_invoice_sale_match"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "operators",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "name",
+    "role",
+    "pin_salt_hex",
+    "pin_hash_hex",
+    "must_reset_pin",
+    "is_active",
+    "created_at",
+    "updated_at",
+    "may_create_products"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": false,
+     "cols": [
+      "name"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 2
+  },
+  {
+   "table": "parties",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "kind",
+    "display_name",
+    "phone",
+    "address",
+    "note",
+    "is_active",
+    "created_by",
+    "created_at",
+    "updated_at"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": false,
+     "cols": [
+      "id",
+      "kind"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "created_by->operators.id"
+   ],
+   "triggers": [
+    "parties_no_delete",
+    "parties_kind_immutable"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "party_contact_history",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "party_id",
+    "field",
+    "old_value",
+    "new_value",
+    "changed_by",
+    "changed_at"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "changed_by->operators.id",
+    "party_id->parties.id"
+   ],
+   "triggers": [
+    "party_contact_history_immutable_update",
+    "party_contact_history_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "receipt_attempt_lines",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "idempotency_key:TEXT",
+    "obligation_id:TEXT"
+   ],
+   "columns": [
+    "idempotency_key",
+    "obligation_id",
+    "amount_minor"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "idempotency_key",
+      "obligation_id"
+     ]
+    }
+   ],
+   "fks": [
+    "obligation_id->obligations.id",
+    "idempotency_key->receipt_attempts.idempotency_key"
+   ],
+   "triggers": [
+    "receipt_attempt_lines_open_only",
+    "receipt_attempt_lines_immutable_update",
+    "receipt_attempt_lines_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "receipt_attempts",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "idempotency_key:TEXT"
+   ],
+   "columns": [
+    "idempotency_key",
+    "customer_id",
+    "currency",
+    "amount_minor",
+    "provider",
+    "reference",
+    "funds_confirmed",
+    "allocation_count",
+    "request_fingerprint",
+    "created_by",
+    "created_at",
+    "resolved_at",
+    "resolution"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    }
+   ],
+   "fks": [
+    "created_by->operators.id",
+    "customer_id->parties.id"
+   ],
+   "triggers": [
+    "receipt_attempts_resolve_once",
+    "receipt_attempts_resolution_truth",
+    "receipt_attempts_no_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": false,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "receipts",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "customer_id",
+    "customer_kind",
+    "currency",
+    "amount_minor",
+    "provider",
+    "reference",
+    "funds_confirmed",
+    "allocation_count",
+    "idempotency_key",
+    "request_fingerprint",
+    "received_by",
+    "received_at",
+    "business_date"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": false,
+     "cols": [
+      "provider",
+      "reference"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "customer_id->parties.id",
+    "customer_kind->parties.kind",
+    "received_by->operators.id"
+   ],
+   "triggers": [
+    "receipts_seal",
+    "receipts_reference_vs_settlements",
+    "receipts_match_intent",
+    "receipts_closed_attempt",
+    "receipts_immutable_update",
+    "receipts_immutable_delete",
+    "receipts_register_reference"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "sale_lines",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "sale_id",
+    "line_no",
+    "invoice_line_id",
+    "product_id",
+    "sku",
+    "product_name",
+    "sale_unit",
+    "unit_label",
+    "quantity_milli",
+    "unit_price_minor",
+    "line_total_minor"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "sale_id",
+      "line_no"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "invoice_line_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "sale_id->sales.id"
+   ],
+   "triggers": [
+    "sale_lines_immutable_update",
+    "sale_lines_immutable_delete",
+    "sale_lines_closed_sale",
+    "sale_lines_pos_shape",
+    "sale_lines_invoice_shape"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "sale_tenders",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "sale_id:TEXT",
+    "seq:INTEGER"
+   ],
+   "columns": [
+    "sale_id",
+    "seq",
+    "method",
+    "provider",
+    "reference",
+    "funds_confirmed",
+    "amount_minor"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "sale_id",
+      "seq"
+     ]
+    }
+   ],
+   "fks": [
+    "sale_id->sales.id"
+   ],
+   "triggers": [
+    "sale_tenders_sealed",
+    "sale_tenders_immutable_update",
+    "sale_tenders_immutable_delete",
+    "sale_tenders_register_reference"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "sales",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "receipt_number",
+    "idempotency_key",
+    "request_fingerprint",
+    "source_type",
+    "invoice_id",
+    "cashier_id",
+    "cashier_name",
+    "currency",
+    "subtotal_minor",
+    "tax_minor",
+    "total_minor",
+    "paid_minor",
+    "balance_due_minor",
+    "payment_status",
+    "payment_method",
+    "line_count",
+    "business_date",
+    "completed_at",
+    "created_at",
+    "customer_id",
+    "customer_name_snapshot",
+    "customer_kind",
+    "tender_count"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "invoice_id"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "receipt_number"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "customer_id->parties.id",
+    "customer_kind->parties.kind",
+    "invoice_id->invoices.id"
+   ],
+   "triggers": [
+    "sales_immutable_update",
+    "sales_immutable_delete",
+    "sales_pos_unpaid_requires_no_tender",
+    "sales_credit_requires_active_customer",
+    "sales_pos_balance_requires_customer",
+    "sales_tender_seal",
+    "sales_legacy_shape_has_no_tender"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "schema_migrations",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "version:INTEGER"
+   ],
+   "columns": [
+    "version",
+    "name",
+    "checksum",
+    "applied_at"
+   ],
+   "uniques": [],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 21
+  },
+  {
+   "table": "settlements",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "obligation_id",
+    "currency",
+    "idempotency_key",
+    "request_fingerprint",
+    "amount_minor",
+    "method",
+    "settled_by",
+    "settled_at",
+    "business_date",
+    "provider",
+    "reference",
+    "funds_confirmed",
+    "receipt_id"
+   ],
+   "uniques": [
+    {
+     "origin": "c",
+     "partial": true,
+     "cols": [
+      "provider",
+      "reference"
+     ]
+    },
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "idempotency_key"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "obligation_id->obligations.id",
+    "currency->obligations.currency",
+    "receipt_id->receipts.id",
+    "settled_by->operators.id"
+   ],
+   "triggers": [
+    "settlements_no_overpayment",
+    "settlements_immutable_update",
+    "settlements_immutable_delete",
+    "settlements_collection_shape",
+    "settlements_closed_collection_attempt",
+    "settlements_reference_vs_receipts",
+    "settlements_receipt_sealed",
+    "settlements_register_reference"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  },
+  {
+   "table": "terminal_security_state",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "terminal_claimed",
+    "claimed_at",
+    "claimed_by_operator_id"
+   ],
+   "uniques": [
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [],
+   "triggers": [],
+   "noDelete": false,
+   "noUpdate": false,
+   "guardedUpdate": false,
+   "seededRows": 1
+  },
+  {
+   "table": "voids",
+   "strict": true,
+   "withoutRowid": false,
+   "autoincrement": false,
+   "pk": [
+    "id:TEXT"
+   ],
+   "columns": [
+    "id",
+    "sale_id",
+    "cashier_id",
+    "cashier_name",
+    "reason",
+    "business_date",
+    "created_at"
+   ],
+   "uniques": [
+    {
+     "origin": "u",
+     "partial": false,
+     "cols": [
+      "sale_id"
+     ]
+    },
+    {
+     "origin": "pk",
+     "partial": false,
+     "cols": [
+      "id"
+     ]
+    }
+   ],
+   "fks": [
+    "sale_id->sales.id"
+   ],
+   "triggers": [
+    "voids_immutable_update",
+    "voids_immutable_delete"
+   ],
+   "noDelete": true,
+   "noUpdate": true,
+   "guardedUpdate": true,
+   "seededRows": 0
+  }
+ ],
+ "views": [
+  "external_reference_legacy_collisions"
+ ]
+}

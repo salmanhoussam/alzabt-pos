@@ -1,0 +1,971 @@
+{
+ "note": "INT-SCAN-01 CANDIDATE-ONLY allowlist for the measured validation tree 534ca240f555884ecd72d64c1a1d58fae0ea5967. NOT the production allowlist; adopts nothing. Derived from ledger-open-allowlist.6ebab7f.v3.json by removing exactly 5 stale keys and adding exactly 8 reviewed keys (validation/m5/int-scan-01/build-candidate-allowlist.cjs). approvedOwners and the contract are unchanged.",
+ "contract": {
+  "ownerOnlyKinds": [
+   "value-import",
+   "dynamic-load",
+   "new-database",
+   "alias",
+   "database-member",
+   "attach-sql",
+   "worker-entry"
+  ],
+  "perSitePinnedKinds": [
+   "computed-sql",
+   "sql-method-escape",
+   "dynamic-member",
+   "untyped-sql-receiver"
+  ]
+ },
+ "approvedOwners": [
+  "src/main/demoDevEntry.ts",
+  "src/main/demoSeedReadback.ts",
+  "src/main/earlyAccessLedgerPreflight.ts",
+  "src/persistence/backup.ts",
+  "src/persistence/backupPackage.ts",
+  "src/persistence/db.ts"
+ ],
+ "production": [
+  {
+   "file": "src/main/demoDevEntry.ts",
+   "kind": "value-import",
+   "key": "value-import:3f55da48027b#1",
+   "line": 6,
+   "class": "owner:demo-dev — excluded from the package by package.json build.files",
+   "text": "import Database from \"better-sqlite3\";"
+  },
+  {
+   "file": "src/main/demoDevEntry.ts",
+   "kind": "new-database",
+   "key": "new-database:dc63a7b2859c#1",
+   "line": 59,
+   "class": "owner:demo-dev — excluded from the package by package.json build.files",
+   "text": "new Database(ledger,{readonly:true,fileMustExist:true})"
+  },
+  {
+   "file": "src/main/demoSeedReadback.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:8ff1175217f3#1",
+   "line": 59,
+   "class": "owner:demo-dev — excluded from the package by package.json build.files",
+   "text": "db.prepare(\"SELECT count(*) AS n FROM \" + table)"
+  },
+  {
+   "file": "src/main/earlyAccessLedgerPreflight.ts",
+   "kind": "value-import",
+   "key": "value-import:3f55da48027b#1",
+   "line": 30,
+   "class": "owner:staged-copy — the WP-SQ1 preflight opens only its own staging copy",
+   "text": "import Database from \"better-sqlite3\";"
+  },
+  {
+   "file": "src/main/earlyAccessLedgerPreflight.ts",
+   "kind": "new-database",
+   "key": "new-database:37d8bb06c8a6#1",
+   "line": 90,
+   "class": "owner:staged-copy — the WP-SQ1 preflight opens only its own staging copy",
+   "text": "new Database(p, { fileMustExist: true })"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:bdcb8e401b24#1",
+   "line": 198,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${AT_COLS} FROM advance_attempts WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:25e729a7403f#1",
+   "line": 205,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${AT_COLS} FROM advance_attempts WHERE customer_id = ? AND resolution IS NULL ORDER BY created_"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:d67a4ebac976#1",
+   "line": 214,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${AT_COLS} FROM advance_attempts WHERE acknowledged_at IS NULL ORDER BY created_at, idempotency"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:9f1db41ab295#1",
+   "line": 272,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e21a1bd7145e#1",
+   "line": 277,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE doc_no = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:67fc46e0ef7b#1",
+   "line": 301,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT (${M19_REF_KEY(\"@a\")} = ${M19_REF_KEY(\"@b\")}) AS same`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:6cf71aecee71#1",
+   "line": 311,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`INSERT INTO advance_corrections (${CO_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:fa6b4feef891#1",
+   "line": 329,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${CO_COLS} FROM advance_corrections WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:57c43c53e468#1",
+   "line": 336,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${CO_COLS} FROM advance_corrections WHERE advance_id = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:9494e8ee7e91#1",
+   "line": 374,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:a30cba73136d#1",
+   "line": 411,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${APP_SELECT} WHERE aa.idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1711899fa528#1",
+   "line": 416,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${APP_SELECT} WHERE aa.advance_id = ? ORDER BY aa.applied_at, aa.id`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:96957e3be4b7#1",
+   "line": 454,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${REF_SELECT} WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e4816c17b876#1",
+   "line": 459,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${REF_SELECT} WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/backup.ts",
+   "kind": "value-import",
+   "key": "value-import:3f55da48027b#1",
+   "line": 22,
+   "class": "owner:read-only-verification — opens a backup COPY readonly",
+   "text": "import Database from \"better-sqlite3\";"
+  },
+  {
+   "file": "src/persistence/backup.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:ec2dfaf52543#1",
+   "line": 152,
+   "class": "owner:read-only-verification — table name from the module's constant table list",
+   "text": "db.prepare(`SELECT count(*) AS n FROM ${table}`)"
+  },
+  {
+   "file": "src/persistence/backup.ts",
+   "kind": "new-database",
+   "key": "new-database:2905acba2c86#1",
+   "line": 239,
+   "class": "owner:read-only-verification — opens a backup COPY readonly",
+   "text": "new Database(partial, { readonly: true, fileMustExist: true })"
+  },
+  {
+   "file": "src/persistence/backup.ts",
+   "kind": "new-database",
+   "key": "new-database:2e342de3dabb#1",
+   "line": 303,
+   "class": "owner:read-only-verification — opens a backup COPY readonly",
+   "text": "new Database(target, { readonly: true, fileMustExist: true })"
+  },
+  {
+   "file": "src/persistence/backupPackage.ts",
+   "kind": "value-import",
+   "key": "value-import:3f55da48027b#1",
+   "line": 80,
+   "class": "owner:read-only-verification — opens a backup COPY readonly",
+   "text": "import Database from \"better-sqlite3\";"
+  },
+  {
+   "file": "src/persistence/backupPackage.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:19f5c8508074#1",
+   "line": 439,
+   "class": "owner:read-only-verification — table name from the module's constant table list",
+   "text": "db.prepare(`SELECT count(*) AS n FROM \"${table.replace(/\"/g, '\"\"')}\"`)"
+  },
+  {
+   "file": "src/persistence/backupPackage.ts",
+   "kind": "new-database",
+   "key": "new-database:109d542f333a#1",
+   "line": 463,
+   "class": "owner:read-only-verification — opens a backup COPY readonly",
+   "text": "new Database(path, { readonly: true, fileMustExist: true })"
+  },
+  {
+   "file": "src/persistence/catalogRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:37720537c827#1",
+   "line": 447,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${ADMIN_COLUMNS} FROM catalog_products ORDER BY source, CAST(source_key AS INTEGER), source_ke"
+  },
+  {
+   "file": "src/persistence/catalogRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:667c7105c50e#1",
+   "line": 457,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${ADMIN_COLUMNS} FROM catalog_products WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/catalogRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:ababbf84f1e3#1",
+   "line": 465,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${ADMIN_COLUMNS} FROM catalog_products WHERE sku = ?`)"
+  },
+  {
+   "file": "src/persistence/catalogRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:7a3155a81df9#1",
+   "line": 482,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${ADMIN_COLUMNS} FROM catalog_products WHERE barcode = ?`)"
+  },
+  {
+   "file": "src/persistence/categoryRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e311f522dcbe#1",
+   "line": 51,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM catalog_categories ORDER BY is_active DESC, sort_order, id`)"
+  },
+  {
+   "file": "src/persistence/categoryRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f45af9609a17#1",
+   "line": 60,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM catalog_categories WHERE is_active = 1 ORDER BY sort_order, id`, )"
+  },
+  {
+   "file": "src/persistence/categoryRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:2a5d6de6c7c5#1",
+   "line": 70,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${COLUMNS} FROM catalog_categories WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/categoryRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:cc630f074f7d#1",
+   "line": 86,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM catalog_categories WHERE lower(trim(name_ar)) = lower(trim(?))`)"
+  },
+  {
+   "file": "src/persistence/companyProfileRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:d373c60419ec#1",
+   "line": 75,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM company_profile WHERE id = 'company'`)"
+  },
+  {
+   "file": "src/persistence/companyProfileRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:8e5ffe87055a#1",
+   "line": 122,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO company_profile (${COLUMNS}) VALUES ('company', @nameAr, @nameEn, @legalName, @tagline, @"
+  },
+  {
+   "file": "src/persistence/dailyMoneyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:05623ba81045#1",
+   "line": 40,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( ` WITH sale_money AS ( -- A sealed tender set (one or more tenders). SELECT s.id AS sale_id, s.currenc"
+  },
+  {
+   "file": "src/persistence/db.ts",
+   "kind": "value-import",
+   "key": "value-import:3f55da48027b#1",
+   "line": 2,
+   "class": "owner:ledger-open — the live ledger connection (WP-SQ2 replaces this open by openLedgerSession)",
+   "text": "import Database from \"better-sqlite3\";"
+  },
+  {
+   "file": "src/persistence/db.ts",
+   "kind": "new-database",
+   "key": "new-database:c91e4b29a407#1",
+   "line": 63,
+   "class": "owner:ledger-open — the live ledger connection (WP-SQ2 replaces this open by openLedgerSession)",
+   "text": "new Database(filename, { fileMustExist: options.fileMustExist === true })"
+  },
+  {
+   "file": "src/persistence/db.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:11c71c99f62b#1",
+   "line": 153,
+   "class": "owner:ledger-open — migration SQL from the constant migration list",
+   "text": "db.exec(m.sql)"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:5b78978ae0ea#1",
+   "line": 135,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO invoices (${INVOICE_COLUMNS}) VALUES (@id, 'draft', NULL, NULL, @currency, NULL, NULL, NU"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f92270e3c091#1",
+   "line": 147,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:c5da45afac85#1",
+   "line": 161,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE invoice_number = ?`)"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:d75667cbd7a7#1",
+   "line": 273,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY line_no`)"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e095ee257656#1",
+   "line": 280,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${LINE_COLUMNS} FROM invoice_lines WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1ebe1d821b72#1",
+   "line": 323,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO invoice_lines (${LINE_COLUMNS}) VALUES (@id, @invoiceId, @lineNo, @description, @unitLabe"
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:5ee0a6deaf99#1",
+   "line": 396,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE status = 'draft' ORDER BY updated_at DESC LIMIT ?`, )"
+  },
+  {
+   "file": "src/persistence/ledgerEmptiness.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f9281af6cd3f#1",
+   "line": 52,
+   "class": "consumer:schema-identifier — table name from the migration-derived constant list, quoted",
+   "text": "db.prepare(`SELECT EXISTS (SELECT 1 FROM \"${t}\") AS has`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:40992c3c1753#1",
+   "line": 194,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO obligations (${O_COLS}) VALUES (@id, @partyId, @partyKind, @direction, @sourceKind, @sour"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1843ef42c0b2#1",
+   "line": 204,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${O_COLS} FROM obligations WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:cea05d97f583#1",
+   "line": 217,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${O_COLS} FROM obligations WHERE source_kind = ? AND source_ref = ?`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e9ba91d064ee#1",
+   "line": 231,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${O_COLS} FROM obligations WHERE source_kind = 'sale' AND source_ref IN (${marks}) ORDER BY pos"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:4367d8cf79ed#1",
+   "line": 239,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${O_COLS} FROM obligations WHERE party_id = ? AND direction = ? ORDER BY posted_at, id`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:3d87d23455a0#1",
+   "line": 246,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO settlements (${S_COLS}) VALUES (@id, @obligationId, @currency, @idempotencyKey, @requestF"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:a3902cbf158c#1",
+   "line": 273,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${A_COLS} FROM collection_attempts WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:eb059d1e1c51#1",
+   "line": 282,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${A_COLS} FROM collection_attempts WHERE customer_id = ? AND resolved_at IS NULL ORDER BY creat"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1440859fd14e#1",
+   "line": 304,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT 1 FROM external_references WHERE provider = ? AND ref_key = ${M19_REF_KEY(\"?\")} LIMIT 1`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:cea943ac013b#1",
+   "line": 309,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${S_COLS} FROM settlements WHERE provider = ? AND reference = ?`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:41720007dd2f#1",
+   "line": 369,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${S_COLS} FROM settlements WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:27b41a148f38#1",
+   "line": 377,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${S_COLS} FROM settlements WHERE obligation_id = ? ORDER BY settled_at, id`)"
+  },
+  {
+   "file": "src/persistence/ledgerRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:6fe66a438514#1",
+   "line": 453,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${S_COLS} FROM settlements WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/operatorRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:055a2d8a67f6#1",
+   "line": 75,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${COLUMNS} FROM operators WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/operatorRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:dc692acccb28#1",
+   "line": 82,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM operators WHERE lower(trim(name)) = lower(trim(?))`)"
+  },
+  {
+   "file": "src/persistence/operatorRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:52e823388ab8#1",
+   "line": 178,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM operators ORDER BY is_active DESC, name`)"
+  },
+  {
+   "file": "src/persistence/operatorRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:42586ee44144#1",
+   "line": 187,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM operators WHERE is_active = 1 ORDER BY name`)"
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:e53ccce561a2#1",
+   "line": 103,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${COLUMNS} FROM parties WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:fb8a39404b5d#1",
+   "line": 117,
+   "class": "consumer:assembled-sql — fixed fragments chosen in code (no caller text); REVIEW ITEM",
+   "text": "this.db.prepare(sql)",
+   "n2r3AuthorReview": "listByKind: sql is one of two template literals whose ONLY substitution is the module constant COLUMNS (line 38); kind is bound (?). No caller text reaches the SQL text."
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:64a1aa9b668c#1",
+   "line": 125,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM parties WHERE kind = ?${active} AND (lower(trim(display_name)) LIKE lower(?) O"
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:3215cca81b4e#1",
+   "line": 142,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM parties WHERE kind = ? AND replace(lower(trim(display_name)), ' ', ' ') = ? OR"
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:406ce2886dd7#1",
+   "line": 171,
+   "class": "consumer:assembled-sql — fixed fragments chosen in code (no caller text); REVIEW ITEM",
+   "text": "this.db.prepare(`UPDATE parties SET ${sets.join(\", \")}, updated_at = @now WHERE id = @id`)",
+   "n2r3AuthorReview": "update: SET fragments are literals, or `${key} = @${key}` with key iterating the literal tuple ['phone','address','note'] as const; values bound by name; WHERE id = @id. No caller text reaches the SQL text."
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:9d523b9da247#1",
+   "line": 176,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO party_contact_history (${HISTORY_COLUMNS}) VALUES (@id, @party_id, @field, @old_value, @n"
+  },
+  {
+   "file": "src/persistence/partyRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:53e656fbe00a#1",
+   "line": 186,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${HISTORY_COLUMNS} FROM party_contact_history WHERE party_id = ? ORDER BY changed_at, id`)"
+  },
+  {
+   "file": "src/persistence/productImageRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1ba53e322568#1",
+   "line": 87,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${META} FROM catalog_product_images WHERE product_id = ? AND is_primary = 1`, )"
+  },
+  {
+   "file": "src/persistence/productImageRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1c8c893c085c#1",
+   "line": 118,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${META} FROM catalog_product_images WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/productImageRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:99fce2b0ed5b#1",
+   "line": 138,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${META} FROM catalog_product_images WHERE is_primary = 1`)"
+  },
+  {
+   "file": "src/persistence/productImageRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:aa0f87bd2773#1",
+   "line": 147,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${META} FROM catalog_product_images WHERE product_id = ? ORDER BY is_primary DESC, created_at "
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f626d68754fa#1",
+   "line": 149,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${A_COLS} FROM receipt_attempts WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:35feaa7ea287#1",
+   "line": 157,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${A_COLS} FROM receipt_attempts WHERE customer_id = ? AND resolved_at IS NULL ORDER BY created_"
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:c4d1eb1579d3#1",
+   "line": 186,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO receipts (${R_COLS}, funds_confirmed) VALUES (@id, @customerId, @currency, @amountMinor, "
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:506a4d6bb8fc#1",
+   "line": 212,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${R_COLS} FROM receipts WHERE idempotency_key = ?`)"
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f66729c512c8#1",
+   "line": 217,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${R_COLS} FROM receipts WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:11901d3fbade#1",
+   "line": 222,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${R_COLS} FROM receipts WHERE provider = ? AND reference = ?`)"
+  },
+  {
+   "file": "src/persistence/receiptRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f66729c512c8#2",
+   "line": 258,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${R_COLS} FROM receipts WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:994d2d806d78#1",
+   "line": 73,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `INSERT INTO invoice_reconciliation (${COLUMNS}) VALUES (@id, @invoiceId, @invoiceLineId, @classificat"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:725a50d005d1#1",
+   "line": 100,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${COLUMNS} FROM invoice_reconciliation WHERE id = ?`)"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:f61f93114b5e#1",
+   "line": 113,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM invoice_reconciliation WHERE invoice_id = ? ORDER BY created_at, id`)"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:12cac6813671#1",
+   "line": 120,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM invoice_reconciliation WHERE status IN ('PENDING', 'FAILED') ORDER BY created_"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:2a8871fe77ef#1",
+   "line": 130,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM invoice_reconciliation WHERE status = 'FAILED' ORDER BY updated_at DESC, id LI"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:1193ab6a8975#1",
+   "line": 140,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${COLUMNS} FROM invoice_reconciliation WHERE status NOT IN ('PENDING', 'FAILED') ORDER BY reso"
+  },
+  {
+   "file": "src/persistence/reconciliationRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:2996fe7f4f9b#1",
+   "line": 149,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare(`SELECT ${COLUMNS} FROM invoice_reconciliation ORDER BY created_at DESC, id LIMIT ?`)"
+  },
+  {
+   "file": "src/main/demoCatalog.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:afc8a2e2a5d5#1",
+   "line": 68,
+   "receiverClass": "structural",
+   "class": "consumer:constant-select — NEW IN N2-R3 (v2 could not see it): receiver is the CountReader port, which a better-sqlite3 Database satisfies structurally; `count(sql)` is called only with COUNT_SQL.productRows|parties|invoices (module constants, lines 57-61, used at 80-82); read-only counts; PENDING independent review",
+   "text": "db.prepare(sql)"
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:a456f0ff00ff#1",
+   "line": 380,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`SELECT ${AD_COLS} FROM customer_advances WHERE customer_id = ? ORDER BY (SELECT seq FROM document_issue",
+   "int_scan_01": "C1 listAdvances(customerId): AD_COLS constant; customer_id bound; ORDER BY document_issue_order.seq (kind advance). Connection: db.ts owner via createLedgerServices."
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:31ff6a7e0238#1",
+   "line": 465,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${REF_SELECT} WHERE business_date = ? ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'adva",
+   "int_scan_01": "C2 listRefundsOnDay(businessDate): REF_SELECT constant; business_date bound; ORDER BY seq (kind advance_refund). Connection: db.ts owner."
+  },
+  {
+   "file": "src/persistence/advanceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:6e2eaface329#1",
+   "line": 469,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db.prepare(`${REF_SELECT} WHERE advance_id = ? ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'advance",
+   "int_scan_01": "C3 listRefunds(advanceId): REF_SELECT constant; advance_id bound; ORDER BY seq (kind advance_refund). Connection: db.ts owner."
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:ff405e606fa8#1",
+   "line": 390,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE status = 'final' ORDER BY (SELECT seq FROM document_iss",
+   "int_scan_01": "C4 listFinalized(limit, offset): INVOICE_COLUMNS constant; limit/offset bound; ORDER BY seq DESC (kind invoice). Connection: db.ts owner."
+  },
+  {
+   "file": "src/persistence/invoiceRepository.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:83b7b411c78f#1",
+   "line": 422,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "this.db .prepare( `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE status = 'final' AND (customer_name LIKE ? ESCAPE '\\\\' ",
+   "int_scan_01": "C5 searchFinalized(term, limit): INVOICE_COLUMNS constant; like/exact/lo/hi/limit all bound (computed in TS from term); ORDER BY seq DESC. Connection: db.ts owner."
+  },
+  {
+   "file": "src/persistence/documentSeries.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:229b1c0bcbc1#1",
+   "line": 56,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "db.prepare(`SELECT ${COLS} FROM document_series ORDER BY epoch DESC LIMIT 1`)",
+   "int_scan_01": "N1 activeSeries(db): COLS constant; no parameter; ORDER BY epoch DESC LIMIT 1. Callers pass the repository connection (db.ts owner)."
+  },
+  {
+   "file": "src/persistence/documentSeries.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:c7df1e0eda19#1",
+   "line": 62,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "db.prepare(`SELECT ${COLS} FROM document_series ORDER BY epoch`)",
+   "int_scan_01": "N2 listSeries(db): COLS constant; no parameter; ORDER BY epoch. Used by rotateDocumentSeries only."
+  },
+  {
+   "file": "src/persistence/documentSeries.ts",
+   "kind": "computed-sql",
+   "key": "computed-sql:d72f623a159b#1",
+   "line": 82,
+   "class": "consumer:column-constant-template — SQL text assembled only from module constants, values bound as parameters",
+   "text": "db.prepare(`SELECT ${COLS} FROM document_series WHERE rotation_id = ?`)",
+   "int_scan_01": "N3 rotateDocumentSeries retry check: COLS constant; rotation_id bound. No production caller (activation held)."
+  }
+ ],
+ "nonProduction": {
+  "tests/application/advanceRefund.test.ts|value-import": 1,
+  "tests/application/advanceRefund.test.ts|new-database": 1,
+  "tests/application/invoicePartialDebt.test.ts|value-import": 1,
+  "tests/application/invoicePartialDebt.test.ts|new-database": 1,
+  "tests/domain/quantity.test.ts|value-import": 1,
+  "tests/domain/quantity.test.ts|new-database": 3,
+  "tests/helpers/electronStagedC2SeedProbe.cjs|dynamic-load": 1,
+  "tests/helpers/electronSyntheticMediaSeedProbe.cjs|dynamic-load": 1,
+  "tests/helpers/electronThermalPreviewGeometry.cjs|dynamic-load": 2,
+  "tests/helpers/windowsSyntheticJourneyProbe.cjs|dynamic-load": 1,
+  "tests/helpers/windowsSyntheticMainProbe.cjs|dynamic-load": 1,
+  "tests/helpers/windowsV8HandoverProbe.cjs|dynamic-load": 1,
+  "tests/main/backupRestore.test.ts|value-import": 1,
+  "tests/main/backupRestore.test.ts|new-database": 2,
+  "tests/main/demoLogoVault.test.ts|value-import": 1,
+  "tests/main/demoLogoVault.test.ts|new-database": 1,
+  "tests/main/demoPreview.test.ts|value-import": 1,
+  "tests/main/demoPreview.test.ts|new-database": 1,
+  "tests/main/demoSeedAccounts.test.ts|value-import": 1,
+  "tests/main/demoSeedAccounts.test.ts|new-database": 1,
+  "tests/main/demoSeedAuthority.test.ts|value-import": 1,
+  "tests/main/demoSeedAuthority.test.ts|new-database": 3,
+  "tests/main/early-access-backup-publication.test.cjs|value-import": 1,
+  "tests/main/early-access-backup-publication.test.cjs|dynamic-load": 1,
+  "tests/main/early-access-committed-crash.test.cjs|value-import": 1,
+  "tests/main/early-access-full-backup-manifest.test.cjs|value-import": 1,
+  "tests/main/early-access-full-backup-manifest.test.cjs|dynamic-load": 1,
+  "tests/main/early-access-restart-candidate.test.cjs|dynamic-load": 1,
+  "tests/main/early-access-restore-hold.test.cjs|dynamic-load": 1,
+  "tests/main/earlyAccessLedgerPreflight.test.ts|value-import": 1,
+  "tests/main/earlyAccessLedgerPreflight.test.ts|new-database": 4,
+  "tests/main/earlyAccessLedgerTransientObserver.test.ts|value-import": 1,
+  "tests/main/earlyAccessLedgerTransientObserver.test.ts|new-database": 3,
+  "tests/main/entryState.history.test.ts|value-import": 1,
+  "tests/main/entryState.history.test.ts|new-database": 3,
+  "tests/main/startup.test.ts|value-import": 1,
+  "tests/main/startup.test.ts|new-database": 1,
+  "tests/main/synthetic-validation-config.test.cjs|dynamic-load": 1,
+  "tests/persistence/backup.test.ts|value-import": 1,
+  "tests/persistence/backup.test.ts|new-database": 5,
+  "tests/persistence/backupPackage.test.ts|value-import": 1,
+  "tests/persistence/backupPackage.test.ts|new-database": 3,
+  "tests/persistence/productPhotoDurability.test.ts|value-import": 1,
+  "tests/persistence/productPhotoDurability.test.ts|new-database": 1,
+  "tests/persistence/restoreEngine.test.ts|value-import": 1,
+  "tests/persistence/restoreEngine.test.ts|new-database": 3,
+  "tests/shared/backupWording.test.ts|database-member": 1,
+  "e2e/backup-restore.mjs|value-import": 1,
+  "e2e/backup-restore.mjs|dynamic-load": 2,
+  "e2e/backup-restore.mjs|new-database": 5,
+  "e2e/demo-catalog.mjs|value-import": 1,
+  "e2e/demo-catalog.mjs|dynamic-load": 1,
+  "e2e/demo-catalog.mjs|new-database": 1,
+  "e2e/invoice-partial-debt.mjs|value-import": 1,
+  "e2e/invoice-partial-debt.mjs|dynamic-load": 1,
+  "e2e/invoice-partial-debt.mjs|new-database": 1,
+  "e2e/sell-photo-refresh-and-names.mjs|value-import": 1,
+  "e2e/sell-photo-refresh-and-names.mjs|new-database": 1,
+  "e2e/showcase-marker.mjs|dynamic-load": 1,
+  "scripts/stage-b-generator-capture/build-candidate.cjs|dynamic-load": 1,
+  "scripts/stage-b-generator-capture/capture.test.cjs|dynamic-load": 1,
+  "scripts/stage-b-generator-capture/early-access-policy.cjs|dynamic-load": 1,
+  "scripts/untrackedInvoiceBalances.ts|value-import": 1,
+  "scripts/untrackedInvoiceBalances.ts|new-database": 1
+ },
+ "int_scan_01": {
+  "tree": "534ca240f555884ecd72d64c1a1d58fae0ea5967",
+  "removed": [
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:4590c3ae3ca7#1",
+    "why": "listAdvances: ORDER BY doc_no -> issuance order (C1)"
+   },
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:ad436bb8ff2e#1",
+    "why": "listRefundsOnDay: ORDER BY doc_no -> issuance order (C2)"
+   },
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:d977fe2a0fd7#1",
+    "why": "listRefunds: ORDER BY doc_no -> issuance order (C3)"
+   },
+   {
+    "file": "src/persistence/invoiceRepository.ts",
+    "key": "computed-sql:2b35ed0bf370#1",
+    "why": "listFinalized: ORDER BY invoice_number -> issuance order (C4)"
+   },
+   {
+    "file": "src/persistence/invoiceRepository.ts",
+    "key": "computed-sql:bbd0ba517c9c#1",
+    "why": "searchFinalized: issuance order + bound label/band terms (C5)"
+   }
+  ],
+  "added": [
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:a456f0ff00ff#1",
+    "line": 380
+   },
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:31ff6a7e0238#1",
+    "line": 465
+   },
+   {
+    "file": "src/persistence/advanceRepository.ts",
+    "key": "computed-sql:6e2eaface329#1",
+    "line": 469
+   },
+   {
+    "file": "src/persistence/invoiceRepository.ts",
+    "key": "computed-sql:ff405e606fa8#1",
+    "line": 390
+   },
+   {
+    "file": "src/persistence/invoiceRepository.ts",
+    "key": "computed-sql:83b7b411c78f#1",
+    "line": 422
+   },
+   {
+    "file": "src/persistence/documentSeries.ts",
+    "key": "computed-sql:229b1c0bcbc1#1",
+    "line": 56
+   },
+   {
+    "file": "src/persistence/documentSeries.ts",
+    "key": "computed-sql:c7df1e0eda19#1",
+    "line": 62
+   },
+   {
+    "file": "src/persistence/documentSeries.ts",
+    "key": "computed-sql:d72f623a159b#1",
+    "line": 82
+   }
+  ]
+ }
+}

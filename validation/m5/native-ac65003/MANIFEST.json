@@ -1,0 +1,119 @@
+{
+ "note": "Exact per-file copies of the native-helper shipping source ac65003 (native-m5-n3r3b-review), the subset needed for the hosted native build and pure checks ONLY. Each file is the Git blob of that commit, byte for byte. The full helper tree is NOT published (it contains workstation-specific material that is not needed here).",
+ "sourceCommit": "ac650039cd1557605e1a99ecdb5d175055e87623",
+ "sourceTree": "5f61beafb68bb61fe56ddcc629b487d5a21c8795",
+ "files": {
+  "addon/binding.gyp": {
+   "blob": "08ffe4bdd65e8b94967d6cbea6103b5d3260808e",
+   "sha256": "617f292d195de02f5de8c9a4d76a7f51223d5806ac8769c35bbfe23bba4e4143"
+  },
+  "addon/package.json": {
+   "blob": "481ccea6936651a66d4707ffe8e45e784940beea",
+   "sha256": "352670876c520b6c273595576cbee3fc486951a85dad53d63150d1c01d942960"
+  },
+  "addon/src/alzabt_fs_native.cc": {
+   "blob": "3edbc5b618894dae59b89f4a2c561743b47addbe",
+   "sha256": "4a412a962a4d430512304623117bd22fabbc002bcc3ec44ef279cf9a4b8563fe"
+  },
+  "addon/src/alzabt_fs_addon.cc": {
+   "blob": "862536e50087dd19abc92550e17dcc1c6da68879",
+   "sha256": "517e6933be66ec4c71fea7f787931e2ef7be203285642ff0e345813b4c4a3633"
+  },
+  "addon/lib/eaRetention.cjs": {
+   "blob": "39062e5a89cccaf9b28e421aed08bcc5ac98e441",
+   "sha256": "3cffb75521a17c6a725448d943eced18e8934354315ac1af4a64e3c9f4cb0206"
+  },
+  "tools/native-status-audit.cjs": {
+   "blob": "59a6010e73b6be1bd5392951e27e3833ec493d31",
+   "sha256": "e615c7a8b427545c4ee5d095421865fd213ee71f07ff8e2e500a9c637f2b686d"
+  },
+  "tools/ledger-open-inventory.v2.cjs": {
+   "blob": "625437967dd6c8176fd5eb4aa86e03ceae8da28c",
+   "sha256": "8e2d03a2bc5ba319f5d1e65115c543943a0462455aa9e294a996f4ddf1f56d4d"
+  },
+  "tools/ledger-open-inventory.v3.cjs": {
+   "blob": "36c3ad0c5f02aa65801990e8fc136ab620c01919",
+   "sha256": "91868b0735dbe8c5fc066567ffb90d688f24bc72b834bb8e2eece492bd37e48c"
+  },
+  "tools/ledger-open-allowlist.6ebab7f.json": {
+   "blob": "3280ed5ddcaf93ed0a05609b9f9c9bdd2eb30ca6",
+   "sha256": "887349760653ac6de9b41ed7fc9d8cfde43a406f9751fdfa30a4cbbd992c20db"
+  },
+  "tools/ledger-open-allowlist.6ebab7f.v3.json": {
+   "blob": "14a94465c62e4840199cd0486e857c731a74bfde",
+   "sha256": "d0f223bc45d704b122f3a14d00004d5975692248c2994550e4dbab16e0914f23"
+  },
+  "experiments/m5-n2r3-scanner.v1.cjs": {
+   "blob": "a1722d7cf30f4730931f4c630f5a8aa6a0edfa17",
+   "sha256": "dde403f06556cbfddd5f166b61808d38f51194838830203909955a6a8136d18f"
+  },
+  "experiments/m5-n2r3-scanner-mutants.v1.cjs": {
+   "blob": "9be8181805868b976c86e7c803a3e743d9b9975c",
+   "sha256": "0affb7e507b0082b89d80e16bde7c1cba89065c73994e05df4a3418049addcc0"
+  },
+  "experiments/m5-n1r4-audit-mutants.v1.cjs": {
+   "blob": "4cdc3063cca629122afc86b607a59cce91a092d0",
+   "sha256": "2251077567676415a8416f2435b9ab513b4cf167c0532a9b60aa85775760cac0"
+  },
+  "experiments/m5-n3r3-budget-pure.v1.cjs": {
+   "blob": "18b2ad0308e296210aef89d82ca75ad310aaf2f4",
+   "sha256": "d79d003191c4271e574fdd49144003b200a73835fe6107adad5dcdcb525bedc7"
+  },
+  "experiments/m5-n3r3-inventory-pure.v1.cjs": {
+   "blob": "bb491d589878ebf206e59e62d165138abb5b452f",
+   "sha256": "4ba88ae95d3bc843aa8abc024bb8d0bfa80f71cf71ba4713eee137c36067dac4"
+  },
+  "experiments/m5-n3r3-interruption-controls.v2.cjs": {
+   "blob": "6f24e14e0a0ae8e9c86467d89dd4aeee5cafe74e",
+   "sha256": "d82658e85d387fbd4fa06d6c1828515089dcca509ba438619b92b90855ff5a25"
+  },
+  "experiments/m5-n3r3b-evidence-controls.v1.cjs": {
+   "blob": "3bcfbb844855ab22b88821fe4ac93ece0044b9f8",
+   "sha256": "eb19d389ce7f9c81e742a540c2700a71814cfdcc667d0647062551fd0acad64c"
+  },
+  "experiments/m5-n3r3b-evidence-mutants.v1.cjs": {
+   "blob": "e40279363e6b654f18f8e35acb6a8df652f998fd",
+   "sha256": "5801cf6c11c5169f261a03a276b48006ef52b25082ba214e7bcdc3677f504bfc"
+  },
+  "experiments/lib/evidence-log.cjs": {
+   "blob": "b00c5b1390f34cff430107e3faef6ab79786261e",
+   "sha256": "114cd8bb50d76add0914ff2a497b6ebd1ef0a83dcdf517eb5efede063c96fc1f"
+  },
+  "experiments/lib/interruption-cycle.cjs": {
+   "blob": "99978585b353821eb00df44983eb3c78f89831f2",
+   "sha256": "73e8ba5ea8776a46e11798744cda7ccdc07633af52e4196784ee718b24be2899"
+  },
+  "experiments/lib/probe-result.cjs": {
+   "blob": "e9d6ffe00c523dc5e4a354473d53a077163d2cd2",
+   "sha256": "4f6947f3d6e3bc19496272af90a356a4adb5d7812388464065999cd2b06f8de9"
+  },
+  "experiments/fixtures/n2r3/extended/src/forms.ts": {
+   "blob": "7af63929031d937c94a0f961f6f64579ecfe33fa",
+   "sha256": "cf223911b6c1c866a16aed514fa93596024b01f05eefcdd2e1cb6ec11e0b3068"
+  },
+  "experiments/fixtures/n2r3/extended/src/types.ts": {
+   "blob": "96a6ca91f03cad8462456f1246fa4751fc9fe67d",
+   "sha256": "660ea54fcba89932b86577b84eccbead308bb54d4ab8711895693c54f83516d2"
+  },
+  "experiments/fixtures/n2r3/receiver-audit-20261210/better-sqlite3.index.d.ts": {
+   "blob": "71c16e7169258e8ac983d25234e9ac86b0a4e07e",
+   "sha256": "8e13e0152a11ff080f8bea38e5de6bfa506dcdfd96c3afb941d2b55d432b63b7"
+  },
+  "experiments/fixtures/n2r3/receiver-audit-20261210/reviewer-scanner-output.json": {
+   "blob": "5e588908ef671174dbc720e92b7f752159225e1b",
+   "sha256": "bb15ce9595b5b2dfa6d14705d467e06b2043817bdeec816da2369bf81748ef46"
+  },
+  "experiments/fixtures/n2r3/receiver-audit-20261210/src/fixture.ts": {
+   "blob": "5fe28d3fa975a6e66c2243606e20a914d90afe5b",
+   "sha256": "8c5d2fb58b49c9252ec36295c24ad7b7c2fd3433e81fe84f4a233844ce87af6d"
+  },
+  "experiments/fixtures/n2r3/receiver-audit-20261210/tsconfig.base.json": {
+   "blob": "b01f527f4c3383223d4ce1b26bcd1f18ad835bd5",
+   "sha256": "e4ca0d93ecff6aa0898172db297c30b67b0e00acd3df5648fb114ae9f8cf7f66"
+  },
+  ".gitattributes": {
+   "blob": "10f7da65db24433f6ad63e4759e42fd9b645bf84",
+   "sha256": "5f218a56e3476c09bf05f01cc080a0b834c61672b530a22f809aa748818dd224"
+  }
+ }
+}

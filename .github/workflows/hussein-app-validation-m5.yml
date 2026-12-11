@@ -1,0 +1,400 @@
+# Application-track validation (Abu Hussein, M5, 2026-12-11). Management authorization of 2026-12-11:
+# synthetic tests, hosted SQLite validation, bounded native BUILDS (never executed), disposable integration preparation.
+# Bound to ONE repository, ONE branch and the exact candidate identities in validation/m5/IDENTITIES.json.
+# Not a delivery, installer, packaging, signing or release workflow; it starts no Electron/POS and uses no real data.
+name: hussein-app-validation-m5
+
+on:
+  push:
+    branches: [hussein/app-validation-m5-20261211]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hussein-app-validation-m5-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BASE: 6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101
+  SERIES_R3: fa3100b52bab8a8bee178e315f602c2aa9f64abb
+  SERIES_R3A: cc26a420f02ef6401864547d37309167f807db47
+  I1R2A: 5b0136cc6b9c5ffe69340ef29735f91f4a64fedf
+  COMBINED: 0b6f0a354751b44799da1c2da01ac72e511233b7
+  NODE_VERSION: "22.23.4"
+  npm_config_audit: "false"
+  npm_config_fund: "false"
+
+jobs:
+  # ─────────────────────────────────────────────── A. pure application checks
+  a-pure-app:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: A0 evidence dir, identities, worktrees, installs (no lifecycle scripts)
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-A"; New-Item -ItemType Directory -Force $EV | Out-Null
+          "EV=$EV" >> $env:GITHUB_ENV; "VAL=$env:GITHUB_WORKSPACE\repo\validation\m5" >> $env:GITHUB_ENV; "EXPECT_LEDGER=$EV\expectations.jsonl" >> $env:GITHUB_ENV
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          foreach ($p in @(@("i1r2a",$env:I1R2A), @("r3a",$env:SERIES_R3A), @("combined",$env:COMBINED))) {
+            git -C repo worktree add -q --detach "$env:RUNNER_TEMP/w-$($p[0])" $p[1]; if ($LASTEXITCODE) { exit 1 }
+            Push-Location "$env:RUNNER_TEMP/w-$($p[0])"; npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci-$($p[0]).log"; $c = $LASTEXITCODE; Pop-Location; if ($c) { exit 1 }
+          }
+      - name: A1 V-I1a typecheck + 135 installer tests at I1-R2a
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-i1r2a
+        run: |
+          npm run typecheck *>&1 | Tee-Object "$env:EV/A1-typecheck-i1r2a.log"; $t = $LASTEXITCODE
+          npx --no-install vitest run tests/main/installer --reporter=verbose --reporter=json "--outputFile.json=$env:EV/A1-vi1a.json" *>&1 | Tee-Object "$env:EV/A1-vi1a.log"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/A1-vi1a.json" V-I1a TOTAL=135 FILES=3 installerIdentityAndHolds.test.ts=+ nativeAbi.test.ts=+ updateLayout.test.ts=+; $v = $LASTEXITCODE
+          "typecheck=$t vitest-check=$v"; if ($t -or $v) { exit 1 }
+      - name: A2 V-I1b 33 mutants in a DISPOSABLE clone (never the reviewed worktree)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $M = "$env:RUNNER_TEMP/mutants-i1r2a"; git clone -q repo $M; git -C $M -c advice.detachedHead=false checkout -q $env:I1R2A; if ($LASTEXITCODE) { exit 1 }
+          Push-Location $M; npm ci --ignore-scripts *>&1 | Out-File "$env:EV/npm-ci-mutants-i1r2a.log"; Pop-Location
+          node "$env:VAL/tools/i1r2a-mutants.cjs" $M *>&1 | Tee-Object "$env:EV/A2-vi1b-mutants.log"; $x = $LASTEXITCODE
+          node "$env:VAL/scripts/expect-summary.cjs" V-I1b "$env:EV/A2-vi1b-mutants.log" $x 0 '{"killed":33,"total":33,"restored":true,"pass":true}'; $e = $LASTEXITCODE
+          $dirty = git -C $M status --porcelain --untracked-files=no; git -C $M diff --quiet; $d = $LASTEXITCODE
+          "after-mutants: status='$dirty' diff-exit=$d" | Tee-Object "$env:EV/A2-vi1b-restore-check.txt"
+          if ($e -or $d -or $dirty) { exit 1 }
+      - name: A3 Series R3a typecheck + pure startup-classification controls (11)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-r3a
+        run: |
+          npm run typecheck *>&1 | Tee-Object "$env:EV/A3-typecheck-r3a.log"; $t = $LASTEXITCODE
+          npx --no-install vitest run tests/main/startupFailureM22.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/A3-startup-m22.json" *>&1 | Tee-Object "$env:EV/A3-startup-m22.log"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/A3-startup-m22.json" startupFailureM22 FILES=1 startupFailureM22.test.ts=11; $v = $LASTEXITCODE
+          if ($t -or $v) { exit 1 }
+      - name: A4 combined validation candidate typecheck + pure regressions (135 + 11)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-combined
+        run: |
+          npm run typecheck *>&1 | Tee-Object "$env:EV/A4-typecheck-combined.log"; $t = $LASTEXITCODE
+          npx --no-install vitest run tests/main/installer tests/main/startupFailureM22.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/A4-combined-pure.json" *>&1 | Tee-Object "$env:EV/A4-combined-pure.log"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/A4-combined-pure.json" combined-pure TOTAL=146 FILES=4 startupFailureM22.test.ts=11; $v = $LASTEXITCODE
+          if ($t -or $v) { exit 1 }
+      - name: A5 V-C4 schema replay (migrations.ts blob of 6ebab7f)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cmd /c "git -C repo cat-file blob $($env:BASE):src/persistence/migrations.ts > `"$env:EV\c4-migrations.6ebab7f.ts`""
+          (Get-FileHash -Algorithm SHA256 "$env:EV\c4-migrations.6ebab7f.ts").Hash.ToLower() | Tee-Object "$env:EV/A5-c4-input.sha256"
+          node "$env:VAL/tools/c4-schema-replay.cjs" "$env:EV\c4-migrations.6ebab7f.ts" "$env:VAL/inputs/schema-6ebab7f-introspected.json" *>&1 | Tee-Object "$env:EV/A5-c4-replay.jsonl"; $x = $LASTEXITCODE
+          node "$env:VAL/scripts/expect-summary.cjs" V-C4 "$env:EV/A5-c4-replay.jsonl" $x 0 '{"migrations":21,"lastVersion":21,"tables":34,"singleIdText":24,"otherKeys":10,"diffs":0}'; if ($LASTEXITCODE) { exit 1 }
+      - name: A9 upload evidence A
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: evidence-A-pure-app, path: "${{ runner.temp }}/evidence-A", retention-days: 90, if-no-files-found: error }
+
+  # ─────────────────────────────────────── B. scanner, interruption evidence and INT-SCAN-01
+  b-scanner-evidence:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: B0 identities; native subset as its own repo under autocrlf true AND false (blob identity checked)
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-B"; New-Item -ItemType Directory -Force $EV | Out-Null
+          "EV=$EV" >> $env:GITHUB_ENV; "VAL=$env:GITHUB_WORKSPACE\repo\validation\m5" >> $env:GITHUB_ENV; "EXPECT_LEDGER=$EV\expectations.jsonl" >> $env:GITHUB_ENV
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          foreach ($a in "true","false") { node repo/validation/m5/scripts/make-subset-repo.cjs "$env:RUNNER_TEMP/subset-work" $a "$env:RUNNER_TEMP/helper-crlf-$a" *>&1 | Tee-Object "$EV/B0-subset-$a.log"; if ($LASTEXITCODE) { exit 1 } }
+      - name: B1 scanner dependency root (exact pinned versions, no lifecycle scripts) + 6ebab7f archive
+        shell: pwsh
+        run: |
+          $D = "$env:RUNNER_TEMP/scanner-deps"; New-Item -ItemType Directory -Force $D | Out-Null
+          '{ "name": "scanner-deps", "private": true }' | Out-File -Encoding ascii "$D/package.json"
+          Push-Location $D; npm install --ignore-scripts --no-save typescript@5.9.3 "@types/better-sqlite3@7.6.13" "@types/node@22.20.5" *>&1 | Tee-Object "$env:EV/B1-deps-install.log"; $c = $LASTEXITCODE; Pop-Location; if ($c) { exit 1 }
+          New-Item -ItemType Directory -Force "$D/.inv/app-6ebab7f" | Out-Null
+          git -C repo archive -o "$env:RUNNER_TEMP/app-6ebab7f.tar" $env:BASE; tar -xf "$env:RUNNER_TEMP/app-6ebab7f.tar" -C "$D/.inv/app-6ebab7f"; if ($LASTEXITCODE) { exit 1 }
+          "ALZ_SCANNER_DEPS_ROOT=$D" >> $env:GITHUB_ENV; "ALZ_APP_ARCHIVE=$D/.inv/app-6ebab7f" >> $env:GITHUB_ENV; "ALZ_SCANNER_WORKDIR=$D/.inv" >> $env:GITHUB_ENV
+          "ALZ_BASELINE_REPO=$env:GITHUB_WORKSPACE/repo" >> $env:GITHUB_ENV; "ALZ_REVIEW_FIXTURE=$env:GITHUB_WORKSPACE/repo/validation/m5/reviewer-originals/m5-n2-receiver-audit-20261210" >> $env:GITHUB_ENV
+      - name: B2 V-P1 scanner test, ORIGINAL reviewer fixture, autocrlf=true and autocrlf=false (no --digest-only)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $fail = 0
+          foreach ($a in "true","false") {
+            Push-Location "$env:RUNNER_TEMP/helper-crlf-$a"; node experiments/m5-n2r3-scanner.v1.cjs *>&1 | Tee-Object "$env:EV/B2-vp1-scanner-autocrlf-$a.log"; $x = $LASTEXITCODE; Pop-Location
+            node "$env:VAL/scripts/expect-summary.cjs" "V-P1 scanner autocrlf=$a" "$env:EV/B2-vp1-scanner-autocrlf-$a.log" $x 0 '{"pass":21,"fail":0}'; if ($LASTEXITCODE) { $fail = 1 }
+          }
+          exit $fail
+      - name: B3 V-P1 scanner mutants (6) in a disposable clone; negative controls
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $fail = 0; $M = "$env:RUNNER_TEMP/mut-scanner"; git clone -q "$env:RUNNER_TEMP/subset-work/subset-origin-false" $M
+          Push-Location $M; node experiments/m5-n2r3-scanner-mutants.v1.cjs *>&1 | Tee-Object "$env:EV/B3-vp1-scanner-mutants.log"; $x = $LASTEXITCODE; Pop-Location
+          node "$env:VAL/scripts/expect-summary.cjs" "V-P1 scanner mutants" "$env:EV/B3-vp1-scanner-mutants.log" $x 0 '{"killed":6,"total":6,"pass":true}'; if ($LASTEXITCODE) { $fail = 1 }
+          Push-Location "$env:RUNNER_TEMP/helper-crlf-false"
+          $env:ALZ_SCANNER_WORKDIR = "$env:RUNNER_TEMP/outside-deps-root"; node experiments/m5-n2r3-scanner.v1.cjs *>&1 | Tee-Object "$env:EV/B3-vp1-NEG-workdir-outside-deps-root.log"; $x = $LASTEXITCODE
+          node "$env:VAL/scripts/expect-summary.cjs" "V-P1 NEG workdir outside deps root" "$env:EV/B3-vp1-NEG-workdir-outside-deps-root.log" $x 1 '{"pass":15,"fail":6}'; if ($LASTEXITCODE) { $fail = 1 }
+          $env:ALZ_SCANNER_WORKDIR = "$env:RUNNER_TEMP/scanner-deps/.inv"; $env:ALZ_REVIEW_FIXTURE = "$env:RUNNER_TEMP/review-fixture-does-not-exist"
+          node experiments/m5-n2r3-scanner.v1.cjs *>&1 | Tee-Object "$env:EV/B3-vp1-NEG-review-fixture-absent.log"; $x = $LASTEXITCODE
+          node "$env:VAL/scripts/expect-summary.cjs" "V-P1 NEG review fixture absent" "$env:EV/B3-vp1-NEG-review-fixture-absent.log" $x 1 '{"pass":20,"fail":1,"failed":["F1-fixture-bytes-equal-the-preserved-review-copy"]}'; if ($LASTEXITCODE) { $fail = 1 }
+          Pop-Location; exit $fail
+      - name: B4 V-P2 interruption evidence, controls, mutants, static audit (hosted part)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $fail = 0; $H = "$env:RUNNER_TEMP/helper-crlf-false"
+          $runs = @(
+            @("P2-1 native-status-audit", "tools/native-status-audit.cjs", '{"expectFail":false,"pass":true}', "verdict", $H),
+            @("P2-3 budget-pure", "experiments/m5-n3r3-budget-pure.v1.cjs", '{"pass":3,"fail":0}', "summary", $H),
+            @("P2-4 inventory-pure", "experiments/m5-n3r3-inventory-pure.v1.cjs", '{"pass":6,"fail":0}', "summary", $H),
+            @("P2-5 interruption-controls-v2", "experiments/m5-n3r3-interruption-controls.v2.cjs", '{"pass":28,"fail":0}', "summary", $H),
+            @("P2-6 evidence-controls", "experiments/m5-n3r3b-evidence-controls.v1.cjs", '{"pass":37,"fail":0,"unhandledRejections":0}', "summary", $H)
+          )
+          foreach ($r in $runs) {
+            $log = "$env:EV/B4-" + ($r[0] -replace '[^A-Za-z0-9-]','_') + ".log"
+            Push-Location $r[4]; node $r[1] *>&1 | Tee-Object $log; $x = $LASTEXITCODE; Pop-Location
+            node "$env:VAL/scripts/expect-summary.cjs" $r[0] $log $x 0 $r[2] $r[3]; if ($LASTEXITCODE) { $fail = 1 }
+          }
+          foreach ($m in @(@("P2-2 audit-mutants","experiments/m5-n1r4-audit-mutants.v1.cjs",'{"killed":8,"total":8,"baselineClean":true,"pass":true}'), @("P2-7 evidence-mutants","experiments/m5-n3r3b-evidence-mutants.v1.cjs",'{"killed":23,"total":23,"pass":true}'))) {
+            $D = "$env:RUNNER_TEMP/mut-" + ($m[0] -replace '[^A-Za-z0-9]','_'); git clone -q "$env:RUNNER_TEMP/subset-work/subset-origin-false" $D
+            $log = "$env:EV/B4-" + ($m[0] -replace '[^A-Za-z0-9-]','_') + ".log"
+            Push-Location $D; node $m[1] *>&1 | Tee-Object $log; $x = $LASTEXITCODE; Pop-Location
+            node "$env:VAL/scripts/expect-summary.cjs" $m[0] $log $x 0 $m[2]; if ($LASTEXITCODE) { $fail = 1 }
+          }
+          $n = 0; $bad = @(); Get-ChildItem -Recurse -Filter *.cjs $H | Where-Object { $_.FullName -notmatch '\\.git\\' } | ForEach-Object { $n++; node --check $_.FullName 2>$null; if ($LASTEXITCODE) { $bad += $_.FullName } }
+          "{`"event`":`"summary`",`"files`":$n,`"failures`":$($bad.Count)}" | Tee-Object "$env:EV/B4-P2-11-syntax.log"
+          if ($bad.Count) { $fail = 1 }
+          "P2-8/P2-9/P2-10 historical map: NOT RUN HOSTED. Its five N3-R2 input logs are not published (public exposure is Management's STAGE-P-PREFLIGHT review). Run by the author on the pinned inputs; see the checkpoint." | Out-File "$env:EV/B4-P2-historical-NOT-HOSTED.txt"
+          exit $fail
+      - name: B5 INT-SCAN-01 scanner inventory and candidate-only allowlist controls (production allowlist unchanged)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $fail = 0
+          foreach ($p in @(@("base",$env:BASE), @("r3a",$env:SERIES_R3A), @("combined",$env:COMBINED))) {
+            git -C repo worktree add -q --detach "$env:RUNNER_TEMP/s-$($p[0])" $p[1]; Push-Location "$env:RUNNER_TEMP/s-$($p[0])"; npm ci --ignore-scripts *>&1 | Out-File "$env:EV/B5-npm-ci-$($p[0]).log"; $c = $LASTEXITCODE; Pop-Location; if ($c) { exit 1 }
+          }
+          $V3 = "$env:VAL/native-ac65003/tools/ledger-open-inventory.v3.cjs"; $BA = "$env:VAL/native-ac65003/tools/ledger-open-allowlist.6ebab7f.v3.json"; $CA = "$env:VAL/int-scan-01/ledger-open-allowlist.candidate-534ca240.v3.json"
+          foreach ($c in "combined","r3a") {
+            node "$env:VAL/int-scan-01/int-scan-controls.cjs" $V3 "$env:RUNNER_TEMP/s-$c/node_modules/typescript" "$env:RUNNER_TEMP/s-$c" "$env:RUNNER_TEMP/s-base" $BA $CA *>&1 | Tee-Object "$env:EV/B5-int-scan-controls-$c.jsonl"; $x = $LASTEXITCODE
+            node "$env:VAL/scripts/expect-summary.cjs" "INT-SCAN-01 controls ($c)" "$env:EV/B5-int-scan-controls-$c.jsonl" $x 0 '{"pass":18,"fail":0}'; if ($LASTEXITCODE) { $fail = 1 }
+            node $V3 "$env:RUNNER_TEMP/s-$c" x --ts "$env:RUNNER_TEMP/s-$c/node_modules/typescript" --emit > "$env:EV/B5-inventory-$c.json"
+          }
+          exit $fail
+      - name: B9 upload evidence B
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: evidence-B-scanner-evidence, path: "${{ runner.temp }}/evidence-B", retention-days: 90, if-no-files-found: error }
+
+  # ─────────────────────────────────────── C. Series behavioural SQLite (synthetic ledgers only)
+  c-series-sqlite:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: C0 identities; worktrees; REAL installs (npm ci with lifecycle scripts, as the delivery workflow; nothing launches Electron)
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-C"; New-Item -ItemType Directory -Force $EV | Out-Null
+          "EV=$EV" >> $env:GITHUB_ENV; "VAL=$env:GITHUB_WORKSPACE\repo\validation\m5" >> $env:GITHUB_ENV
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          foreach ($p in @(@("r3",$env:SERIES_R3), @("r3a",$env:SERIES_R3A))) {
+            git -C repo worktree add -q --detach "$env:RUNNER_TEMP/w-$($p[0])" $p[1]; if ($LASTEXITCODE) { exit 1 }
+            Push-Location "$env:RUNNER_TEMP/w-$($p[0])"; npm ci *>&1 | Tee-Object "$EV/npm-ci-$($p[0]).log"; $c = $LASTEXITCODE
+            if ((Get-Item node_modules -Force).LinkType) { "node_modules is a link"; exit 1 }
+            Get-ChildItem -Recurse -Filter better_sqlite3.node node_modules/better-sqlite3 | ForEach-Object { "$($_.FullName) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" } | Out-File "$EV/better-sqlite3-$($p[0]).txt"
+            Pop-Location; if ($c) { exit 1 }
+          }
+      - name: C1 V-S1 FIRST EXECUTION of the frozen Series R3 tests at fa3100b (recorded as-is, never relabelled)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-r3
+        run: |
+          npx --no-install vitest run tests/persistence/documentSeriesR3.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/C1-vs1-r3-first-execution.json" *>&1 | Tee-Object "$env:EV/C1-vs1-r3-first-execution.log"
+          "vitest exit $LASTEXITCODE" | Tee-Object "$env:EV/C1-vs1-r3-first-execution.exit.txt"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/C1-vs1-r3-first-execution.json" V-S1-R3-first --record-only FILES=1 documentSeriesR3.test.ts=25
+      - name: C2 V-S1 Series R3a focused tests (40) + D1 DTO + startup classification
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-r3a
+        run: |
+          npx --no-install vitest run tests/persistence/documentSeriesR3.test.ts tests/application/sellCustomerLink.test.ts tests/main/startupFailureM22.test.ts tests/main/startup.test.ts tests/main/restoreStartup.test.ts tests/main/customerStatement.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/C2-vs1-r3a-focused.json" *>&1 | Tee-Object "$env:EV/C2-vs1-r3a-focused.log"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/C2-vs1-r3a-focused.json" V-S1-R3a FILES=6 documentSeriesR3.test.ts=40 startupFailureM22.test.ts=11 sellCustomerLink.test.ts=+ startup.test.ts=+ restoreStartup.test.ts=+ customerStatement.test.ts=+
+      - name: C3 V-S2 migration regressions and schema pins at Series R3a
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w-r3a
+        run: |
+          $files = "tests/persistence/documentSeries.test.ts","tests/persistence/documentSeriesR2.test.ts","tests/application/documentSeriesDisplay.test.ts","tests/main/e2eSchemaPins.test.ts","tests/main/demoProfileLedger.test.ts","tests/persistence/migration4.test.ts","tests/persistence/migration5.test.ts","tests/persistence/migration7.test.ts","tests/persistence/migration8.test.ts","tests/persistence/migration10.test.ts","tests/persistence/migration11.test.ts","tests/application/invoiceM21Identity.test.ts","tests/persistence/productAdmin.test.ts"
+          npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$env:EV/C3-vs2-r3a.json" *>&1 | Tee-Object "$env:EV/C3-vs2-r3a.log"
+          $want = $files | ForEach-Object { ($_ -split '/')[-1] + "=+" }
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/C3-vs2-r3a.json" V-S2-R3a FILES=13 @want
+      - name: C9 upload evidence C
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: evidence-C-series-sqlite, path: "${{ runner.temp }}/evidence-C", retention-days: 90, if-no-files-found: error }
+
+  # ─────────────────────────────────────── V-S3 / E. full suites, paired on the same hosted image
+  full-suite:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [base, seriesR3, seriesR3a, combined]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: F0 identities, worktree, REAL install
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-F-${{ matrix.candidate }}"; New-Item -ItemType Directory -Force $EV | Out-Null; "EV=$EV" >> $env:GITHUB_ENV
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          $sha = @{ base = $env:BASE; seriesR3 = $env:SERIES_R3; seriesR3a = $env:SERIES_R3A; combined = $env:COMBINED }["${{ matrix.candidate }}"]
+          git -C repo worktree add -q --detach "$env:RUNNER_TEMP/w" $sha; if ($LASTEXITCODE) { exit 1 }
+          "$sha $(git -C "$env:RUNNER_TEMP/w" rev-parse 'HEAD^{tree}')" | Out-File "$EV/candidate.txt"
+          Push-Location "$env:RUNNER_TEMP/w"; npm ci *>&1 | Tee-Object "$EV/npm-ci.log"; $c = $LASTEXITCODE
+          if ((Get-Item node_modules -Force).LinkType) { "node_modules is a link"; exit 1 }
+          Get-ChildItem -Recurse -Filter better_sqlite3.node node_modules/better-sqlite3 | ForEach-Object { "$($_.FullName) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" } | Out-File "$EV/better-sqlite3.txt"
+          Pop-Location; if ($c) { exit 1 }
+      - name: F1 typecheck
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w
+        run: npm run typecheck *>&1 | Tee-Object "$env:EV/typecheck.log"
+      - name: F2 full Vitest suite (recorded; compared against the paired base in job E)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/w
+        run: |
+          npx --no-install vitest run --reporter=verbose --reporter=json "--outputFile.json=$env:EV/full.json" *>&1 | Tee-Object "$env:EV/full.log"
+          "vitest exit $LASTEXITCODE" | Tee-Object "$env:EV/full.exit.txt"
+          node "$env:GITHUB_WORKSPACE/repo/validation/m5/scripts/check-vitest.cjs" "$env:EV/full.json" "full-${{ matrix.candidate }}" --record-only
+      - name: F9 upload evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: "evidence-F-full-${{ matrix.candidate }}", path: "${{ runner.temp }}/evidence-F-${{ matrix.candidate }}", retention-days: 90, if-no-files-found: error }
+
+  e-combined-regression:
+    if: ${{ !cancelled() && github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211' }}
+    needs: [full-suite]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { pattern: "evidence-F-full-*", path: "${{ runner.temp }}/full" }
+      - name: E1 paired comparison against base (AC-5 / AC-6) + the known restricted-run failure index
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-E"; New-Item -ItemType Directory -Force $EV | Out-Null
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"
+          $F = "$env:RUNNER_TEMP/full"
+          node repo/validation/m5/scripts/compare-full-suites.cjs "$EV/comparison.json" "base=$F/evidence-F-full-base/full.json" "seriesR3=$F/evidence-F-full-seriesR3/full.json" "seriesR3a=$F/evidence-F-full-seriesR3a/full.json" "combined=$F/evidence-F-full-combined/full.json" *>&1 | Tee-Object "$EV/comparison.log"; $x = $LASTEXITCODE
+          git -C repo worktree add -q --detach "$env:RUNNER_TEMP/wc" $env:COMBINED
+          foreach ($n in "base","combined") { node "$env:RUNNER_TEMP/wc/scripts/compare-hosted-failures.cjs" "$env:RUNNER_TEMP/wc/tests/fixtures/hosted-failure-index-v2.md" "$F/evidence-F-full-$n/full.json" "$F/evidence-F-full-$n/full.log" "$EV/hosted-index-$n.txt" }
+          exit $x
+      - name: E9 upload evidence E
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: evidence-E-combined-regression, path: "${{ runner.temp }}/evidence-E", retention-days: 90, if-no-files-found: error }
+
+  # ─────────────────────────────────────── D. native helper BUILD only (ac65003 subset); the binary is NEVER loaded
+  d-native-build:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [independent-1, independent-2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: D0 identities; subset blob identity; toolchain identity
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-D-${{ matrix.runner }}"; New-Item -ItemType Directory -Force $EV | Out-Null; "EV=$EV" >> $env:GITHUB_ENV
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          node repo/validation/m5/scripts/make-subset-repo.cjs "$env:RUNNER_TEMP/subset-work" false "$env:RUNNER_TEMP/helper" *>&1 | Tee-Object "$EV/subset.log"; if ($LASTEXITCODE) { exit 1 }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvc = Get-ChildItem "$vs\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1
+          $cl = "$($msvc.FullName)\bin\Hostx64\x64\cl.exe"; $dumpbin = "$($msvc.FullName)\bin\Hostx64\x64\dumpbin.exe"
+          "DUMPBIN=$dumpbin" >> $env:GITHUB_ENV
+          $sdk = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" | Sort-Object Name | ForEach-Object Name) -join ","
+          $py = (python --version 2>&1) -join ""
+          [ordered]@{ visualStudio = $vs; msvc = $msvc.Name; cl = $cl; clSha256 = (Get-FileHash -Algorithm SHA256 $cl).Hash.ToLower(); windowsSdks = $sdk; python = $py; node = (node --version); imageVersion = $env:ImageVersion } | ConvertTo-Json | Tee-Object "$EV/toolchain.json"
+      - name: D1 build release + FI binaries TWICE on this runner, in two different directories
+        shell: pwsh
+        run: |
+          $fail = 0; $results = @()
+          foreach ($dir in "$env:RUNNER_TEMP\b1", "$env:RUNNER_TEMP\second-build-with-a-different-and-longer-path") {
+            New-Item -ItemType Directory -Force "$dir\addon\src" | Out-Null
+            foreach ($f in "binding.gyp","package.json","src\alzabt_fs_native.cc","src\alzabt_fs_addon.cc") { Copy-Item "$env:RUNNER_TEMP\helper\addon\$f" "$dir\addon\$f" }
+            $tag = Split-Path $dir -Leaf
+            Push-Location "$dir\addon"; npx --yes node-gyp@11.5.0 rebuild *>&1 | Tee-Object "$env:EV/build-$tag.log"; $x = $LASTEXITCODE; Pop-Location
+            $warn = (Select-String -Path "$env:EV/build-$tag.log" -Pattern 'warning C\d{4}' -AllMatches | Measure-Object).Count
+            $err = (Select-String -Path "$env:EV/build-$tag.log" -Pattern ' error C\d{4}| error LNK\d{4}' | Measure-Object).Count
+            $bins = Get-ChildItem "$dir\addon\build\Release" -Filter *.node | ForEach-Object { [ordered]@{ file = $_.Name; bytes = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower() } }
+            foreach ($b in Get-ChildItem "$dir\addon\build\Release" -Filter *.node) {
+              & $env:DUMPBIN /nologo /headers /dependents /exports $b.FullName *>&1 | Out-File "$env:EV/dumpbin-$tag-$($b.BaseName).txt"
+              New-Item -ItemType Directory -Force "$env:EV/bin-$tag" | Out-Null; Copy-Item $b.FullName "$env:EV/bin-$tag/"
+              $bytes = [IO.File]::ReadAllBytes($b.FullName); $s8 = [Text.Encoding]::UTF8.GetString($bytes); $s16 = [Text.Encoding]::Unicode.GetString($bytes)
+              "$($b.Name): build-dir path embedded utf8=$($s8.Contains($dir)) utf16=$($s16.Contains($dir)); runner-temp utf8=$($s8.Contains($env:RUNNER_TEMP))" | Out-File -Append "$env:EV/embedded-paths-$tag.txt"
+            }
+            $results += [ordered]@{ dir = $tag; exit = $x; compilerWarnings = $warn; errors = $err; binaries = $bins }
+            if ($x -or $err -or (@($bins).Count -ne 3)) { $fail = 1 }
+          }
+          $results | ConvertTo-Json -Depth 5 | Tee-Object "$env:EV/native-build.json"
+          "The built .node files were NOT loaded or executed (compilation-only authorization)." | Out-File "$env:EV/NOT-EXECUTED.txt"
+          exit $fail
+      - name: D9 upload evidence D
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: "evidence-D-native-${{ matrix.runner }}", path: "${{ runner.temp }}/evidence-D-${{ matrix.runner }}", retention-days: 90, if-no-files-found: error }
+
+  d-native-compare:
+    if: ${{ !cancelled() && github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211' }}
+    needs: [d-native-build]
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { pattern: "evidence-D-native-*", path: "${{ runner.temp }}/d" }
+      - name: D10 repeat-build equality (same runner) vs independent-runner equality, per binary
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "evidence-D-compare"; New-Item -ItemType Directory -Force $EV | Out-Null
+          $all = @{}
+          foreach ($r in "independent-1","independent-2") { $all[$r] = Get-Content -Raw "$env:RUNNER_TEMP/d/evidence-D-native-$r/native-build.json" | ConvertFrom-Json }
+          $rows = @()
+          foreach ($r in $all.Keys) { $b = @($all[$r]); foreach ($bin in $b[0].binaries) { $other = $b[1].binaries | Where-Object { $_.file -eq $bin.file }; $rows += [ordered]@{ kind = "repeat-build-same-runner"; runner = $r; file = $bin.file; equal = ($bin.sha256 -eq $other.sha256); a = $bin.sha256; b = $other.sha256 } } }
+          foreach ($bin in @($all["independent-1"])[0].binaries) { $other = @($all["independent-2"])[0].binaries | Where-Object { $_.file -eq $bin.file }; $rows += [ordered]@{ kind = "independent-runners-first-dir"; file = $bin.file; equal = ($bin.sha256 -eq $other.sha256); a = $bin.sha256; b = $other.sha256 } }
+          $rows | ConvertTo-Json -Depth 4 | Tee-Object "$EV/reproducibility.json"
+          "Two GitHub-hosted runners of the same image are NOT an independently provisioned toolchain; equality here is not an independent reproducible-build claim." | Out-File "$EV/CLAIM-LIMITS.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with: { name: evidence-D-native-compare, path: "${{ runner.temp }}/evidence-D-compare", retention-days: 90, if-no-files-found: error }

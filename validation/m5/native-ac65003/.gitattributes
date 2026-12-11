@@ -1,0 +1,3 @@
+# WP-N2-R3a (N2R3-FIXTURE-EOL): reviewer fixtures are stored and checked out BYTE-EXACT (no line-ending conversion),
+# so their blobs equal the preserved reviewer originals under any core.autocrlf setting.
+experiments/fixtures/** -text
