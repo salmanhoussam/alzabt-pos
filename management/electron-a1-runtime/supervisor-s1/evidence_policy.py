@@ -14,6 +14,9 @@ class Collector:
         if self._failed: raise EvidenceError('EVIDENCE_LIMIT')
         if channel not in self._buffers or type(data) is not bytes: raise EvidenceError('EVIDENCE_INPUT')
         if len(data)>self._caps[channel]-len(self._buffers[channel]):
+            # Preserve the first cap bytes even when a read straddles the limit.
+            remaining=self._caps[channel]-len(self._buffers[channel])
+            self._buffers[channel].extend(data[:remaining])
             self._failed=True
             raise EvidenceError('EVIDENCE_LIMIT')
         self._buffers[channel].extend(data)
@@ -43,6 +46,7 @@ def publish_result(directory,record):
     try:
         with os.fdopen(fd,'wb') as f:
             f.write(payload); f.flush(); os.fsync(f.fileno())
+        if Path(tmp).read_bytes()!=payload: raise EvidenceError('RESULT_READBACK')
         os.link(tmp,target)
         if target.read_bytes()!=payload: raise EvidenceError('RESULT_READBACK')
         if os.name=='posix':

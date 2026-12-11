@@ -41,3 +41,30 @@ class EvidenceTests(unittest.TestCase):
             with patch('evidence_policy.os.link',side_effect=KeyboardInterrupt):
                 with self.assertRaises(KeyboardInterrupt): publish_result(d,{'value':1})
             self.assertFalse((Path(d)/'result.json').exists()); self.assertEqual(len(list(Path(d).glob('*.tmp'))),1)
+
+    def test_first_read_over_cap_keeps_prefix(self):
+        for channel in CHANNELS:
+            c=self.collector()
+            with self.assertRaisesRegex(EvidenceError,'EVIDENCE_LIMIT'):
+                c.append(channel,b'abcdefgh')
+            self.assertEqual(c.snapshot()[channel],b'abcd')
+            self.assertTrue(c.failed)
+    def test_split_read_over_cap_keeps_prefix(self):
+        c=self.collector(); c.append('worker',b'ab')
+        with self.assertRaisesRegex(EvidenceError,'EVIDENCE_LIMIT'):
+            c.append('worker',b'cdef')
+        self.assertEqual(c.snapshot()['worker'],b'abcd')
+    def test_temp_readback_mismatch_never_publishes(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch('evidence_policy.Path.read_bytes',return_value=b'wrong'):
+                with self.assertRaisesRegex(EvidenceError,'RESULT_PUBLICATION'):
+                    publish_result(d,{'value':1})
+            self.assertFalse((Path(d)/'result.json').exists())
+            self.assertEqual(len(list(Path(d).glob('*.tmp'))),1)
+    def test_final_readback_mismatch_retains_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch('evidence_policy.Path.read_bytes',side_effect=[b'{"value":1}\n',b'wrong']):
+                with self.assertRaisesRegex(EvidenceError,'RESULT_PUBLICATION'):
+                    publish_result(d,{'value':1})
+            self.assertEqual((Path(d)/'result.json').read_bytes(),b'{"value":1}\n')
+            self.assertEqual(len(list(Path(d).glob('*.tmp'))),1)
