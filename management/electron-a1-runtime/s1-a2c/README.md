@@ -19,3 +19,17 @@ The signed ledger-wide clock-regression event commits to the sorted set of affec
 Fresh registry and ledger roots also pin `preleaseFormat: SYNTHETIC-S1-P2-1` and the ledger identity pins a distinct reconciler public key. No existing root is migrated. A synthetic WD-signed claim-closure statement asserts absence of a lease and prohibits future starts; a distinct REC-signed decision binds its exact digest and the durable ledger context. Only `ABANDON / SYNTHETIC_QUARANTINE / INTERRUPTED_BEFORE_LEASE` is accepted here. Ledger validates signatures, roles, context, times and exact decision on both write and replay, atomically recording the signed receipt. `completedAt` is null; no execution was established. The normal FINISH path is unchanged. Clock suspension, terminal immutability and nonce consumption still apply.
 
 This is a provisional synthetic proof shape, NOT a qualified WD/REC interface. Fixture statements do not demonstrate that a real host has durably closed its inventory against later leasing. That atomic host closure and its independent verification must be implemented and qualified before a real P2 abandonment is enabled. No real keys, VM, process, external store, disposition or authorization are touched. P3–P11 quarantine/finish semantics, per-nonce clock receipts and normative OBS/WD/VER/REC integration remain open.
+
+### G1 post-lease abandonment (synthetic only)
+
+`postlease.cjs` introduces a provisional signed WD lease/closure, independent VER
+finding (only for early shutdown), and independently signed REC decision. The
+ledger recomputes the abandonment reason, verifies exact context, timing, role
+keys, plan budget/deadline, record hashes, and receipt on both write and replay.
+An uncertain closure cannot assert completion or preservation. Pending retention
+and retained FINISH cases are rejected by this path, not silently abandoned.
+The fresh synthetic root identity now pins `postleaseFormat`; old roots are not
+migrated or rewritten. A signed assertion in a test is not actual host closure,
+preserved disk verification, durable exclusion of future leasing, or permission
+to dispose. P5 retained membership/identity failure and full Python/Node bridge
+are still incomplete. No live runtime or anti-rollback qualification is claimed.
