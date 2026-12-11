@@ -602,8 +602,8 @@ jobs:
           retention-days: 7
 
   s1_synthetic_ci:
-    name: S1 synthetic regression (${{ matrix.os }}) — runtime held
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '424e667f1e54b98529aefd042582f4374b7e7b1b' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    name: S1 G1 checkpoint regression (${{ matrix.os }}) — runtime held
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == 'a8ab76537aff07278ff84c2506a2965bfe5b795b' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     strategy:
       fail-fast: false
       matrix:
@@ -617,7 +617,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -637,8 +637,11 @@ jobs:
           evidence.mkdir(exist_ok=False)
           root = pathlib.Path(e['RUNNER_TEMP']) / 's1-synthetic-inputs'
           root.mkdir(exist_ok=False)
-          parent = '424e667f1e54b98529aefd042582f4374b7e7b1b'
-          parent_tree = '04db9fa52a2daefc02d5f397fa301ca16dac1636'
+          base = 'a8ab76537aff07278ff84c2506a2965bfe5b795b'
+          parent = '4e8cc72412ac7057e0c7622208e6b23882b966ff'
+          parent_tree = '922e4319e53f5f5cc701b9bd3be17244b8659602'
+          base_tree = '6836027e65b573e28d44d05b83c53f80926b7f0a'
+          g1_entries = {"management/electron-a1-runtime/supervisor-s1/evidence_policy.py":"fc91a0adff6c1b893fb5684e1c889bec15b8946d","management/electron-a1-runtime/supervisor-s1/host_reconciler.py":"5e2f41ac887b0cb6a5bdc7f9aad4178872831587","management/electron-a1-runtime/supervisor-s1/identity_policy.py":"327ad9087dd21c4738543ec28383e8a8fcc83d21","management/electron-a1-runtime/supervisor-s1/job_boundary.py":"00ee1965901bae75341df35d655bd24d82adf782","management/electron-a1-runtime/supervisor-s1/launch_policy.py":"26dab20735d80f57a7c9e1735ea9c22f68e2512b","management/electron-a1-runtime/supervisor-s1/lease_journal.py":"f0f53affbc2b1b763aefb8d1bda66bbc621a4fa8","management/electron-a1-runtime/supervisor-s1/lease_schema.py":"a2768078a109095d924a79b340e6c21f440ac4a7","management/electron-a1-runtime/supervisor-s1/reconciliation_policy.py":"b0cee82ab61ac2032851bd6cb31d3d871560c9cb","management/electron-a1-runtime/supervisor-s1/test_evidence_policy.py":"8e2ed74355ed65ced0a448b7ac1c6a7030efb0a6","management/electron-a1-runtime/supervisor-s1/test_host_reconciler.py":"cb7482704dba9e0898c3b7491b74607b2d792240","management/electron-a1-runtime/supervisor-s1/test_identity_policy.py":"991d3f18787bc8de254727edcc42ddf59ebedf3e","management/electron-a1-runtime/supervisor-s1/test_job_boundary.py":"aa5c56d51812e6cd5c5a60a72c641e89d23f7d17","management/electron-a1-runtime/supervisor-s1/test_launch_policy.py":"e84329dd07295905f0508bfd4a8db73172050235","management/electron-a1-runtime/supervisor-s1/test_lease_journal.py":"926679c07a6864df52e97b0f9a630a4429c2a0fb","management/electron-a1-runtime/supervisor-s1/test_reconciliation_policy.py":"e7d5c6e19ec9518ed3dd3197e00170cfbfa70e4e","management/electron-a1-runtime/supervisor-s1/test_watchdog_policy.py":"ee8c86697d209941bda51af4b7cb8b909c672890","management/electron-a1-runtime/supervisor-s1/watchdog_policy.py":"5d6781115d7aa97e59c3af93e884000da709856d"}
           prefix = 'management/electron-a1-runtime/'
           manifest = prefix + 's1-ci/SHA256SUMS.txt'
           workflow = '.github/workflows/chatgpt-windows-validation.yml'
@@ -651,9 +654,12 @@ jobs:
               if not ok: raise RuntimeError(msg)
           require(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_RUN_ATTEMPT']=='1','runner')
           require(e['GITHUB_REPOSITORY']=='salmanhoussam/alzabt-pos' and e['GITHUB_REF']=='refs/heads/ChatGPT','scope')
-          require(e['EVENT_BEFORE']==parent and e['EVENT_AFTER']==e['GITHUB_SHA']==e['GITHUB_WORKFLOW_SHA']==git('rev-parse','HEAD').decode().strip(),'source identity')
+          require(e['EVENT_BEFORE']==base and e['EVENT_AFTER']==e['GITHUB_SHA']==e['GITHUB_WORKFLOW_SHA']==git('rev-parse','HEAD').decode().strip(),'source identity')
           require(git('rev-parse','HEAD^').decode().strip()==parent and git('rev-parse','HEAD~1^{tree}').decode().strip()==parent_tree,'parent')
-          require(sorted(git('diff','--name-only','HEAD^','HEAD').decode().splitlines())==[workflow],'changed paths')
+          require(git('rev-parse',base+'^{tree}').decode().strip()==base_tree,'base tree')
+          require(git('rev-list','--count',base+'..HEAD').decode().strip()=='13','checkpoint commit count')
+          require(sorted(git('diff','--name-only','HEAD^','HEAD').decode().splitlines())==[workflow],'workflow-only final commit')
+          require(sorted(git('diff','--name-only',base,'HEAD').decode().splitlines())==sorted([workflow,*g1_entries]),'batch scope')
           require(not git('status','--porcelain=v1','--untracked-files=all'),'dirty checkout')
           require(not e.get('NODE_OPTIONS') and not e.get('NODE_PATH'),'node environment')
           raw = git('show','HEAD:'+manifest)
@@ -671,6 +677,15 @@ jobs:
               dest.parent.mkdir(parents=True,exist_ok=True)
               dest.write_bytes(data)
           (evidence/'SHA256SUMS.txt').write_bytes(raw)
+          g1_hashes={}
+          for p,h in g1_entries.items():
+              require(git('rev-parse','HEAD:'+p).decode().strip()==h,'G1 blob identity '+p)
+              data=git('show','HEAD:'+p)
+              dest=root / p[len(prefix):]
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              dest.write_bytes(data)
+              g1_hashes[p]=sha(data)
+          (evidence/'G1-source.json').write_text(json.dumps(dict(base=base,source_commit=parent,blobs=g1_entries,sha256=g1_hashes),indent=2),encoding='utf-8')
           node=shutil.which('node')
           require(node is not None,'node missing')
           nv=subprocess.check_output([node,'--version'],text=True).strip()
@@ -692,10 +707,20 @@ jobs:
           node_ok=nc==0 and all(nt.splitlines().count(x)==1 for x in [f'# tests {count}',f'# pass {count}','# fail 0','# cancelled 0','# skipped 0','# todo 0'])
           py_lines=pt.splitlines()
           py_ok=pc==0 and sum(re.fullmatch(r'test_.* \.\.\. ok',line) is not None for line in py_lines)==32 and sum(line.startswith('Ran 32 tests in ') for line in py_lines)==1 and py_lines.count('OK')==1
-          result=dict(status='SYNTHETIC-PASS-NOT-APPROVED' if node_ok and py_ok else 'SYNTHETIC-FAIL',runtime='NOT-RUN',node_expected=count,node_exit=nc,node_ok=node_ok,python_expected=32,python_exit=pc,python_ok=py_ok,linux_ledger_tests='EXECUTED' if is_linux else 'OUT-OF-SCOPE-LINUX-ONLY')
+          gc,gt=run('g1-python',[sys.executable,'-B','-m','unittest','discover','-v','-s','.','-p','test_*.py'],root/'supervisor-s1')
+          gl=gt.splitlines()
+          expected_skip=0 if is_linux else 19
+          expected_pass=119-expected_skip
+          passed=sum(re.fullmatch(r'test_.* \.\.\. ok',line) is not None for line in gl)
+          skipped=[line for line in gl if re.fullmatch(r"test_.* \.\.\. skipped '.*'",line)]
+          expected_linux_only={'test_actual_local_journal_records_integration','test_watchdog_to_rec_early_shutdown_and_deadline','test_watchdog_recovery_and_uncertainty_never_finish','test_chain_and_reopen','test_durable_sync_precedes_return','test_fsync_failure_poisoned','test_mutated_byte_refused_without_repair','test_partial_record_refused_without_repair','test_exclusive_writer','test_symlink_refused','test_invalid_transition_refused','test_uncertain_no_disposal_record','test_controller_recovery_from_durable_records','test_missing_or_extra_open_field','test_deadline_and_identity_mutants','test_recomputed_hash_does_not_waive_semantics','test_early_cannot_be_at_deadline','test_recovery_cannot_claim_early','test_preservation_binding_and_completion'}
+          skip_names={line.split(' ',1)[0] for line in skipped}
+          expected_final='OK' if is_linux else 'OK (skipped=19)'
+          g1_ok=gc==0 and passed==expected_pass and len(skipped)==expected_skip and skip_names==(set() if is_linux else expected_linux_only) and sum(line.startswith('Ran 119 tests in ') for line in gl)==1 and gl.count(expected_final)==1
+          result=dict(status='SYNTHETIC-PASS-NOT-APPROVED' if node_ok and py_ok and g1_ok else 'SYNTHETIC-FAIL',runtime='NOT-RUN',node_expected=count,node_exit=nc,node_ok=node_ok,python_expected=32,python_exit=pc,python_ok=py_ok,g1_passed=passed,g1_skipped=len(skipped),g1_expected_pass=expected_pass,g1_expected_skip=expected_skip,g1_exit=gc,g1_ok=g1_ok,linux_ledger_tests='EXECUTED' if is_linux else 'OUT-OF-SCOPE-LINUX-ONLY')
           (evidence/'result.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
           print(json.dumps(result),flush=True)
-          require(node_ok and py_ok,'synthetic validation failed')
+          require(node_ok and py_ok and g1_ok,'synthetic validation failed')
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'S1 synthetic validation failed' }
       - name: Upload S1 synthetic evidence only
