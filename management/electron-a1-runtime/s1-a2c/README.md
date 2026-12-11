@@ -33,3 +33,15 @@ migrated or rewritten. A signed assertion in a test is not actual host closure,
 preserved disk verification, durable exclusion of future leasing, or permission
 to dispose. P5 retained membership/identity failure and full Python/Node bridge
 are still incomplete. No live runtime or anti-rollback qualification is claimed.
+
+### G1 retained P5 failure (synthetic only)
+
+Fresh synthetic roots additionally pin `retainedFormat`. A distinct FINISH path
+accepts only an OBS-signed unresumed verification failure with confirmed
+termination, a WD-signed early containment and preserved disk, a VER-signed
+retention acknowledgement bound to the exact failure, closure and evidence
+bytes, and a REC-signed QUARANTINE decision. Every binding and timestamp is
+checked again on replay. Missing retention leaves the claim unresolved; the
+same evidence can be submitted with the correct acknowledgement. This is not
+proof of real external retention or a full content-addressed retry mechanism.
+No old roots migrate and no runtime/disposal permission is issued.
