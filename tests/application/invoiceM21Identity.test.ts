@@ -215,6 +215,9 @@ describe("M21 durable confirmation identity", () => {
   it("upgrades a synthetic schema 20 without rewriting historical invoice fields and older builds refuse schema 21", () => {
     const path = join(t.dir, "synthetic-v20.sqlite");
     const old = openDatabase(path, MIGRATIONS.slice(0, 20));
+    // Construct a consistent synthetic v20 ledger: invoice 1 was issued, so next is 2.
+    // This is fixture setup, not a repair of an existing ledger during migration.
+    old.prepare("INSERT INTO company_profile (id, name_ar, tax_enabled, tax_rate_bp, next_invoice_number, created_at, updated_at) VALUES ('company', 'Synthetic', 0, 0, 2, '2026-01-01', '2026-01-01')").run();
     old.prepare("INSERT INTO invoices (id, status, invoice_number, invoice_date, currency, subtotal_minor, tax_minor, total_minor, paid_minor, balance_due_minor, amount_in_words, issuer_snapshot_json, created_at, updated_at, finalized_at, created_by_id, created_by_name) VALUES (?, 'final', 1, '2026-01-01', 'USD', 1000, 100, 1100, 400, 700, 'synthetic amount', '{}', ?, ?, ?, ?, ?)")
       .run("historic-invoice", "2026-01-01", "2026-01-01", "2026-01-01", "operator", "Synthetic");
     const before = old.prepare("SELECT * FROM invoices WHERE id = ?").get("historic-invoice") as Record<string, unknown>;

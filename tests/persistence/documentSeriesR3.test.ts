@@ -315,15 +315,25 @@ describe("W SER-ORDER: windows and pages across a LOWER band issued later", () =
     h.db.close();
   });
   it("W3 clock moved backwards in the lower band: History, invoices and a customer's advances stay in issuance order", () => {
-    const h = makeHarness(t.dbPath); owner(h); const c = customer(h); const adv = makeAdvances(h);
-    rotate(h.db, "act-w3-0001", HIGH); h.clock.set("2026-12-01T10:00:00.000Z");
-    const s1 = sell(h), i1 = finalize(h), a1 = adv.record({ customerId: c.id, amountMinor: 1000n, channel: "cash", idempotencyKey: key() }).record;
-    rotate(h.db, "act-w3-0002", LOW); h.clock.set("2026-01-01T10:00:00.000Z"); // backwards AND lower band
-    const s2 = sell(h), i2 = finalize(h), a2 = adv.record({ customerId: c.id, amountMinor: 1000n, channel: "cash", idempotencyKey: key() }).record;
-    expect(h.repository.listSales(2).map((s) => s.id)).toEqual([s2.id, s1.id]);
-    expect(new InvoiceRepository(h.db).listFinalized(2, 0).map((r) => r.id)).toEqual([i2.id, i1.id]);
-    expect(new AdvanceRepository(h.db).listAdvances(c.id).map((a) => a.id)).toEqual([a1.id, a2.id]);
-    h.db.close();
+    const h = makeHarness(t.dbPath);
+    try {
+      owner(h); const c = customer(h); const adv = makeAdvances(h);
+      rotate(h.db, "act-w3-0001", HIGH); h.clock.set("2026-12-01T10:00:00.000Z");
+      const s1 = sell(h), i1 = finalize(h), a1 = adv.record({ customerId: c.id, amountMinor: 1000n, channel: "cash", idempotencyKey: key() }).record;
+      rotate(h.db, "act-w3-0002", LOW); h.clock.set("2026-01-01T10:00:00.000Z"); // backwards AND lower band
+      const s2 = sell(h), i2 = finalize(h), a2 = adv.record({ customerId: c.id, amountMinor: 1000n, channel: "cash", idempotencyKey: key() }).record;
+      // Finalized invoices each add a real sale after the till sale in that band.
+      const invoiceSale1 = h.repository.findByInvoiceId(i1.id);
+      const invoiceSale2 = h.repository.findByInvoiceId(i2.id);
+      expect(invoiceSale1).toBeDefined();
+      expect(invoiceSale2).toBeDefined();
+      const expectedSales = [invoiceSale2!.id, s2.id, invoiceSale1!.id, s1.id];
+      expect(new Set(expectedSales).size).toBe(4);
+      expect(h.repository.listSales(4).map((s) => s.id)).toEqual(expectedSales);
+      expect(h.repository.listSales(2).map((s) => s.id)).toEqual(expectedSales.slice(0, 2));
+      expect(new InvoiceRepository(h.db).listFinalized(2, 0).map((r) => r.id)).toEqual([i2.id, i1.id]);
+      expect(new AdvanceRepository(h.db).listAdvances(c.id).map((a) => a.id)).toEqual([a1.id, a2.id]);
+    } finally { h.db.close(); }
   });
 });
 

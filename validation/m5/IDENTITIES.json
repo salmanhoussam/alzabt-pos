@@ -1,12 +1,70 @@
 {
- "note": "Pinned source identities for the hussein application-validation workflow (M5, 2026-12-11). verify-identities.cjs fails the job on any difference.",
- "expectedNode": "v22.23.4",
- "candidates": {
-  "base": { "commit": "6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101", "tree": "9e0acab1c6e14d4f38766aab2efcf4453adaba78", "parents": ["55221acd73aec132b8be158ab729d2929acf55c5"] },
-  "seriesR3": { "commit": "fa3100b52bab8a8bee178e315f602c2aa9f64abb", "tree": "7aadf62857cb679a67f3d8c36e2751402a8b206d", "parents": ["a2ac19082ca4745ff37545a1d052f4d669a36159"] },
-  "seriesR3a": { "commit": "cc26a420f02ef6401864547d37309167f807db47", "tree": "d4ee872ad6541011ecc33f911238b82d04401d47", "parents": ["fa3100b52bab8a8bee178e315f602c2aa9f64abb"] },
-  "i1r2a": { "commit": "5b0136cc6b9c5ffe69340ef29735f91f4a64fedf", "tree": "e8c039419b2000bcc603c14bb79b6fed783e4cf4", "parents": ["6d5ce9fdf5cd842a6a30c0612a28a3abc13971be"] },
-  "combined": { "commit": "0b6f0a354751b44799da1c2da01ac72e511233b7", "tree": "534ca240f555884ecd72d64c1a1d58fae0ea5967", "parents": ["cc26a420f02ef6401864547d37309167f807db47", "5b0136cc6b9c5ffe69340ef29735f91f4a64fedf"] }
- },
- "nativeShippingSource": { "commit": "ac650039cd1557605e1a99ecdb5d175055e87623", "tree": "5f61beafb68bb61fe56ddcc629b487d5a21c8795", "publishedAs": "validation/m5/native-ac65003 (per-file blob identity, MANIFEST.json)" }
+  "note": "Pinned source identities for the hussein application-validation workflow (M5, 2026-12-11). verify-identities.cjs fails the job on any difference.",
+  "expectedNode": "v22.23.4",
+  "candidates": {
+    "base": {
+      "commit": "6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101",
+      "tree": "9e0acab1c6e14d4f38766aab2efcf4453adaba78",
+      "parents": [
+        "55221acd73aec132b8be158ab729d2929acf55c5"
+      ]
+    },
+    "seriesR3": {
+      "commit": "e2ea3b4e4d8b7b5a7983ba4126a5331b4410c10a",
+      "tree": "1c8fe69a0cb539173a53ebd9f18d424fec0b497f",
+      "parents": [
+        "fa3100b52bab8a8bee178e315f602c2aa9f64abb"
+      ]
+    },
+    "seriesR3a": {
+      "commit": "f48e0c5385102ad861b50608ba2432bcf392c9f3",
+      "tree": "d0649521ae235becebddcdf05c1c0e3a58b07ce0",
+      "parents": [
+        "cc26a420f02ef6401864547d37309167f807db47",
+        "e2ea3b4e4d8b7b5a7983ba4126a5331b4410c10a"
+      ]
+    },
+    "i1r2a": {
+      "commit": "5b0136cc6b9c5ffe69340ef29735f91f4a64fedf",
+      "tree": "e8c039419b2000bcc603c14bb79b6fed783e4cf4",
+      "parents": [
+        "6d5ce9fdf5cd842a6a30c0612a28a3abc13971be"
+      ]
+    },
+    "combined": {
+      "commit": "b61345135beb98222cad4d39084b015e931ef60f",
+      "tree": "b8635186fcf0629c1ce8d5c92a7abda692144b78",
+      "parents": [
+        "0b6f0a354751b44799da1c2da01ac72e511233b7",
+        "f48e0c5385102ad861b50608ba2432bcf392c9f3"
+      ]
+    },
+    "seriesR3Original": {
+      "commit": "fa3100b52bab8a8bee178e315f602c2aa9f64abb",
+      "tree": "7aadf62857cb679a67f3d8c36e2751402a8b206d",
+      "parents": [
+        "a2ac19082ca4745ff37545a1d052f4d669a36159"
+      ]
+    },
+    "seriesR3aOriginal": {
+      "commit": "cc26a420f02ef6401864547d37309167f807db47",
+      "tree": "d4ee872ad6541011ecc33f911238b82d04401d47",
+      "parents": [
+        "fa3100b52bab8a8bee178e315f602c2aa9f64abb"
+      ]
+    },
+    "combinedOriginal": {
+      "commit": "0b6f0a354751b44799da1c2da01ac72e511233b7",
+      "tree": "534ca240f555884ecd72d64c1a1d58fae0ea5967",
+      "parents": [
+        "cc26a420f02ef6401864547d37309167f807db47",
+        "5b0136cc6b9c5ffe69340ef29735f91f4a64fedf"
+      ]
+    }
+  },
+  "nativeShippingSource": {
+    "commit": "ac650039cd1557605e1a99ecdb5d175055e87623",
+    "tree": "5f61beafb68bb61fe56ddcc629b487d5a21c8795",
+    "publishedAs": "validation/m5/native-ac65003 (per-file blob identity, MANIFEST.json)"
+  }
 }

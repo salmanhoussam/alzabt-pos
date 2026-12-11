@@ -18,10 +18,10 @@ concurrency:
 
 env:
   BASE: 6ebab7f2d8b3eb1232cc86b1fe8c15adaf848101
-  SERIES_R3: fa3100b52bab8a8bee178e315f602c2aa9f64abb
-  SERIES_R3A: cc26a420f02ef6401864547d37309167f807db47
+  SERIES_R3: e2ea3b4e4d8b7b5a7983ba4126a5331b4410c10a
+  SERIES_R3A: f48e0c5385102ad861b50608ba2432bcf392c9f3
   I1R2A: 5b0136cc6b9c5ffe69340ef29735f91f4a64fedf
-  COMBINED: 0b6f0a354751b44799da1c2da01ac72e511233b7
+  COMBINED: b61345135beb98222cad4d39084b015e931ef60f
   NODE_VERSION: "22.23.4"
   npm_config_audit: "false"
   npm_config_fund: "false"
@@ -220,14 +220,14 @@ jobs:
             Get-ChildItem -Recurse -Filter better_sqlite3.node node_modules/better-sqlite3 | ForEach-Object { "$($_.FullName) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" } | Out-File "$EV/better-sqlite3-$($p[0]).txt"
             Pop-Location; if ($c) { exit 1 }
           }
-      - name: C1 V-S1 FIRST EXECUTION of the frozen Series R3 tests at fa3100b (recorded as-is, never relabelled)
+      - name: C1 V-S1 corrected Series R3 test-only successor (original failure retained in run 48776812121)
         if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: ${{ runner.temp }}/w-r3
         run: |
-          npx --no-install vitest run tests/persistence/documentSeriesR3.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/C1-vs1-r3-first-execution.json" *>&1 | Tee-Object "$env:EV/C1-vs1-r3-first-execution.log"
-          "vitest exit $LASTEXITCODE" | Tee-Object "$env:EV/C1-vs1-r3-first-execution.exit.txt"
-          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/C1-vs1-r3-first-execution.json" V-S1-R3-first --record-only FILES=1 documentSeriesR3.test.ts=25
+          npx --no-install vitest run tests/persistence/documentSeriesR3.test.ts --reporter=verbose --reporter=json "--outputFile.json=$env:EV/C1-vs1-r3-corrected.json" *>&1 | Tee-Object "$env:EV/C1-vs1-r3-corrected.log"
+          "vitest exit $LASTEXITCODE" | Tee-Object "$env:EV/C1-vs1-r3-corrected.exit.txt"
+          node "$env:VAL/scripts/check-vitest.cjs" "$env:EV/C1-vs1-r3-corrected.json" V-S1-R3-corrected FILES=1 documentSeriesR3.test.ts=25
       - name: C2 V-S1 Series R3a focused tests (40) + D1 DTO + startup classification
         if: ${{ !cancelled() }}
         shell: pwsh
