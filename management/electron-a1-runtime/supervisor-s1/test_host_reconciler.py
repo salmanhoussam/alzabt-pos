@@ -160,3 +160,45 @@ class HostReconcilerTests(unittest.TestCase):
         with self.assertRaises(OSError): reconcile_once(KEY,led,self.rows,host_closed=True,evidence=self.ev)
         self.assertEqual(reconcile_once(KEY,led,self.rows,host_closed=True,evidence=self.ev).disposition.verdict,'IMMUTABLE')
         self.assertEqual(len(led.requests),1)
+
+    @unittest.skipUnless(__import__('sys').platform=='linux','Linux local journal only')
+    def test_watchdog_to_rec_early_shutdown_and_deadline(self):
+        from watchdog_policy import Watchdog, LeaseRequest, HostTime
+        from test_watchdog_policy import Authority, Clock, VM
+        for early in (True,False):
+            with self.subTest(early=early),tempfile.TemporaryDirectory() as d:
+                with LocalLeaseJournal(Path(d)/'lease.jsonl') as journal:
+                    trace=[]; vm=VM(trace,journal); clock=Clock()
+                    wd=Watchdog(Authority(),journal,vm,clock)
+                    wd.open(LeaseRequest('lease','a'*64,'ledger','nonce','b'*64,'vm','clean',10_000,900_000,1_100_000))
+                    if early: vm.off=True
+                    else: clock.current=HostTime(1_040_000,40_100)
+                    outcome=wd.poll(); rows=journal.records()
+                    evidence=retained(rows)
+                    led=FakeLedger()
+                    decision=reconcile_once(KEY,led,rows,host_closed=True,evidence=evidence)
+                    self.assertEqual(outcome,'GUEST_SHUTDOWN_BEFORE_DEADLINE' if early else 'DEADLINE_TURNED_OFF')
+                    self.assertEqual(decision.disposition.verdict,'SYNTHETIC_ELIGIBLE' if early else 'SYNTHETIC_QUARANTINE')
+                    self.assertEqual(len(led.requests),1)
+                    self.assertEqual(trace.count('start_clean'),1)
+                    self.assertNotIn('dispose',trace)
+
+    @unittest.skipUnless(__import__('sys').platform=='linux','Linux local journal only')
+    def test_watchdog_recovery_and_uncertainty_never_finish(self):
+        from watchdog_policy import Watchdog, LeaseRequest
+        from test_watchdog_policy import Authority, Clock, VM
+        for certain in (True,False):
+            with self.subTest(certain=certain),tempfile.TemporaryDirectory() as d:
+                with LocalLeaseJournal(Path(d)/'lease.jsonl') as journal:
+                    trace=[]; vm=VM(trace,journal); clock=Clock()
+                    wd=Watchdog(Authority(),journal,vm,clock)
+                    wd.open(LeaseRequest('lease','a'*64,'ledger','nonce','b'*64,'vm','clean',10_000,900_000,1_100_000))
+                    vm.turn_ok=certain
+                    recovered=Watchdog(Authority(),journal,vm,clock)
+                    self.assertEqual(recovered.recover(),'HOST_INTERRUPTED' if certain else 'UNCERTAIN')
+                    led=FakeLedger()
+                    decision=reconcile_once(KEY,led,journal.records(),host_closed=True)
+                    self.assertEqual(decision.disposition.action,'abandon')
+                    self.assertEqual(decision.disposition.verdict,'SYNTHETIC_QUARANTINE')
+                    self.assertEqual(trace.count('start_clean'),1)
+                    self.assertNotIn('dispose',trace)
