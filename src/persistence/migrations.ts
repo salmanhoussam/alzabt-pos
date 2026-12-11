@@ -42,6 +42,16 @@ export function M19_REF_KEY(expr: string): string {
   return `upper(${e})`;
 }
 
+/**
+ * R3a (Management D2 + startup classification, 2026-12-11): the stable, machine-readable markers that
+ * begin migration 22's two preflight refusal messages. The startup classifier matches THESE, never the
+ * free text after them. Exporting them changes no migration's SQL by itself; the SQL contains them.
+ */
+export const M22_PREFLIGHT_MARKERS = Object.freeze({
+  range: "[M22-PREFLIGHT-RANGE]",
+  counter: "[M22-PREFLIGHT-COUNTER]",
+} as const);
+
 export const MIGRATIONS: ReadonlyArray<Migration> = [
   {
     version: 1,
@@ -2904,10 +2914,15 @@ ALTER TABLE invoices ADD COLUMN confirmed_request_identity TEXT
     // document_numbers_forward is replaced, to additionally allow ONE jump of a counter to the active
     // recovery series' base (never back into a band it is already in), and to refuse +1 steps that
     // would leave the current series.
+    // R3a (Management D2, 2026-12-11): a SECOND preflight, also before any schema change, refuses a
+    // ledger whose document counter is BEHIND its issued numbers (or is missing while it must exist).
+    // Nothing is repaired or renumbered: the migration aborts, its transaction rolls back, and the
+    // ledger stays at version 21. Both preflight messages begin with a stable machine-readable marker
+    // (M22_PREFLIGHT_MARKERS, below) that the startup classifier recognises.
     sql: `
 CREATE TEMP TABLE m22_preflight (problems INTEGER NOT NULL);
 CREATE TEMP TRIGGER m22_preflight_refuse BEFORE INSERT ON m22_preflight WHEN NEW.problems <> 0
-BEGIN SELECT RAISE(ABORT, 'migration 22: an existing document number or counter lies outside the original series; this ledger needs maintenance before the recovery series can be added'); END;
+BEGIN SELECT RAISE(ABORT, '[M22-PREFLIGHT-RANGE] migration 22: an existing document number or counter lies outside the original series; this ledger needs maintenance before the recovery series can be added'); END;
 INSERT INTO m22_preflight (problems) SELECT
     (SELECT count(*) FROM sales WHERE receipt_number IS NOT NULL AND (receipt_number < 1 OR receipt_number >= 1000000000000))
   + (SELECT count(*) FROM invoices WHERE invoice_number IS NOT NULL AND (invoice_number < 1 OR invoice_number >= 1000000000000))
@@ -2918,6 +2933,28 @@ INSERT INTO m22_preflight (problems) SELECT
   + (SELECT count(*) FROM document_numbers WHERE last_no < 0 OR last_no >= 1000000000000);
 DROP TRIGGER m22_preflight_refuse;
 DROP TABLE m22_preflight;
+CREATE TEMP TABLE m22_counter_preflight (problems INTEGER NOT NULL);
+CREATE TEMP TRIGGER m22_counter_preflight_refuse BEFORE INSERT ON m22_counter_preflight WHEN NEW.problems <> 0
+BEGIN SELECT RAISE(ABORT, '[M22-PREFLIGHT-COUNTER] migration 22: a document counter is behind its issued numbers, or is missing; this ledger needs maintenance before the recovery series can be added'); END;
+INSERT INTO m22_counter_preflight (problems) SELECT
+    -- LAST-ISSUED counters (document_numbers.last_no = the last number issued): behind when below the highest issued number.
+    (SELECT count(*) FROM document_numbers WHERE kind = 'collection'     AND last_no < (SELECT coalesce(max(doc_no), 0) FROM collection_documents))
+  + (SELECT count(*) FROM document_numbers WHERE kind = 'advance'        AND last_no < (SELECT coalesce(max(doc_no), 0) FROM customer_advances))
+  + (SELECT count(*) FROM document_numbers WHERE kind = 'advance_refund' AND last_no < (SELECT coalesce(max(doc_no), 0) FROM advance_refunds))
+    -- The three document_numbers rows are seeded by their migration and cannot be deleted (document_numbers_no_delete):
+    -- a MISSING row is an invalid ledger, never "consistent", whether or not documents of that kind exist.
+  + (SELECT count(*) FROM (SELECT 'collection' AS kind UNION ALL SELECT 'advance' UNION ALL SELECT 'advance_refund') AS k
+       WHERE k.kind NOT IN (SELECT kind FROM document_numbers))
+    -- NEXT-TO-ISSUE counter (company_profile.next_invoice_number = the next number to issue): behind when not above the
+    -- highest issued invoice number.
+  + (SELECT count(*) FROM company_profile
+       WHERE next_invoice_number <= (SELECT coalesce(max(invoice_number), 0) FROM invoices WHERE invoice_number IS NOT NULL))
+    -- company_profile is an optional singleton (absent before the shop is set up), so its absence is valid ONLY while no
+    -- invoice has been numbered: numbered invoices without their counter are an invalid ledger.
+  + (CASE WHEN NOT EXISTS (SELECT 1 FROM company_profile)
+           AND EXISTS (SELECT 1 FROM invoices WHERE invoice_number IS NOT NULL) THEN 1 ELSE 0 END);
+DROP TRIGGER m22_counter_preflight_refuse;
+DROP TABLE m22_counter_preflight;
 CREATE TABLE document_issue_order (
   seq    INTEGER PRIMARY KEY AUTOINCREMENT,
   kind   TEXT    NOT NULL CHECK (kind IN ('sale', 'invoice', 'collection', 'advance', 'advance_refund')),

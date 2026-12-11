@@ -295,3 +295,26 @@ describe("the createSale channel", () => {
     expect(h.repository.getSale(r.data.sale.id)!.customerId).toBeNull();
   });
 });
+
+describe("D1 (R3a, 2026-12-11): the statement DTO in issuance order, with the time-anomaly field only when true", () => {
+  it("K2-DTO a later-issued, earlier-stamped sale carries timeOutOfOrder: true; the other row has NO such key", () => {
+    const c = customer();
+    h.clock.set("2026-12-01T10:00:00.000Z");
+    const first = sell(c.id).sale;
+    h.clock.set("2026-11-01T10:00:00.000Z");
+    const second = sell(c.id).sale;
+    const rows = statement(c.id).paidSales;
+    expect(rows.map((r) => r.saleId)).toEqual([first.id, second.id]); // issuance order
+    expect("timeOutOfOrder" in rows[0]!).toBe(false); // absent, not false
+    expect(rows[1]!.timeOutOfOrder).toBe(true);
+    expect(rows.map((r) => r.completedAt)).toEqual([first.completedAt, second.completedAt]); // recorded values, unchanged
+  });
+  it("K3-DTO with a monotonic clock no row has the key, so the ordinary DTO shape is unchanged", () => {
+    const c = customer();
+    h.clock.set("2026-11-01T10:00:00.000Z");
+    sell(c.id);
+    h.clock.set("2026-11-02T10:00:00.000Z");
+    sell(c.id);
+    expect(statement(c.id).paidSales.every((r) => !("timeOutOfOrder" in r))).toBe(true);
+  });
+});

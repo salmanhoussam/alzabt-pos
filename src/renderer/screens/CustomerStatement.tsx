@@ -857,6 +857,16 @@ export function CustomerStatement({ customerId, advanceRefresh = 0 }: Props) {
                 <span className="muted small">
                   <bdi dir="ltr">{ps.completedAt.slice(0, 10)}</bdi>
                 </span>
+                {/* D1: the recorded date above is shown unchanged; the badge only says it is earlier than
+                    the sale issued before it. It does not claim a cause. */}
+                {ps.timeOutOfOrder === true && (
+                  <>
+                    {" "}
+                    <span className="badge muted" data-testid="statement-paid-sale-time-anomaly">
+                      {t("statement.timeOutOfOrder")}
+                    </span>
+                  </>
+                )}
                 {ps.voided && (
                   <>
                     {" "}
@@ -868,6 +878,11 @@ export function CustomerStatement({ customerId, advanceRefresh = 0 }: Props) {
               </li>
             ))}
           </ul>
+        )}
+        {statement.paidSales.some((ps) => ps.timeOutOfOrder === true) && (
+          <p className="muted small" data-testid="statement-paid-sales-time-note">
+            {t("statement.timeOutOfOrderNote")}
+          </p>
         )}
       </section>
       {/* Migration 20 — the customer's ADVANCES, inside the statement (they are its figures, owner

@@ -1157,6 +1157,12 @@ export interface StatementPaidSaleDto {
   readonly completedAt: string;
   /** A voided sale stays in the history, marked; it was never a debt either way. */
   readonly voided: boolean;
+  /**
+   * D1 (2026-12-11): present, and only ever `true`, when this sale's recorded `completedAt` is
+   * earlier than that of the sale issued immediately before it in this list (issuance order).
+   * Absent otherwise. `completedAt` itself is the recorded value, unchanged.
+   */
+  readonly timeOutOfOrder?: true;
 }
 
 /**

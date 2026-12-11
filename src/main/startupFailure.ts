@@ -10,12 +10,19 @@
  */
 import { BackupError } from "../persistence/backup";
 import { MigrationMismatchError, SchemaNewerThanAppError } from "../persistence/db";
+import { M22_PREFLIGHT_MARKERS } from "../persistence/migrations";
 import { LedgerMissingError, LedgerRestorePendingError } from "./ledgerGuard";
 import { RestoreHaltedError } from "./restoreStartup";
 
 export type StartupFailureCode =
   | "DB_NEWER_THAN_APP"
   | "DB_MIGRATION_MISMATCH"
+  /**
+   * R3a (2026-12-11): migration 22's preflight refused this ledger (a number or counter outside the
+   * original series, or a counter behind its issued numbers / missing). Recognised ONLY by the stable
+   * markers that begin those messages (M22_PREFLIGHT_MARKERS), never by free text.
+   */
+  | "DB_UPGRADE_NEEDS_MAINTENANCE"
   | "DB_CORRUPT"
   | "DB_UNAVAILABLE"
   | "LEDGER_MISSING"
@@ -32,12 +39,20 @@ function codeOf(err: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/** True only when the error's message BEGINS with one of migration 22's preflight markers. */
+export function isM22PreflightRefusal(err: unknown): boolean {
+  const message = (err as { message?: unknown } | null)?.message;
+  if (typeof message !== "string") return false;
+  return Object.values(M22_PREFLIGHT_MARKERS).some((marker) => message.startsWith(marker));
+}
+
 export function classifyStartupError(err: unknown): StartupFailureCode {
   if (err instanceof SchemaNewerThanAppError) return "DB_NEWER_THAN_APP";
   if (err instanceof MigrationMismatchError) return "DB_MIGRATION_MISMATCH";
   if (err instanceof LedgerMissingError) return "LEDGER_MISSING";
   if (err instanceof BackupError) return "BACKUP_FAILED";
   if (err instanceof RestoreHaltedError || err instanceof LedgerRestorePendingError) return "RESTORE_INCOMPLETE";
+  if (isM22PreflightRefusal(err)) return "DB_UPGRADE_NEEDS_MAINTENANCE";
   const code = codeOf(err);
   if (SQLITE_CORRUPT.has(code) || code.startsWith("SQLITE_CORRUPT")) return "DB_CORRUPT";
   if (UNAVAILABLE.has(code) || code.startsWith("SQLITE_IOERR") || code.startsWith("SQLITE_CANTOPEN")) return "DB_UNAVAILABLE";
@@ -52,6 +67,13 @@ const DETAIL: Record<StartupFailureCode, { en: string; ar: string }> = {
   DB_MIGRATION_MISMATCH: {
     en: "The database does not match this version of Alzabt POS.",
     ar: "قاعدة البيانات لا تطابق هذه النسخة من Alzabt POS.",
+  },
+  // Management wording, 2026-12-11. It deliberately does NOT say the data was unmodified or that an older
+  // version can open the ledger: migration 22 itself rolls back, but an earlier pending migration of the
+  // same start may already have committed, and older-version behaviour has not been verified.
+  DB_UPGRADE_NEEDS_MAINTENANCE: {
+    en: "This shop's records require maintenance before they can be opened with this version. The database upgrade was not completed.",
+    ar: "تحتاج سجلات هذا المحل إلى صيانة قبل فتحها بهذه النسخة. لم تكتمل ترقية قاعدة البيانات.",
   },
   DB_CORRUPT: {
     en: "The database file appears to be damaged. A backup can be restored by support.",
@@ -89,16 +111,19 @@ export function startupFailureMessage(code: StartupFailureCode, buildLabel: stri
   // 🔴 "NOT MODIFIED" IS FALSE MID-RESTORE: files were moved aside. That case says what IS true
   // (nothing was deleted, and where the old data is) instead of reusing the generic reassurance.
   const restore = code === "RESTORE_INCOMPLETE";
+  // R3a: the maintenance case does not repeat "not modified" either (see DETAIL above). Only migration 22's
+  // own rollback is proven (tests C2/RB); earlier pending migrations of the same start commit separately.
+  const omitNotModified = restore || code === "DB_UPGRADE_NEEDS_MAINTENANCE";
   return {
     title: "Alzabt POS — cannot start",
     body: [
       "Alzabt POS could not open its local database.",
-      ...(restore ? [] : ["Your sales data was not modified."]),
+      ...(omitNotModified ? [] : ["Your sales data was not modified."]),
       d.en,
       "Please contact support.",
       "",
       "تعذّر على Alzabt POS فتح قاعدة البيانات المحلية.",
-      ...(restore ? [] : ["لم يتم تعديل بيانات المبيعات."]),
+      ...(omitNotModified ? [] : ["لم يتم تعديل بيانات المبيعات."]),
       d.ar,
       "يرجى التواصل مع الدعم.",
       "",

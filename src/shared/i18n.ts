@@ -717,6 +717,9 @@ const AR: Dict = {
   "statement.paidSalesNone": "لا مبيعات مدفوعة مرتبطة.",
   "statement.receiptNo": "إيصال رقم",
   "statement.voided": "ملغاة",
+  // D1 (Management wording, 2026-12-11).
+  "statement.timeOutOfOrder": "الوقت غير متسلسل",
+  "statement.timeOutOfOrderNote": "ترتيب العرض بحسب تسلسل الإصدار. بعض أوقات التسجيل لا تتوافق مع هذا التسلسل.",
   "sell.customer": "الزبون",
   "sell.chooseCustomer": "اختر زبوناً",
   // 🔴 ITS OWN KEY, NOT `customers.edit`. This button reopens the PICKER; it edits no record, and
@@ -1782,6 +1785,9 @@ const EN: Dict = {
   "statement.paidSalesNone": "No linked paid sales.",
   "statement.receiptNo": "Receipt no.",
   "statement.voided": "Voided",
+  // D1 (Management wording, 2026-12-11).
+  "statement.timeOutOfOrder": "Time out of order",
+  "statement.timeOutOfOrderNote": "Records are displayed in issuance order. Some recorded timestamps do not follow that order.",
   "sell.customer": "Customer",
   "sell.chooseCustomer": "Choose a customer",
   "sell.changeCustomer": "Change customer",

@@ -2712,12 +2712,23 @@ export class PosService {
    * SELL-CUSTOMER-LINK (ACC-2): the PAID till sales linked to one customer, each with its void
    * flag — the activity half of the owner's statement. OWNER ONLY, like the statement it extends.
    * Nothing here is owed and nothing here is summed into a balance.
+   *
+   * D1 (Management, 2026-12-11): rows come in ISSUANCE order. `timeOutOfOrder` is true for a row
+   * whose recorded `completedAt` is strictly EARLIER than that of the row issued immediately before
+   * it. It is a comparison only: no recorded time, number or other stored value is changed, and it
+   * does not say WHY the times disagree (a clock change is one possible cause, not the only one).
    */
-  customerPaidSales(customerId: string): ReadonlyArray<{ readonly sale: SaleRecord; readonly voided: boolean }> {
+  customerPaidSales(
+    customerId: string,
+  ): ReadonlyArray<{ readonly sale: SaleRecord; readonly voided: boolean; readonly timeOutOfOrder: boolean }> {
     this.requireOwner();
     const sales = this.repository.listPaidSalesForCustomer(customerId);
     const voids = this.repository.listVoidsForSales(sales.map((s) => s.id));
-    return sales.map((sale) => ({ sale, voided: voids.has(sale.id) }));
+    return sales.map((sale, i) => {
+      const previous = i > 0 ? sales[i - 1] : undefined;
+      const timeOutOfOrder = previous !== undefined && Date.parse(sale.completedAt) < Date.parse(previous.completedAt);
+      return { sale, voided: voids.has(sale.id), timeOutOfOrder };
+    });
   }
 
   /**

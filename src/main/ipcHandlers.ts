@@ -2422,7 +2422,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       customer: toCustomerDto(customer),
       // ACC-2: built HERE, so every channel that returns a statement (read, and the refreshed one
       // after a payment) carries the same paid-sale history. Owner-only, like the statement.
-      paidSales: service.customerPaidSales(customer.id).map(({ sale, voided }) => ({
+      paidSales: service.customerPaidSales(customer.id).map(({ sale, voided, timeOutOfOrder }) => ({
         saleId: sale.id,
         receiptNumber: sale.receiptNumber,
         total: { minor: sale.total.minor.toString(), currency: sale.total.currency },
@@ -2444,6 +2444,8 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
           : {}),
         completedAt: sale.completedAt,
         voided,
+        // D1: only when true (an absent field keeps the shape of every ordinary statement unchanged).
+        ...(timeOutOfOrder ? { timeOutOfOrder: true as const } : {}),
       })),
       obligations: s.obligations.map((row) => ({
         id: row.obligation.id,

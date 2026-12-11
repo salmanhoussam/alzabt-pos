@@ -419,7 +419,13 @@ export class SaleRepository {
   }
 
   /**
-   * SELL-CUSTOMER-LINK (ACC-2): the PAID till sales linked to one customer, oldest first.
+   * SELL-CUSTOMER-LINK (ACC-2): the PAID till sales linked to one customer, oldest ISSUED first.
+   *
+   * 🔴 D1 (Management, 2026-12-11; was SER-CLOCK): ISSUANCE order, not the recorded time. The
+   * recorded `completed_at` is preserved and shown unchanged; it is not the sort key, because a
+   * terminal clock can move backwards and a recovery series can have a lower band. A row whose
+   * recorded time is earlier than the row issued before it is flagged by `PosService` — never
+   * corrected here.
    *
    * 🔴 ONLY `source_type = 'pos' AND payment_status = 'paid'`. A credit sale is shown once, as its
    * obligation, so it is excluded here — listing it twice would make one sale look like two
@@ -431,7 +437,7 @@ export class SaleRepository {
       .prepare(
         `SELECT * FROM sales
           WHERE customer_id = ? AND source_type = 'pos' AND payment_status = 'paid'
-          ORDER BY completed_at, (SELECT seq FROM document_issue_order WHERE kind = 'sale' AND number = sales.receipt_number)`,
+          ORDER BY (SELECT seq FROM document_issue_order WHERE kind = 'sale' AND number = sales.receipt_number)`,
       )
       .all(customerId) as SaleRow[];
     return rows.map((r) => this.hydrate(r));
