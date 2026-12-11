@@ -603,7 +603,7 @@ jobs:
 
   s1_synthetic_ci:
     name: S1 synthetic regression (${{ matrix.os }}) — runtime held
-    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '9362329fc4cb499188bc9a7fc887f1a45e9b1a71' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '424e667f1e54b98529aefd042582f4374b7e7b1b' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
     strategy:
       fail-fast: false
       matrix:
@@ -637,8 +637,8 @@ jobs:
           evidence.mkdir(exist_ok=False)
           root = pathlib.Path(e['RUNNER_TEMP']) / 's1-synthetic-inputs'
           root.mkdir(exist_ok=False)
-          parent = '9362329fc4cb499188bc9a7fc887f1a45e9b1a71'
-          parent_tree = '2c4147ffcd6080d533074a6bd72ff53674879784'
+          parent = '424e667f1e54b98529aefd042582f4374b7e7b1b'
+          parent_tree = '04db9fa52a2daefc02d5f397fa301ca16dac1636'
           prefix = 'management/electron-a1-runtime/'
           manifest = prefix + 's1-ci/SHA256SUMS.txt'
           workflow = '.github/workflows/chatgpt-windows-validation.yml'
@@ -653,7 +653,7 @@ jobs:
           require(e['GITHUB_REPOSITORY']=='salmanhoussam/alzabt-pos' and e['GITHUB_REF']=='refs/heads/ChatGPT','scope')
           require(e['EVENT_BEFORE']==parent and e['EVENT_AFTER']==e['GITHUB_SHA']==e['GITHUB_WORKFLOW_SHA']==git('rev-parse','HEAD').decode().strip(),'source identity')
           require(git('rev-parse','HEAD^').decode().strip()==parent and git('rev-parse','HEAD~1^{tree}').decode().strip()==parent_tree,'parent')
-          require(sorted(git('diff','--name-only','HEAD^','HEAD').decode().splitlines())==sorted(expected+[workflow]),'changed paths')
+          require(sorted(git('diff','--name-only','HEAD^','HEAD').decode().splitlines())==[workflow],'changed paths')
           require(not git('status','--porcelain=v1','--untracked-files=all'),'dirty checkout')
           require(not e.get('NODE_OPTIONS') and not e.get('NODE_PATH'),'node environment')
           raw = git('show','HEAD:'+manifest)
@@ -690,7 +690,8 @@ jobs:
           nc,nt=run('node',[node,'--test',*files],root)
           pc,pt=run('python',[sys.executable,'-B','-m','unittest','-v','test_lifecycle','test_evidence'],root/'supervisor-s0')
           node_ok=nc==0 and all(nt.splitlines().count(x)==1 for x in [f'# tests {count}',f'# pass {count}','# fail 0','# cancelled 0','# skipped 0','# todo 0'])
-          py_ok=pc==0 and len(re.findall(r'^test_.* \.\.\. ok$',pt,re.M))==32 and len(re.findall(r'^Ran 32 tests in ',pt,re.M))==1 and pt.splitlines().count('OK')==1
+          py_lines=pt.splitlines()
+          py_ok=pc==0 and sum(re.fullmatch(r'test_.* \.\.\. ok',line) is not None for line in py_lines)==32 and sum(line.startswith('Ran 32 tests in ') for line in py_lines)==1 and py_lines.count('OK')==1
           result=dict(status='SYNTHETIC-PASS-NOT-APPROVED' if node_ok and py_ok else 'SYNTHETIC-FAIL',runtime='NOT-RUN',node_expected=count,node_exit=nc,node_ok=node_ok,python_expected=32,python_exit=pc,python_ok=py_ok,linux_ledger_tests='EXECUTED' if is_linux else 'OUT-OF-SCOPE-LINUX-ONLY')
           (evidence/'result.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
           print(json.dumps(result),flush=True)
