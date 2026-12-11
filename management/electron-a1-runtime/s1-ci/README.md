@@ -1,0 +1,9 @@
+# S1 combined synthetic CI increment — NOT runtime qualification
+
+Preserved source: R0.2 follow-up (131 contract + 38 Linux ledger tests), S0 (32 Python mock tests), S1-A1 (141 contract + 18 enrollment tests), S1-A2a (41 Linux durable registry tests). New: S1-A2b (6 Linux terminal journal tests), S1-CI (67 cross-platform synthetic tests).
+
+S1-A2b adds a successor signed terminal journal entry bound to the actual start/claim, four distinct phase role keys and raw retained synthetic bytes. A2a remains frozen. S1-CI models Job/identity/channel policy, lease ordering, phase reconciliation, independent receipt verification and atomic local result publication. No real VM, process or token adapter is wired to S1-CI. S0 Windows adapter is carried as inert source only. All outcomes carry `runtime: NOT-RUN`.
+
+**Not G1 complete:** real S1 Win32 adapter, actual named pipe/reader concurrency, desktop ACL provisioning, verified full evidence export/seal and external authoritative retention, durable host restart/reconciliation, signed abandon/clock terminal receipts and full design-control mapping remain open. Current fake phase records are synthetic observations, not OS evidence. Role key enrollment in the new local journal is pinned at provisioning, not a deployed external enrollment service. Watchdog is an injected fake-VM model, not a host daemon. The terminal journal is Linux local only, not rollback-resistant or power-loss qualified. No runtime authorization, Electron, SQLite, native addon, application installation, build, signing, or packaging is authorized. No application source modifications.
+
+CI: use exact file inventory, no npm dependency install. Windows: portable Node contract/enrollment/S1-CI + S0 mock Python tests; Linux additionally runs local durable ledgers. Hosted Windows is not the dedicated standard-user VM required for qualification.

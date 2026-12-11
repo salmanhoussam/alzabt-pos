@@ -600,3 +600,108 @@ jobs:
           path: ${{ runner.temp }}/stage-a1-admission-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  s1_synthetic_ci:
+    name: S1 synthetic regression (${{ matrix.os }}) — runtime held
+    if: ${{ github.repository == 'salmanhoussam/alzabt-pos' && github.event_name == 'push' && github.ref == 'refs/heads/ChatGPT' && github.event.before == '9362329fc4cb499188bc9a7fc887f1a45e9b1a71' && github.event.created == false && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+      - name: Bind source and run exact synthetic suites only
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_AFTER: ${{ github.event.after }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          @'
+          import hashlib, json, os, pathlib, re, shutil, subprocess, sys
+          e = os.environ
+          evidence = pathlib.Path(e['RUNNER_TEMP']) / 's1-synthetic-evidence'
+          evidence.mkdir(exist_ok=False)
+          root = pathlib.Path(e['RUNNER_TEMP']) / 's1-synthetic-inputs'
+          root.mkdir(exist_ok=False)
+          parent = '9362329fc4cb499188bc9a7fc887f1a45e9b1a71'
+          parent_tree = '2c4147ffcd6080d533074a6bd72ff53674879784'
+          prefix = 'management/electron-a1-runtime/'
+          manifest = prefix + 's1-ci/SHA256SUMS.txt'
+          workflow = '.github/workflows/chatgpt-windows-validation.yml'
+          expected = ["management/electron-a1-runtime/r0.2/contract.cjs","management/electron-a1-runtime/r0.2/contract.test.cjs","management/electron-a1-runtime/r0.2/ledger.cjs","management/electron-a1-runtime/r0.2/ledger.test.cjs","management/electron-a1-runtime/s1-a1/contract.cjs","management/electron-a1-runtime/s1-a1/contract.test.cjs","management/electron-a1-runtime/s1-a1/enrollment.cjs","management/electron-a1-runtime/s1-a1/enrollment.test.cjs","management/electron-a1-runtime/s1-a2a/journal.cjs","management/electron-a1-runtime/s1-a2a/ledger.cjs","management/electron-a1-runtime/s1-a2a/ledger.test.cjs","management/electron-a1-runtime/s1-a2b/ledger.cjs","management/electron-a1-runtime/s1-a2b/ledger.test.cjs","management/electron-a1-runtime/s1-ci/README.md","management/electron-a1-runtime/s1-ci/SHA256SUMS.txt","management/electron-a1-runtime/s1-ci/atomic.cjs","management/electron-a1-runtime/s1-ci/model.cjs","management/electron-a1-runtime/s1-ci/model.test.cjs","management/electron-a1-runtime/supervisor-s0/fixture.py","management/electron-a1-runtime/supervisor-s0/lifecycle.py","management/electron-a1-runtime/supervisor-s0/run_fixture.py","management/electron-a1-runtime/supervisor-s0/test_evidence.py","management/electron-a1-runtime/supervisor-s0/test_lifecycle.py","management/electron-a1-runtime/supervisor-s0/windows_job.py"]
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+          def require(ok, msg):
+              if not ok: raise RuntimeError(msg)
+          require(e['RUNNER_ENVIRONMENT']=='github-hosted' and e['GITHUB_RUN_ATTEMPT']=='1','runner')
+          require(e['GITHUB_REPOSITORY']=='salmanhoussam/alzabt-pos' and e['GITHUB_REF']=='refs/heads/ChatGPT','scope')
+          require(e['EVENT_BEFORE']==parent and e['EVENT_AFTER']==e['GITHUB_SHA']==e['GITHUB_WORKFLOW_SHA']==git('rev-parse','HEAD').decode().strip(),'source identity')
+          require(git('rev-parse','HEAD^').decode().strip()==parent and git('rev-parse','HEAD~1^{tree}').decode().strip()==parent_tree,'parent')
+          require(sorted(git('diff','--name-only','HEAD^','HEAD').decode().splitlines())==sorted(expected+[workflow]),'changed paths')
+          require(not git('status','--porcelain=v1','--untracked-files=all'),'dirty checkout')
+          require(not e.get('NODE_OPTIONS') and not e.get('NODE_PATH'),'node environment')
+          raw = git('show','HEAD:'+manifest)
+          require(sha(raw)=='c59c2611bd1666430c52c077bf1b333d7debde65658a614cda20ad2df5e5252d','manifest hash')
+          entries={}
+          for line in raw.decode('ascii').splitlines():
+              h,p=line.split('  ',1)
+              require(re.fullmatch('[0-9a-f]{64}',h) and p in expected and p!=manifest and p not in entries,'manifest entry')
+              entries[p]=h
+          require(sorted(entries)==sorted(set(expected)-{manifest}),'manifest inventory')
+          for p,h in entries.items():
+              data=git('show','HEAD:'+p)
+              require(sha(data)==h,'source hash '+p)
+              dest=root / p[len(prefix):]
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              dest.write_bytes(data)
+          (evidence/'SHA256SUMS.txt').write_bytes(raw)
+          node=shutil.which('node')
+          require(node is not None,'node missing')
+          nv=subprocess.check_output([node,'--version'],text=True).strip()
+          require(nv=='v22.23.4','node version')
+          is_linux=sys.platform=='linux'
+          require(is_linux or sys.platform=='win32','platform')
+          (evidence/'source.json').write_text(json.dumps(dict(commit=e['GITHUB_SHA'],tree=git('rev-parse','HEAD^{tree}').decode().strip(),parent=parent,platform=sys.platform,node=nv,node_sha256=sha(pathlib.Path(node).read_bytes()),python=sys.version,python_sha256=sha(pathlib.Path(sys.executable).read_bytes()),files=len(entries),scope='SYNTHETIC-ONLY; RUNTIME NOT-RUN'),indent=2),encoding='utf-8')
+          files=['r0.2/contract.test.cjs','s1-a1/contract.test.cjs','s1-a1/enrollment.test.cjs','s1-ci/model.test.cjs']
+          if is_linux: files+=['r0.2/ledger.test.cjs','s1-a2a/ledger.test.cjs','s1-a2b/ledger.test.cjs']
+          count=442 if is_linux else 357
+          def run(label,args,cwd):
+              result=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+              (evidence/(label+'.log')).write_bytes(result.stdout)
+              text=result.stdout.decode('utf-8',errors='replace')
+              print(text,flush=True)
+              return result.returncode,text
+          nc,nt=run('node',[node,'--test',*files],root)
+          pc,pt=run('python',[sys.executable,'-B','-m','unittest','-v','test_lifecycle','test_evidence'],root/'supervisor-s0')
+          node_ok=nc==0 and all(nt.splitlines().count(x)==1 for x in [f'# tests {count}',f'# pass {count}','# fail 0','# cancelled 0','# skipped 0','# todo 0'])
+          py_ok=pc==0 and len(re.findall(r'^test_.* \.\.\. ok$',pt,re.M))==32 and len(re.findall(r'^Ran 32 tests in ',pt,re.M))==1 and pt.splitlines().count('OK')==1
+          result=dict(status='SYNTHETIC-PASS-NOT-APPROVED' if node_ok and py_ok else 'SYNTHETIC-FAIL',runtime='NOT-RUN',node_expected=count,node_exit=nc,node_ok=node_ok,python_expected=32,python_exit=pc,python_ok=py_ok,linux_ledger_tests='EXECUTED' if is_linux else 'OUT-OF-SCOPE-LINUX-ONLY')
+          (evidence/'result.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+          print(json.dumps(result),flush=True)
+          require(node_ok and py_ok,'synthetic validation failed')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'S1 synthetic validation failed' }
+      - name: Upload S1 synthetic evidence only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: s1-synthetic-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/s1-synthetic-evidence/
+          if-no-files-found: error
+          retention-days: 7
