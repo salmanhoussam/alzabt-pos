@@ -398,3 +398,40 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}
         with: { name: evidence-D-native-compare, path: "${{ runner.temp }}/evidence-D-compare", retention-days: 90, if-no-files-found: error }
+
+  # Additional diagnostic after run 48782903853: preserve the original full-suite gate.
+  collection-race-diagnostic:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/app-validation-m5-20261211'
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [base, seriesR3, seriesR3a, combined]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 0, path: repo, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Record identities and install exact candidate in disposable worktree
+        shell: pwsh
+        run: |
+          $EV = Join-Path $env:RUNNER_TEMP "collection-race-evidence"; New-Item -ItemType Directory -Force $EV | Out-Null
+          node repo/validation/m5/scripts/verify-identities.cjs repo "$EV/identities.json"; if ($LASTEXITCODE) { exit 1 }
+          $sha = @{ base = $env:BASE; seriesR3 = $env:SERIES_R3; seriesR3a = $env:SERIES_R3A; combined = $env:COMBINED }["${{ matrix.candidate }}"]
+          git -C repo worktree add -q --detach "$env:RUNNER_TEMP/race-diagnostic" $sha; if ($LASTEXITCODE) { exit 1 }
+          Push-Location "$env:RUNNER_TEMP/race-diagnostic"
+          npm ci *>&1 | Tee-Object "$EV/npm-ci.log"; $c = $LASTEXITCODE
+          Pop-Location; if ($c) { exit 1 }
+      - name: Five bounded diagnostic runs with exact original assertions
+        shell: pwsh
+        run: |
+          $W = "$env:RUNNER_TEMP/race-diagnostic"; $EV = "$env:RUNNER_TEMP/collection-race-evidence"
+          node --check repo/validation/m5/scripts/diagnose-collection-race.cjs; if ($LASTEXITCODE) { exit 1 }
+          node repo/validation/m5/scripts/diagnose-collection-race.cjs $W $EV; $c = $LASTEXITCODE
+          $dirty = git -C $W status --porcelain --untracked-files=no
+          "restored tracked status: '$dirty'" | Out-File "$EV/restoration.txt"
+          if ($dirty -or $c) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with: { name: "collection-race-diagnostic-${{ matrix.candidate }}", path: "${{ runner.temp }}/collection-race-evidence", retention-days: 90, if-no-files-found: error }
