@@ -155,3 +155,31 @@ test('P5 ordered time and bounded raw evidence',t=>{const c=claimed(t);for(const
 test('P5 missing retention cannot finish; same evidence can be submitted after valid ack',t=>{const c=claimed(t),e=retained(c);unchanged(c,()=>finishP5(c,{...e,retention:null}),'JOURNAL_SIGNATURE');assert.equal(c.f.open().inspect(c.nonce).state,'CLAIMED');assert.equal(finishP5(c,e).payload.status,'SYNTHETIC_QUARANTINE');});
 test('P5 replay revalidates receipt content even under valid journal signature',t=>{const c=claimed(t);finishP5(c);const file=path.join(c.f.args.root,'00000003.json'),record=JSON.parse(fs.readFileSync(file));record.payload.event.receipt=sign({...record.payload.event.receipt.payload,completedAt:start+5},receipt);fs.writeFileSync(file,bytes(sign(record.payload,receipt)));const before=files(c.f.args.root);reject(c.f.open,'P5_RECEIPT_BINDING');assert.deepEqual(files(c.f.args.root),before);});
 test('P5 clock regression prevents terminal receipt',t=>{const c=claimed(t);c.l.observeTime(c.nonce,requested+1);assert.equal(finishP5(c).reason,'CLOCK_REGRESSION');assert.equal(c.f.open().inspect(c.nonce).reason,'CLOCK_REGRESSION');});
+
+// Cross-language synthetic agreement only. The signed Node fixtures are built
+// independently of Python's output; no unsigned proposal becomes authority.
+function pythonProposal(c,scenario){
+  const {spawnSync}=require('node:child_process');
+  const {ledgerId,nonce,planHash,claimHash}=c.context;
+  const result=spawnSync(process.env.S1_TEST_PYTHON||'python3',['-B',path.join(__dirname,'../supervisor-s1/interop_fixture.py'),scenario,ledgerId,nonce,planHash,claimHash],{encoding:'utf8',timeout:10000,maxBuffer:16384});
+  assert.equal(result.error,undefined);assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
+  const proposal=JSON.parse(result.stdout);
+  assert.deepEqual(Object.keys(proposal).sort(),['claim_hash','disposition','key','lease_hash','preserved_hash','retention_ack_hash','runtime']);
+  assert.deepEqual(proposal.key,{ledger_id:ledgerId,nonce,plan_hash:planHash});assert.equal(proposal.claim_hash,claimHash);assert.equal(proposal.runtime,'NOT-RUN');
+  return proposal;
+}
+function agree(proposal,receipt){
+  const p=receipt.payload,d=proposal.disposition;
+  assert.equal(p.runtime,'NOT-RUN');assert.equal(p.action,d.action.toUpperCase());
+  // Python eligibility is deliberately not a receipt. Only the ledger's own
+  // independently verified phase facts may produce SYNTHETIC_CONTRACT_PASS.
+  assert.equal(p.status,d.verdict==='SYNTHETIC_ELIGIBLE'?'SYNTHETIC_CONTRACT_PASS':d.verdict);
+  assert.equal(p.reason,d.verdict==='SYNTHETIC_ELIGIBLE'?null:d.reason);
+}
+test('Python/Node agreement P2 closed claim',t=>{const c=claimed(t);const p=pythonProposal(c,'P2');agree(p,abandonP2(c));assert.equal(p.lease_hash,null);});
+test('Python/Node agreement retained P5 failure',t=>{const c=claimed(t);agree(pythonProposal(c,'P5'),finishP5(c));});
+test('Python/Node agreement uncertain containment',t=>{const c=claimed(t);const p=pythonProposal(c,'UNCERTAIN'),r=abandonPost(c,postlease(c,{outcome:'UNCERTAIN'}));agree(p,r);assert.equal(r.payload.completedAt,null);});
+test('Python/Node agreement missing and invalid evidence',t=>{for(const scenario of ['MISSING','INVALID']){const c=claimed(t);agree(pythonProposal(c,scenario),abandonPost(c,postlease(c,{outcome:'GUEST_SHUTDOWN_BEFORE_DEADLINE',status:scenario})));}});
+test('Python/Node agreement interrupted P4 P6 P7 P8 P9',t=>{for(const phase of [4,6,7,8,9]){const c=claimed(t);agree(pythonProposal(c,'P'+phase),abandonPost(c,postlease(c,{outcome:'GUEST_SHUTDOWN_BEFORE_DEADLINE',phase})));}});
+test('Python/Node agreement complete clean and three verified failure cases',t=>{for(const reason of [null,'PROCESS_FAILURE','STDERR_POLICY','EVIDENCE_LIMIT']){const c=claimed(t);agree(pythonProposal(c,reason||'CLEAN'),finish(c,evidence(c,{reason})));}});
+test('Python unresolved proposals do not request a terminal',t=>{for(const scenario of ['PENDING','ACTIVE']){const c=claimed(t),before=files(c.f.args.root),p=pythonProposal(c,scenario);assert.equal(p.disposition.action,'reconcile');assert.equal(p.disposition.verdict,'UNRESOLVED');assert.deepEqual(files(c.f.args.root),before);assert.equal(c.f.open().inspect(c.nonce).state,'CLAIMED');}});
