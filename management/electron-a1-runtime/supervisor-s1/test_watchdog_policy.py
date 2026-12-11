@@ -159,4 +159,12 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(self.w.poll(),'RUNNING')
         self.assertEqual(self.trace,['LEASE_OPEN','start_clean'])
 
+
+    def test_clock_regression_between_poll_and_stop_record(self):
+        self.w.open(self.r); self.vm.off=True
+        samples=iter((HostTime(1_001_000,1100),HostTime(1_002_000,2100),HostTime(1_001_500,1600)))
+        self.clock.now=lambda: next(samples)
+        self.assertEqual(self.w.poll(),'HOST_INTERRUPTED')
+        self.assertEqual(self.journal.records()[-2]['fields']['outcome'],'HOST_INTERRUPTED')
+
 if __name__ == '__main__': unittest.main()

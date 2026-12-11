@@ -153,8 +153,11 @@ class Watchdog:
                 observed = _time(self._clock.now())
             except Exception:
                 return self._contain(lease, 'HOST_INTERRUPTED', True)
-            early = (now.utc_ms <= observed.utc_ms < lease['deadline_utc_ms'] and
-                     now.monotonic_ms <= observed.monotonic_ms < lease['deadline_monotonic_ms'])
+            if observed.utc_ms < now.utc_ms or observed.monotonic_ms < now.monotonic_ms:
+                return self._contain(lease, 'HOST_INTERRUPTED', True)
+            self._last_time = observed
+            early = (observed.utc_ms < lease['deadline_utc_ms'] and
+                     observed.monotonic_ms < lease['deadline_monotonic_ms'])
             return self._contain(lease, 'GUEST_SHUTDOWN_BEFORE_DEADLINE' if early else 'DEADLINE_TURNED_OFF', not early)
         if stopped is not False:
             return self._contain(lease, 'HOST_INTERRUPTED', True)
@@ -183,11 +186,15 @@ class Watchdog:
             return 'UNCERTAIN'
         self._journal.append('GUEST_STOPPED', {'state': 'OFF', 'utc_ms': stopped.utc_ms,
                                                 'monotonic_ms': stopped.monotonic_ms})
-        if outcome == 'GUEST_SHUTDOWN_BEFORE_DEADLINE' and (
-            stopped.utc_ms >= lease['deadline_utc_ms'] or stopped.monotonic_ms >= lease['deadline_monotonic_ms'] or
-            stopped.utc_ms < lease['lease_start_utc_ms'] or stopped.monotonic_ms < lease['lease_start_monotonic_ms']
-        ):
-            outcome = 'DEADLINE_TURNED_OFF'
+        if outcome == 'GUEST_SHUTDOWN_BEFORE_DEADLINE':
+            if (stopped.utc_ms < lease['lease_start_utc_ms'] or
+                stopped.monotonic_ms < lease['lease_start_monotonic_ms'] or
+                self._last_time is None or stopped.utc_ms < self._last_time.utc_ms or
+                stopped.monotonic_ms < self._last_time.monotonic_ms):
+                outcome = 'HOST_INTERRUPTED'
+            elif (stopped.utc_ms >= lease['deadline_utc_ms'] or
+                  stopped.monotonic_ms >= lease['deadline_monotonic_ms']):
+                outcome = 'DEADLINE_TURNED_OFF'
         try:
             disk = self._vm.preserve(vm_id, lease['lease_id'])
             _require(type(disk) is PreservedDisk and type(disk.sha256) is str and HEX.fullmatch(disk.sha256)

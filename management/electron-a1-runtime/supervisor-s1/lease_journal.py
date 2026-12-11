@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+from lease_schema import validate_history, LeaseSchemaError
 
 
 class JournalError(RuntimeError):
@@ -42,39 +43,27 @@ def pairs_unique(pairs):
 
 
 def check_history(records):
-    """Only completed, structurally valid history is returned to the controller."""
-    if not records:
-        return
-    if records[0]['event'] != 'LEASE_OPEN' or sum(r['event']=='LEASE_OPEN' for r in records)!=1:
-        raise JournalError('LEASE_HISTORY')
-    if records[0]['fields'].get('policy') != 'WD-1':
-        raise JournalError('LEASE_POLICY')
-    preserved = uncertain = disposed = stopped = False
-    last = 'LEASE_OPEN'
-    for r in records[1:]:
-        event,fields = r['event'],r['fields']
-        if uncertain or disposed or (preserved and event!='DISPOSED'):
-            raise JournalError('TERMINAL_HOST_STATE')
-        if event=='GUEST_STOPPED':
-            if fields.get('state')!='OFF': raise JournalError('POWER_STATE')
-            stopped = True
-        elif event=='CONTAINMENT':
-            outcome=fields.get('outcome')
-            if outcome not in {'GUEST_SHUTDOWN_BEFORE_DEADLINE','DEADLINE_TURNED_OFF','HOST_INTERRUPTED','UNCERTAIN'}:
-                raise JournalError('CONTAINMENT')
-            uncertain = outcome=='UNCERTAIN'
-            if not uncertain and (not stopped or last!='GUEST_STOPPED'):
-                raise JournalError('STOP_RECORD_REQUIRED')
-        elif event=='PRESERVED':
-            if last!='CONTAINMENT' or uncertain: raise JournalError('CONTAINMENT_REQUIRED')
-            preserved=True
-        elif event=='DISPOSED':
-            if not preserved or last!='PRESERVED' or fields.get('lease_id')!=records[0]['fields'].get('lease_id'):
-                raise JournalError('PRESERVATION_REQUIRED')
-            disposed=True
-        else:
-            raise JournalError('LEASE_HISTORY')
-        last=event
+    """Reject semantically invalid histories even when their hashes are valid."""
+    try: validate_history(records)
+    except LeaseSchemaError as e: raise JournalError(str(e)) from e
+
+
+def validate_records(rows):
+    """Recheck decoded records independently of the writer, including hashes."""
+    if type(rows) is not list: raise JournalError('RECORD_SCHEMA')
+    previous=ZERO
+    for i,r in enumerate(rows,1):
+        if type(r) is not dict or set(r)!={'sequence','previous','event','fields','hash'}:
+            raise JournalError('RECORD_SCHEMA')
+        body={k:v for k,v in r.items() if k!='hash'}
+        try:
+            if (type(r['sequence']) is not int or r['sequence']!=i or r['previous']!=previous or
+                r['event'] not in EVENTS or type(r['fields']) is not dict or r['hash']!=digest(body)):
+                raise JournalError('RECORD_CHAIN')
+        except (ValueError,TypeError,UnicodeError) as e:
+            raise JournalError('RECORD_SCHEMA') from e
+        previous=r['hash']
+    check_history(rows)
 
 
 class LocalLeaseJournal:
@@ -122,22 +111,16 @@ class LocalLeaseJournal:
     def records(self):
         raw=self._read()
         if raw and not raw.endswith(b'\n'): raise JournalError('JOURNAL_TRUNCATED')
-        previous=ZERO; rows=[]
+        rows=[]
         for line in raw.splitlines():
             if not line or len(line)>MAX_RECORD: raise JournalError('RECORD_LIMIT')
             try:
                 r=json.loads(line,object_pairs_hook=pairs_unique)
-                if type(r) is not dict or set(r)!={'sequence','previous','event','fields','hash'}:
-                    raise JournalError('RECORD_SCHEMA')
-                body={k:v for k,v in r.items() if k!='hash'}
-                if (type(r['sequence']) is not int or r['sequence']!=len(rows)+1 or r['previous']!=previous or
-                    r['event'] not in EVENTS or type(r['fields']) is not dict or r['hash']!=digest(body) or
-                    line!=canonical(r)):
-                    raise JournalError('RECORD_CHAIN')
+                if line!=canonical(r): raise JournalError('RECORD_CHAIN')
             except (ValueError,TypeError,UnicodeError) as e:
                 raise JournalError('RECORD_SCHEMA') from e
-            rows.append(r); previous=r['hash']
-        check_history(rows)
+            rows.append(r)
+        validate_records(rows)
         return rows
 
     def append(self,event,fields):
