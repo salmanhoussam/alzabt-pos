@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {generateKeyPairSync,sign}=require('node:crypto');
 const {bytes,H}=require('../s1-a1/contract.cjs');
-const {verifyExpectedReceipt}=require('./verify_receipt.cjs');
+const {verifyExpectedReceipt,verifyReceiptBytes}=require('./verify_receipt.cjs');
 const key=generateKeyPairSync('ed25519'),other=generateKeyPairSync('ed25519');
 const id=k=>H(k.publicKey.export({type:'spki',format:'der'}));
 const ledger=Buffer.alloc(32,1).toString('base64url');
@@ -33,3 +33,12 @@ test('valid failure contradicting expected pass',()=>assert.throws(()=>run(({p})
 test('missing external expected facts',()=>assert.throws(()=>run(({expected:e})=>delete e.retentionHash),/EXPECTED_FACTS/));
 test('unknown expected failure',()=>assert.throws(()=>run(({expected:e})=>{e.status='SYNTHETIC_FAIL';e.reason='other';}),/EXPECTED_FACTS/));
 test('no acceptance of PASS with failure reason',()=>assert.throws(()=>run(({p})=>p.reason='PROCESS_FAILURE'),/RECEIPT_SCHEMA/));
+
+test('canonical receipt bytes verified and hash bound to exact input',()=>{const f=fixture(),raw=bytes(signed(f.p));assert.equal(verifyReceiptBytes(raw,key.publicKey,f.expected).receiptHash,H(raw));});
+test('duplicate JSON key even with valid underlying signature',()=>{const f=fixture(),raw=bytes(signed(f.p));const altered=Buffer.from(raw.toString().replace('"schema":3','"schema":3,"schema":3'));assert.throws(()=>verifyReceiptBytes(altered,key.publicKey,f.expected),/RECEIPT_CANONICAL/);});
+test('whitespace or trailing newline not canonical',()=>{const f=fixture();assert.throws(()=>verifyReceiptBytes(Buffer.concat([bytes(signed(f.p)),Buffer.from('\n')]),key.publicKey,f.expected),/RECEIPT_CANONICAL/);});
+test('truncated receipt bytes',()=>{const f=fixture();assert.throws(()=>verifyReceiptBytes(bytes(signed(f.p)).subarray(0,-1),key.publicKey,f.expected),/RECEIPT_CANONICAL/);});
+test('invalid UTF8',()=>{const f=fixture();assert.throws(()=>verifyReceiptBytes(Buffer.from([0xff,0xfe]),key.publicKey,f.expected),/RECEIPT_CANONICAL/);});
+test('oversized and empty input',()=>{const f=fixture();for(const raw of [Buffer.alloc(65537),Buffer.alloc(0)])assert.throws(()=>verifyReceiptBytes(raw,key.publicKey,f.expected),/RECEIPT_BYTES/);});
+test('BOM rejected',()=>{const f=fixture();assert.throws(()=>verifyReceiptBytes(Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),bytes(signed(f.p))]),key.publicKey,f.expected),/RECEIPT_CANONICAL/);});
+test('negative zero expected start refused',()=>assert.throws(()=>run(({expected:e})=>e.startedAt=-0),/RECEIPT_TIME/));

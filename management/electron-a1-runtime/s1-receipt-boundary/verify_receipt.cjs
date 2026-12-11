@@ -8,7 +8,7 @@ const FIELDS=['schema','mode','context','status','runtime','reason','action','ev
 const EXPECTED=['context','status','reason','evidenceHash','leaseHash','retentionHash','startedAt','claimedAt','completedAt','requestedAt','receiptKeyId'];
 const exact=(o,ks)=>o!==null&&typeof o==='object'&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
 const hex=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
-const time=x=>Number.isSafeInteger(x)&&x>=0;
+const time=x=>Number.isSafeInteger(x)&&!Object.is(x,-0)&&x>=0;
 function need(ok,reason){if(!ok)throw new Error(reason);}
 function contextOK(c){return exact(c,['ledgerId','nonce','planHash','claimHash'])&&ledgerIdOK(c.ledgerId)&&typeof c.nonce==='string'&&/^[A-Za-z0-9_-]{16,128}$/.test(c.nonce)&&hex(c.planHash)&&hex(c.claimHash);}
 function verdictOK(status,reason){return status==='SYNTHETIC_CONTRACT_PASS'?reason===null:status==='SYNTHETIC_FAIL'&&FAIL.has(reason);}
@@ -33,4 +33,16 @@ function verifyExpectedReceipt(record,publicKey,expected){
   // Return only a synthetic verification report, never authority to run or dispose.
   return Object.freeze({status:'SYNTHETIC_RECEIPT_VERIFIED',runtime:'NOT-RUN',receiptHash:H(bytes(record)),ledgerId:p.context.ledgerId,nonce:p.context.nonce});
 }
-module.exports={verifyExpectedReceipt};
+// File/export entry point: bound bytes, strict UTF-8 and exact canonical JSON.
+// Parsing alone silently accepts duplicate names; canonical readback rejects them.
+function verifyReceiptBytes(raw,publicKey,expected){
+  need(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=65536,'RECEIPT_BYTES');
+  const snapshot=Buffer.from(raw);
+  let record;
+  try{
+    record=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(snapshot));
+    need(bytes(record).equals(snapshot),'RECEIPT_CANONICAL');
+  }catch{throw new Error('RECEIPT_CANONICAL');}
+  return verifyExpectedReceipt(record,publicKey,expected);
+}
+module.exports={verifyExpectedReceipt,verifyReceiptBytes};
