@@ -30,3 +30,8 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(decide(12,facts=REQUIRED).reason,'RUNTIME_NOT_RUN')
     def test_missing_terminal_at_disposal(self): self.assertEqual(decide(13,facts=REQUIRED).verdict,'SYNTHETIC_QUARANTINE')
     def test_unknown_failure(self): self.assertEqual(decide(11,facts=REQUIRED,failure='other').verdict,'SYNTHETIC_QUARANTINE')
+    def test_p10_defer_to_retention(self):
+        self.assertEqual(decide(10).reason,'PRESERVATION_OR_RETENTION_REQUIRED')
+        self.assertEqual(decide(10,failure='CONTAINMENT_UNCONFIRMED').verdict,'SYNTHETIC_QUARANTINE')
+    def test_preflight_contradiction(self):
+        self.assertEqual(decide(11,facts=REQUIRED,preflight_valid=False).verdict,'SYNTHETIC_QUARANTINE')

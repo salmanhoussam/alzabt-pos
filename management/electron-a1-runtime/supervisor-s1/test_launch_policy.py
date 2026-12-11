@@ -39,6 +39,12 @@ class LaunchTests(unittest.TestCase):
     def test_unconfirmed_job(self):
         a=Fake(); a.image=None; a.count=1; r=self.run_fixture(a); self.assertEqual(r.reason,'CONTAINMENT_UNCONFIRMED'); self.assertFalse(r.cleanup_confirmed)
     def test_unconfirmed_wait(self):
-        a=Fake(); a.member=False; a.wait=False; self.assertEqual(self.run_fixture(a).reason,'CONTAINMENT_UNCONFIRMED')
+        a=Fake(); a.member=False; a.wait=False; self.assertEqual(self.run_fixture(a).reason,'CONTAINMENT_UNCONFIRMED'); self.assertIn('terminate-job',a.events); self.assertIn('remove-access',a.events)
     def test_unconfirmed_access_cleanup(self):
         a=Fake(); a.image=None; a.access=False; self.assertEqual(self.run_fixture(a).reason,'CONTAINMENT_UNCONFIRMED')
+    def test_termination_error_still_attempts_other_cleanup(self):
+        a=Fake(); a.member=False
+        def failed(): raise OSError('fixture termination failed')
+        a.terminate_fixture=failed
+        self.assertEqual(self.run_fixture(a).reason,'CONTAINMENT_UNCONFIRMED')
+        self.assertIn('terminate-job',a.events); self.assertIn('remove-access',a.events)

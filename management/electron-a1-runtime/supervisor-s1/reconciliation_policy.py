@@ -18,7 +18,7 @@ def lease_deadline(start,budget,not_after):
     if deadline>not_after: raise ReconcileError('LEASE_OUTSIDE_WINDOW')
     return deadline
 
-STOP={1:'INTERRUPTED_BEFORE_CLAIM',2:'INTERRUPTED_BEFORE_LEASE',3:'INTERRUPTED_AFTER_LEASE',4:'INTERRUPTED_CREATION',5:'INTERRUPTED_CREATION',6:'INTERRUPTED_EXECUTION',7:'INTERRUPTED_CLEANUP',8:'CONTAINMENT_UNCONFIRMED',9:'MISSING_TERMINAL_EVIDENCE',10:'MISSING_RETENTION'}
+STOP={1:'INTERRUPTED_BEFORE_CLAIM',2:'INTERRUPTED_BEFORE_LEASE',3:'INTERRUPTED_AFTER_LEASE',4:'INTERRUPTED_CREATION',5:'INTERRUPTED_CREATION',6:'INTERRUPTED_EXECUTION',7:'INTERRUPTED_CLEANUP',8:'CONTAINMENT_UNCONFIRMED',9:'MISSING_TERMINAL_EVIDENCE'}
 REQUIRED=frozenset({'created','verified','resumed','exited','cleanup_confirmed','sealed','guest_stopped','containment_confirmed','preserved','retained','result_verified','clock_monotonic'})
 FAILURES=frozenset({'PROCESS_FAILURE','STDERR_POLICY','EVIDENCE_LIMIT'})
 QUARANTINES=frozenset({'CLOCK_REGRESSION','CHANNEL_IDENTITY','READER_STUCK','RESULT_PUBLICATION','MEMBERSHIP_OR_IDENTITY','CONTAINMENT_UNCONFIRMED'})
@@ -31,11 +31,15 @@ def decide(phase,*,facts=frozenset(),failure=None,terminal_exists=False,prefligh
         return Disposition('none','IMMUTABLE','LEDGER_RECEIPT_EXISTS')
     if phase==0:
         return Disposition('none','REFUSED' if not preflight_valid else 'UNCONSUMED','PREFLIGHT_REFUSED' if not preflight_valid else 'INTERRUPTED_BEFORE_RESERVATION')
+    if not preflight_valid:
+        return Disposition('abandon','SYNTHETIC_QUARANTINE','PREFLIGHT_STATE_CONTRADICTION')
     if failure in QUARANTINES:
         return Disposition('abandon','SYNTHETIC_QUARANTINE',failure)
     if phase in STOP:
         return Disposition('abandon','SYNTHETIC_QUARANTINE',STOP[phase])
-    if phase>=12 and phase!=12:
+    if phase==10:
+        return Disposition('reconcile','UNRESOLVED','PRESERVATION_OR_RETENTION_REQUIRED')
+    if phase==13:
         # Disposal without a recorded terminal is inconsistent, never retry the run.
         return Disposition('abandon','SYNTHETIC_QUARANTINE','TERMINAL_MISSING_AT_DISPOSAL')
     if facts!=REQUIRED:

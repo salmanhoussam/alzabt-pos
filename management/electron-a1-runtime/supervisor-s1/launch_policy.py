@@ -30,16 +30,26 @@ def check_suspended_fixture(adapter, expected_token, expected_image):
         return Decision('SYNTHETIC_RESUMED','NOT-RUN',False)
     except Exception:
         # Unknown membership must not assume that terminating the job reaches the fixture.
-        try:
-            if member is not True:
+        # Attempt all independent cleanup actions even if one fails.
+        confirmed = True
+        if member is not True:
+            try:
                 adapter.terminate_fixture()
                 if adapter.wait_fixture() is not True:
                     raise ValueError('WAIT_UNCONFIRMED')
+            except Exception:
+                confirmed = False
+        try:
             adapter.terminate_job()
             if type(n := adapter.active_count()) is not int or n != 0:
                 raise ValueError('JOB_NOT_EMPTY')
+        except Exception:
+            confirmed = False
+        try:
             if adapter.remove_fixture_access() is not True:
                 raise ValueError('ACCESS_CLEANUP')
         except Exception:
+            confirmed = False
+        if not confirmed:
             return Decision('QUARANTINE','CONTAINMENT_UNCONFIRMED',False)
         return Decision('QUARANTINE',reason,True)
