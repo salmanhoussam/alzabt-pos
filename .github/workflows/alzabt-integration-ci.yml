@@ -432,6 +432,39 @@ jobs:
         path: ${{ runner.temp }}/chatgpt-validation
         if-no-files-found: error
         retention-days: 90
+  s1-synthetic:
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run frozen synthetic subset
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source identity' }
+        $evidence = Join-Path $env:RUNNER_TEMP 's1-synthetic'
+        python -B validation/integration/s1-regression/test-runner.py
+        if ($LASTEXITCODE -ne 0) { throw 'S1 admission controls failed' }
+        python -B validation/integration/s1-regression/run-synthetic.py --evidence $evidence
+        if ($LASTEXITCODE -ne 0) { throw 'S1 synthetic regression failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-s1-${{ matrix.os }}
+        path: ${{ runner.temp }}/s1-synthetic
+        if-no-files-found: error
+        retention-days: 90
   application-gate:
     if: ${{ always() }}
     needs:
@@ -458,3 +491,17 @@ jobs:
         "Application-only gate: $($results -join ', ')" >> $env:GITHUB_STEP_SUMMARY
         'G1, native runtime, packaging, installer and pilot delivery are NOT qualified by this workflow.' >> $env:GITHUB_STEP_SUMMARY
         if (@($results | Where-Object { $_ -cne 'success' }).Count -ne 0) { throw 'Application gate not satisfied' }
+  cumulative-gate:
+    if: ${{ always() }}
+    needs: [application-gate, s1-synthetic]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Require application and both S1 platform jobs
+      shell: bash
+      env:
+        APPLICATION_RESULT: ${{ needs.application-gate.result }}
+        S1_RESULT: ${{ needs.s1-synthetic.result }}
+      run: |
+        printf 'Application: %s; S1 matrix: %s\n' "$APPLICATION_RESULT" "$S1_RESULT" >> "$GITHUB_STEP_SUMMARY"
+        test "$APPLICATION_RESULT" = success && test "$S1_RESULT" = success

@@ -1,0 +1,43 @@
+name: S1 synthetic temporary CI (not application acceptance)
+on:
+  push:
+    branches: [codex/s1-synthetic-ci-20261213]
+permissions:
+  contents: read
+  id-token: none
+jobs:
+  synthetic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify identity and run synthetic tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/codex/s1-synthetic-ci-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong CI scope' }
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source' }
+        if ((git rev-parse HEAD^).Trim() -cne 'b608aa61b2d99b35414325c0fdb02bcc7c48107a' -or $LASTEXITCODE -ne 0) { throw 'Wrong base' }
+        if (@(git status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Dirty source' }
+        python -B validation/integration/s1-regression/test-runner.py
+        if ($LASTEXITCODE -ne 0) { throw 'Admission controls failed' }
+        python -B validation/integration/s1-regression/run-synthetic.py --evidence (Join-Path $env:RUNNER_TEMP 's1-synthetic')
+        if ($LASTEXITCODE -ne 0) { throw 'Synthetic suite failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: s1-temporary-${{ matrix.os }}
+        path: ${{ runner.temp }}/s1-synthetic
+        if-no-files-found: error
+        retention-days: 14
