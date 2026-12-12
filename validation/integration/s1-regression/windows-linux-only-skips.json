@@ -1,0 +1,21 @@
+{
+  "test_host_reconciler.HostReconcilerTests.test_actual_local_journal_records_integration": "Linux local journal only",
+  "test_host_reconciler.HostReconcilerTests.test_watchdog_recovery_and_uncertainty_never_finish": "Linux local journal only",
+  "test_host_reconciler.HostReconcilerTests.test_watchdog_to_rec_early_shutdown_and_deadline": "Linux local journal only",
+  "test_lease_journal.JournalTests.test_chain_and_reopen": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_controller_recovery_from_durable_records": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_deadline_and_identity_mutants": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_durable_sync_precedes_return": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_early_cannot_be_at_deadline": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_exclusive_writer": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_fsync_failure_poisoned": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_invalid_transition_refused": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_missing_or_extra_open_field": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_mutated_byte_refused_without_repair": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_partial_record_refused_without_repair": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_preservation_binding_and_completion": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_recomputed_hash_does_not_waive_semantics": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_recovery_cannot_claim_early": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_symlink_refused": "Linux local storage only",
+  "test_lease_journal.JournalTests.test_uncertain_no_disposal_record": "Linux local storage only"
+}
