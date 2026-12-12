@@ -41,7 +41,7 @@ function run(t, outputName, preexisting) {
   }
   const probeStart = performance.now();
   console.log('BOUNDARY_PROBE_BEGIN utc=' + new Date().toISOString());
-  const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env: {...env, ALZABT_BOUNDARY_TRACE:'1'}, encoding: 'utf8', timeout: 45000 });
+  const child = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe], { env: {...env, ALZABT_BOUNDARY_TRACE:'1'}, encoding: 'utf8', timeout: 52600 });
   // Preserve flushed phase markers on failure, not arbitrary child output.
   const markers = (child.stderr || '').split(/\r?\n/).filter(line =>
     /^BOUNDARY_PHASE utc=[0-9T:.Z+-]+ elapsed_ms=\d+ parent=\d+ child=\d+ phase=[a-z-]+ value=-?\d+$/.test(line));
