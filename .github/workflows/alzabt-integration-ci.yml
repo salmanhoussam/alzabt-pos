@@ -1,6 +1,6 @@
-# V2.1 LOCAL REVIEW CANDIDATE; DO NOT PUBLISH until inventory and pending-test dispositions approved.
+# V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: Alzabt POS - Integration CI v2.1 (Application)
+name: Alzabt POS - Integration CI v2.2 (Application)
 'on':
   push:
     branches:
@@ -203,7 +203,7 @@ jobs:
         $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
         node --version | Out-File (Join-Path $evidence 'runtime.txt')
         npm.cmd --version | Out-File -Append (Join-Path $evidence 'runtime.txt')
-        node --test tests/main/stage-b-synthetic-workflow.test.cjs
+        node --test tests/main/stage-b-synthetic-workflow.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'workflow-inventory.log')
         if ($LASTEXITCODE -ne 0) { throw 'Workflow inventory failed' }
         node scripts/stage-b-lock-admission.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'lock.log')
         if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
@@ -309,7 +309,7 @@ jobs:
         $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
         node --version | Out-File (Join-Path $evidence 'runtime.txt')
         npm.cmd --version | Out-File -Append (Join-Path $evidence 'runtime.txt')
-        node --test tests/main/stage-b-synthetic-workflow.test.cjs
+        node --test tests/main/stage-b-synthetic-workflow.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'workflow-inventory.log')
         if ($LASTEXITCODE -ne 0) { throw 'Workflow inventory failed' }
         node scripts/stage-b-lock-admission.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'lock.log')
         if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }

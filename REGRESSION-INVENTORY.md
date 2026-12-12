@@ -37,3 +37,13 @@ Date: 2026-12-12. Owner direction: adopt V2.1 as the working version. This is a 
 ## Stage exit
 
 Review blockers 1 and 2 first. Independently review the final exact workflow and test-inventory update, then request explicit push/hosted execution scope. Run exact integrated SHA on Windows; inspect reports, all job outcomes and lock evidence. No release until separate gates. Existing branch-pinned workflows remain unchanged.
+
+## V2.2 diagnostic follow-up — first cumulative run
+
+Run 49026438444, exact integration commit `1e1325bbf57225f54149b3009d80b8e46aa1c35b`, tree `768cfdda362b41250e28dbd3665a68fa96c44d01`. The six preserved run artifacts were readable and the report inventory contained 299 suites and 4177 assertions: 4170 passed, seven skipped, zero failed. Database subset 32 suites / 516 assertions passed. Identity and typecheck passed. Components and recovery stopped at the existing workflow-inventory test (five of six assertions passed); no downstream component or recovery qualification. Application gate correctly failed.
+
+V2.2 candidate: preserve all test bodies and inputs, distinguish the two parameterized thermal80 titles in `demoPreviewBounds.phase5.test.ts`; retain rejection of duplicate test identities and non-passing statuses while reporting every non-passing assertion when suite identity is complete. Exact title transitions are `keeps thermal80 inside its chosen display` to `keeps thermal80 (1366x728) inside its chosen display` and `keeps thermal80 (offset work area) inside its chosen display`. The historical raw report is unchanged; a title-only simulation is not a fresh Vitest run.
+
+Retain the five original reviewed workflow hashes and all packaging holds. Add the two exact validation-workflow entries to the inventory test, using their explicit push branches and byte pins. Log pre-install inventory checks in both Windows jobs. No other workflow changes; do not extend this inventory implicitly to future workflow revisions. New checks are subject to independent review.
+
+Seven non-passing cases remain blocking and unchanged: one in `e2eHostedRunnerAllowance.test.ts`, two in `e2eIso1Coverage.test.ts`, four in `invoicePhotoIpc.test.ts`. Do not admit them through an exception list. Owner directed actual resolution at a later stage. G1, native helper runtime, installer and pilot delivery still unqualified. No claim of a fully passing CI until all required checks genuinely execute and pass.

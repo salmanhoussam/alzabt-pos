@@ -14,3 +14,9 @@ test('reject failed suite',()=>{const r=make();r.testResults[0].status='failed';
 
 test('reject empty assertion identity',()=>{const r=make();r.testResults[0].assertionResults[0].fullName='';assert.throws(()=>check(r,inventory));});
 test('reject duplicate assertion identity',()=>{const r=make();r.testResults[0].assertionResults.push({...r.testResults[0].assertionResults[0]});r.numTotalTests=r.numPassedTests=2;assert.throws(()=>check(r,inventory));});
+
+test('lists all nonpassing assertions and still rejects the report',()=>{
+  const r=make();r.testResults[0].assertionResults=[{fullName:'first',status:'skipped'},{fullName:'second',status:'todo'}];
+  r.numTotalTests=2;r.numPassedTests=0;r.numPendingTests=1;r.numTodoTests=1;
+  assert.throws(()=>check(r,inventory),e=>e.message.includes('first')&&e.message.includes('second')&&e.message.includes('skipped')&&e.message.includes('todo'));
+});

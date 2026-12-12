@@ -19,6 +19,9 @@ const reviewedSha256 = Object.freeze({
   'trial-installed-windows.yml': '4a823a4853501dbd798bd61a1d0ee950f2bb143563da3219c7bd9a83eddf5fce',
   'preview-installed-windows.yml': 'deddd1d6ec314aa61b34c5ebfbf232e17640110235bb5854778e40b019024f73',
   'chatgpt-windows-validation.yml': '27890cc55ffd0432fdd9fc202058e13d85a0bf411c828188bf30d8b4af327fc5',
+  // Reviewed on the integration checkpoint; exact validation workflows, not packaging admission.
+  'hussein-app-validation-m5.yml': '775b38d97f5226ce12a55c5b97f26865169f23fe9dab7383efbf3fa507ab2dfe',
+  'alzabt-integration-ci.yml': '8587edc8a37601e90cce2c7dc32e029d6eb51e964dd536ada62acee96be949c6',
 });
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {
@@ -85,15 +88,20 @@ function assertNoOtherPackagingPush(workflows, chatgptSha256 = reviewedSha256['c
     'preview-installed-windows.yml': ['owner-preview/r5-20261125-r3'],
     // Its validation-only push ref is separate from Stage B.
     'chatgpt-windows-validation.yml': ['ChatGPT'],
+    'hussein-app-validation-m5.yml': ['hussein/app-validation-m5-20261211'],
+    'alzabt-integration-ci.yml': ['integration/alzabt-pilot'],
   };
   const other = Object.keys(workflows).sort();
-  const reviewed = ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'].sort();
+  const reviewed = ['alzabt-integration-ci.yml', 'chatgpt-windows-validation.yml', 'hussein-app-validation-m5.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'].sort();
   assert.deepEqual(other, reviewed, 'Audit required for new or removed workflows');
   for (const file of other) {
     const text = workflows[file];
     const reviewedHash = file === 'chatgpt-windows-validation.yml' ? chatgptSha256 : reviewedSha256[file];
     assert.equal(digest(text), reviewedHash, `Audit required for changed workflow: ${file}`);
-    const match = text.match(/\n  push:\s*\n    branches: \[([^\]]+)\]/);
+    // The new CI uses a single-item block sequence. Exact bytes are checked above.
+    const match = file === 'alzabt-integration-ci.yml'
+      ? text.match(/\n'on':\n  push:\n    branches:\n    - ([^\r\n]+)\npermissions:/)
+      : text.match(/\n  push:\s*\n    branches: \[([^\]]+)\]/);
     assert.ok(match, `Unexpected trigger syntax: ${file}`);
     const patterns = match[1].split(',').map(s => s.trim().replace(/^['"]|['"]$/g, ''));
     assert.deepEqual(patterns, expected[file], `Audit required for modified triggers in ${file}`);
@@ -109,7 +117,7 @@ test('the exact packaging push branch does not match existing push workflows', (
 
 test('ChatGPT validation is accepted only with its reviewed push branch; unknown workflows remain refused', () => {
   const dir = path.join(root, '.github/workflows');
-  const baseFiles = ['preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
+  const baseFiles = ['alzabt-integration-ci.yml', 'hussein-app-validation-m5.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
   const base = Object.fromEntries(baseFiles.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')]));
   const chatgpt = 'name: ChatGPT Windows validation\non:\n  push:\n    branches: [ChatGPT]\n    paths: [\'.github/workflows/chatgpt-windows-validation.yml\']\n';
   const known = { ...base, 'chatgpt-windows-validation.yml': chatgpt };
@@ -126,7 +134,7 @@ test('ChatGPT validation is accepted only with its reviewed push branch; unknown
 
 test('workflow-name YAML literal cannot hide a changed delivery push trigger', () => {
   const dir = path.join(root, '.github/workflows');
-  const files = ['chatgpt-windows-validation.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
+  const files = ['alzabt-integration-ci.yml', 'chatgpt-windows-validation.yml', 'hussein-app-validation-m5.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'];
   const base = Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')]));
   const original = base['windows-delivery.yml'];
   const oldPush = '  push:\n    branches: [main, "claude/**"]';
@@ -137,4 +145,16 @@ test('workflow-name YAML literal cannot hide a changed delivery push trigger', (
   assert.ok(legacyMatch);
   assert.equal(legacyMatch[1], 'main, "claude/**"');
   assert.throws(() => assertNoOtherPackagingPush({ ...base, 'windows-delivery.yml': changed }), /Audit required for changed workflow: windows-delivery\.yml/);
+});
+
+test('both additional validation workflows are mandatory and byte-pinned', () => {
+  const dir = path.join(root, '.github/workflows');
+  const files = Object.keys(reviewedSha256).filter(file => file !== 'stage-b-synthetic-packaging.yml');
+  const current = Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(dir, file), 'utf8')]));
+  assert.doesNotThrow(() => assertNoOtherPackagingPush(current));
+  for (const file of ['hussein-app-validation-m5.yml', 'alzabt-integration-ci.yml']) {
+    const missing = { ...current }; delete missing[file];
+    assert.throws(() => assertNoOtherPackagingPush(missing), /Audit required for new or removed workflows/);
+    assert.throws(() => assertNoOtherPackagingPush({ ...current, [file]: current[file] + '\n# changed bytes\n' }), /Audit required for changed workflow/);
+  }
 });

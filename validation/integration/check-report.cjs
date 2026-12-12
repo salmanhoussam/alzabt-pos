@@ -8,6 +8,7 @@ function check(report, expectedText) {
   assert(new Set(expected).size === expected.length, 'Duplicate expected suite');
   assert(Array.isArray(report.testResults), 'Missing suite reports');
   const actual = new Set(); let total = 0;
+  const nonPassed = [];
   for (const suite of report.testResults) {
     const name = String(suite.name).replaceAll('\\', '/');
     const matches = expected.filter(x => name === x || name.endsWith('/'+x));
@@ -20,11 +21,13 @@ function check(report, expectedText) {
       const title = test.fullName || test.title;
       assert(typeof title === 'string' && title.trim().length > 0, `${file}: missing assertion identity`);
       assert(!names.has(title), `${file}: duplicate assertion identity: ${title}`); names.add(title);
-      assert.equal(test.status, 'passed', `${file}: ${title}`); total++;
+      if (test.status !== 'passed') nonPassed.push({file, title, status: test.status});
+      total++;
     }
   }
   assert.equal(actual.size, expected.length, 'Missing suite(s)');
   assert(total > 0, 'No tests');
+  assert.equal(nonPassed.length, 0, `Non-passing assertions: ${JSON.stringify(nonPassed)}`);
   assert.equal(report.success, true, 'Report not successful');
   assert.equal(report.numTotalTests, total, 'Inconsistent total');
   assert.equal(report.numPassedTests, total, 'Inconsistent passed count');
