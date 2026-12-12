@@ -1,0 +1,460 @@
+# V2.1 LOCAL REVIEW CANDIDATE; DO NOT PUBLISH until inventory and pending-test dispositions approved.
+# Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
+name: Alzabt POS - Integration CI v2.1 (Application)
+'on':
+  push:
+    branches:
+    - integration/alzabt-pilot
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: alzabt-integration-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: 22.23.4
+  M5_COMBINED: b61345135beb98222cad4d39084b015e931ef60f
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  identity:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Record exact source and initial baseline
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/integration/alzabt-pilot' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        [ordered]@{commit=$head; tree=$tree; m5Combined=$env:M5_COMBINED; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion} | ConvertTo-Json | Set-Content evidence/identity.json
+        git diff --name-status $env:M5_COMBINED HEAD | Tee-Object evidence/changes-vs-m5.txt; if ($LASTEXITCODE -ne 0) { throw 'Diff unavailable' }
+        $old = @(git ls-tree -r --name-only $env:M5_COMBINED -- tests tests-privileged scripts/stage-b-generator-capture | Where-Object { $_ -match '\.test\.(ts|cjs)$' }); if ($LASTEXITCODE -ne 0 -or $old.Count -eq 0) { throw 'Baseline inventory unavailable' }
+        $new = @(git ls-files tests tests-privileged scripts/stage-b-generator-capture | Where-Object { $_ -match '\.test\.(ts|cjs)$' }); if ($LASTEXITCODE -ne 0 -or $new.Count -eq 0) { throw 'Candidate inventory unavailable' }
+        $old | Set-Content -Encoding utf8 evidence/baseline-suites.txt
+        $new | Set-Content -Encoding utf8 evidence/candidate-suites.txt
+        $missing = @($old | Where-Object { $_ -cnotin $new })
+        if ($missing.Count -ne 0) { $missing | Tee-Object evidence/missing-baseline-suites.txt; throw 'Baseline test files removed; independent disposition required' }
+
+        $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock changed; dependency review required' }
+        $lock | Set-Content evidence/approved-lock-sha256.txt
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-identity
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  typecheck:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Install without lifecycle scripts and typecheck
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci --ignore-scripts *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        npm run typecheck *>&1 | Tee-Object evidence/typecheck.log; if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: Validate report checker
+      shell: pwsh
+      run: node --test validation/integration/check-report.test.cjs
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-typecheck
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  application-regression:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Install application test dependencies and run full Vitest
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $testExit = $LASTEXITCODE
+        $testExit | Set-Content evidence/full.exit.txt
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
+        $checkExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Regression evidence failed strict gate; inspect logs' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-regression
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  database-integrity:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: SQLite migrations, document series, collections, backup and restore
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $files = @(Get-Content validation/integration/database-suites.txt | Where-Object { $_.Trim() -ne '' })
+        if ($files.Count -eq 0) { throw 'Empty database suite inventory' }
+        $tracked = @(git ls-files tests); if ($LASTEXITCODE -ne 0) { throw 'Cannot read tracked files' }
+        foreach ($f in $files) { if ($f -cnotin $tracked -or !(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing required suite: $f" } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $report = Join-Path $PWD 'evidence/database.json'
+        npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/database.log
+        $testExit = $LASTEXITCODE
+        $testExit | Set-Content evidence/database.exit.txt
+        node validation/integration/check-report.cjs evidence/database.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
+        $checkExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Database gate failed; inspect raw evidence' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-database
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  windows-components:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Bind cumulative source and approved lock
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong candidate' }
+        $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        "CHATGPT_LOCK_SHA256=$lock" >> $env:GITHUB_ENV
+        "ALZABT_APPROVED_LOCK_SHA256=$env:APPROVED_LOCK_SHA256" >> $env:GITHUB_ENV
+        git log -1 --format='%H %T %P' | Out-File (Join-Path $evidence 'source.txt')
+        "lock-sha256=$lock; image=$env:ImageOS $env:ImageVersion" | Out-File -Append (Join-Path $evidence 'source.txt')
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Inspect lock and install dependencies
+      timeout-minutes: 30
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        node --version | Out-File (Join-Path $evidence 'runtime.txt')
+        npm.cmd --version | Out-File -Append (Join-Path $evidence 'runtime.txt')
+        node --test tests/main/stage-b-synthetic-workflow.test.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'Workflow inventory failed' }
+        node scripts/stage-b-lock-admission.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'lock.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift before install' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object -FilePath (Join-Path $evidence 'npm-ci.log')
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift after install' }
+    - name: Native better-sqlite3 smoke (Node ABI only)
+      id: native
+      run: |
+        node -e "const D=require('better-sqlite3');const d=new D(':memory:');try{d.exec('CREATE TABLE t(x INTEGER); INSERT INTO t VALUES(123)');require('node:assert/strict').equal(d.prepare('SELECT x FROM t').get().x,123);console.log('Native Node ABI smoke passed')}finally{d.close()}" *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/native.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Native SQLite smoke failed' }
+    - name: Component batch excluding one mandatory isolated file (no compiler)
+      id: components
+      timeout-minutes: 15
+      run: |
+        $env:STAGE_B_NSIS_SOURCE = (Resolve-Path 'node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js').Path
+        $files = @(Get-ChildItem scripts/stage-b-generator-capture -Filter '*.test.cjs' -File | ForEach-Object FullName)
+        $files += @(Get-ChildItem tests/main -Filter '*.test.cjs' -File | ForEach-Object FullName)
+        if ($files.Count -ne 29) { throw 'Unexpected component file inventory' }
+        # Partition one resource-sensitive synthetic probe into the mandatory isolated step.
+        # Never retry a failed batch as a substitute for its outcome.
+        $isolatedFile = (Resolve-Path 'tests/main/stage-b-worker-boundary.test.cjs').Path
+        if (@($files | Where-Object { $_ -ieq $isolatedFile }).Count -ne 1) { throw 'Unexpected isolated test inventory' }
+        $batch = @($files | Where-Object { $_ -ine $isolatedFile })
+        if ($batch.Count -eq 0 -or ($batch.Count + 1) -ne $files.Count) { throw 'Invalid component partition' }
+        "total_files=$($files.Count); batch_files=$($batch.Count); isolated_files=1" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/component-partition.txt')
+        $files = $batch
+        node --experimental-sqlite --test @files *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/components.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Component tests failed' }
+    - name: Native SQLite backup publication regression (Node ABI)
+      id: backup_native
+      timeout-minutes: 10
+      env:
+        ALZABT_BACKUP_TEST_NATIVE: '1'
+      run: |
+        node --experimental-sqlite --test tests/main/early-access-backup-publication.test.cjs tests/main/early-access-full-backup-manifest.test.cjs tests/main/early-access-committed-crash.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/backup-native.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Native backup publication tests failed' }
+    - name: Mandatory isolated worker boundary (same timeout budgets)
+      id: isolated
+      timeout-minutes: 5
+      run: |
+        node --experimental-sqlite --test tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/worker-isolated.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Isolated worker boundary failed' }
+    - name: Verify dependency inputs remain unchanged
+      if: ${{ always() }}
+      run: |
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Final lock check failed' }
+        git diff --exit-code -- package.json package-lock.json
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-windows-components
+        path: ${{ runner.temp }}/chatgpt-validation
+        if-no-files-found: error
+        retention-days: 90
+  windows-recovery:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Bind cumulative source and approved lock
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong candidate' }
+        $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        "CHATGPT_LOCK_SHA256=$lock" >> $env:GITHUB_ENV
+        "ALZABT_APPROVED_LOCK_SHA256=$env:APPROVED_LOCK_SHA256" >> $env:GITHUB_ENV
+        git log -1 --format='%H %T %P' | Out-File (Join-Path $evidence 'source.txt')
+        "lock-sha256=$lock; image=$env:ImageOS $env:ImageVersion" | Out-File -Append (Join-Path $evidence 'source.txt')
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Record unmodified Windows temporary path spellings
+      id: temp_paths
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        @'
+        const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+        const raw=os.tmpdir(),js=fs.realpathSync(raw),native=fs.realpathSync.native(raw);
+        const same=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
+        const shortSpelling=p=>/(?:^|[\\/])[^\\/]+~\d+(?:\.[^\\/]*)?(?:[\\/]|$)/i.test(p);
+        console.log(JSON.stringify({node:process.version,rawTmpdir:raw,jsRealpath:js,nativeRealpath:native,rawNativeDiffer:!same(raw,native),jsNativeDiffer:!same(js,native),rawHas83LikeComponent:shortSpelling(raw),jsHas83LikeComponent:shortSpelling(js),shortAliasConditionObserved:[raw,js].some(p=>shortSpelling(p)&&!same(p,native)),nodeOptionsPresent:Boolean(process.env.NODE_OPTIONS)},null,2));
+        if(process.env.NODE_OPTIONS) throw Error('Unexpected NODE_OPTIONS in hosted diagnostic');
+        '@ | node - *>&1 | Tee-Object -FilePath (Join-Path $evidence 'temp-paths.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Temporary path diagnostic failed' }
+    - name: Inspect lock and install dependencies
+      timeout-minutes: 30
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        node --version | Out-File (Join-Path $evidence 'runtime.txt')
+        npm.cmd --version | Out-File -Append (Join-Path $evidence 'runtime.txt')
+        node --test tests/main/stage-b-synthetic-workflow.test.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'Workflow inventory failed' }
+        node scripts/stage-b-lock-admission.cjs *>&1 | Tee-Object -FilePath (Join-Path $evidence 'lock.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift before install' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object -FilePath (Join-Path $evidence 'npm-ci.log')
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CHATGPT_LOCK_SHA256) { throw 'Lock drift after install' }
+    - name: Actual short-path refusal diagnostic when present (synthetic only)
+      id: real_short_alias
+      timeout-minutes: 5
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        @'
+        const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+        const raw=os.tmpdir(),js=fs.realpathSync(raw),native=fs.realpathSync.native(raw);
+        const same=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
+        const aliasParent=[raw,js].find(p=>/(?:^|[\\/])[^\\/]+~\d+(?:\.[^\\/]*)?(?:[\\/]|$)/i.test(p)&&!same(p,native));
+        if(!aliasParent){console.log('REAL_SHORT_ALIAS_NOT_EXERCISED: observed temp spelling does not establish an 8.3 alias; separate representative diagnostic required');process.exit(0);}
+        const ts=require('typescript'),Database=require('better-sqlite3');
+        require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+        const p=require('./src/main/earlyAccessLedgerPreflight.ts');
+        const alias=fs.mkdtempSync(path.join(aliasParent,'ea-ci-real-alias-')),root=fs.realpathSync.native(alias);
+        const lock=path.join(root,'Alzabt-POS-Early-Access-p2.lock'),aliasLock=path.join(alias,path.basename(lock)),ledger=path.join(root,'ledger.sqlite');
+        console.log(JSON.stringify({syntheticRoot:root,aliasLock,canonicalLock:lock}));
+        const identity=f=>{const s=fs.lstatSync(f,{bigint:true});return {dev:String(s.dev),ino:String(s.ino),birth:String(s.birthtimeNs),dir:s.isDirectory(),file:s.isFile(),link:s.isSymbolicLink(),nlink:String(s.nlink)};};
+        const rootId=identity(root);assert.ok(rootId.dir&&!rootId.link);assert.ok(same(path.dirname(root),native));assert.ok(!same(alias,root));
+        fs.mkdirSync(lock);const lockId=identity(lock);
+        const db=new Database(ledger);try{db.pragma('journal_mode = WAL');db.exec("CREATE TABLE early_access_ledger_identity (id INTEGER PRIMARY KEY, token TEXT NOT NULL); INSERT INTO early_access_ledger_identity VALUES (1,'synthetic-token')");}finally{db.close();}
+        const ledgerId=identity(ledger),hash=()=>crypto.createHash('sha256').update(fs.readFileSync(ledger)).digest('hex');
+        const before=hash(),names=fs.readdirSync(root).sort();assert.deepEqual(names,[path.basename(lock),'ledger.sqlite'].sort());assert.ok(ledgerId.file&&!ledgerId.link&&ledgerId.nlink==='1');
+        assert.throws(()=>p.preflightEarlyAccessLedgerSnapshot(ledger,{fresh:false,ledgerToken:'synthetic-token'},aliasLock),e=>e instanceof p.EarlyAccessPreflightRefusal&&e.reason==='aliased path: '+aliasLock&&e.retained===undefined&&e.report===undefined);
+        assert.deepEqual(fs.readdirSync(root).sort(),names);assert.deepEqual(fs.readdirSync(lock),[]);assert.equal(hash(),before);assert.deepEqual(identity(root),rootId);assert.deepEqual(identity(lock),lockId);assert.deepEqual(identity(ledger),ledgerId);
+        // Only these newly created, verified synthetic objects. Never recursive; preserve on failure.
+        fs.unlinkSync(ledger);fs.rmdirSync(lock);fs.rmdirSync(root);assert.ok(!fs.existsSync(root));
+        console.log('REAL_SHORT_ALIAS_REFUSAL_VERIFIED: actual short-spelled lock refused before staging; synthetic ledger bytes/identities unchanged; fixture removed');
+        '@ | node - *>&1 | Tee-Object -FilePath (Join-Path $evidence 'real-short-alias.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Actual short-alias diagnostic failed; preserve synthetic evidence' }
+    - name: R2d focused outcomes and synthetic fixture cleanup evidence
+      id: r2d_focused
+      timeout-minutes: 15
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        $snapshot = @'
+        const fs=require('node:fs'),os=require('node:os');
+        const root=fs.realpathSync.native(os.tmpdir());
+        const prefixes=['ea-sq1-','ea-sq1r2-','ea-proto-','alzabt-ea-ambiguous-','alzabt-ea-commit-kill-','alzabt-ea-restart-'];
+        console.log(JSON.stringify({root,names:fs.readdirSync(root).filter(n=>prefixes.some(p=>n.startsWith(p))).sort()}));
+        '@
+        $snapshot | node - *>&1 | Tee-Object -FilePath (Join-Path $evidence 'r2d-cleanup-before.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Fixture baseline failed' }
+        $vitestExit = -1
+        $restartExit = -1
+        try {
+          npx.cmd --no-install vitest run tests/main/earlyAccessLedgerPreflight.test.ts tests/main/earlyAccessLedgerTransientObserver.test.ts tests/main/earlyAccessStartupProtocol.test.ts --reporter=default --reporter=json --outputFile.json="$evidence/r2d-focused.json" *>&1 | Tee-Object -FilePath "$evidence/r2d-focused.log"
+          $vitestExit = $LASTEXITCODE
+          node --experimental-sqlite --test tests/main/early-access-ambiguous-restart.test.cjs tests/main/early-access-committed-crash.test.cjs tests/main/early-access-restart-candidate.test.cjs *>&1 | Tee-Object -FilePath "$evidence/r2d-restart.log"
+          $restartExit = $LASTEXITCODE
+        } finally {
+          $snapshot | node - *>&1 | Tee-Object -FilePath (Join-Path $evidence 'r2d-cleanup-after.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture final observation failed' }
+          "vitest_exit=$vitestExit; restart_exit=$restartExit" | Tee-Object -FilePath "$evidence/r2d-exits.log"
+        }
+        if ($vitestExit -ne 0 -or $restartExit -ne 0) { throw 'R2d focused suite failed; inspect both logs' }
+        $env:R2D_EVIDENCE = $evidence
+        @'
+        const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+        const read=n=>fs.readFileSync(path.join(process.env.R2D_EVIDENCE,n),'utf8').replace(/^\uFEFF/,'');
+        const result=JSON.parse(read('r2d-focused.json'));
+        assert.equal(result.numTotalTests,71);assert.equal(result.numPassedTests,71);assert.equal(result.numFailedTests,0);assert.equal(result.numPendingTests,0);
+        const lines=read('r2d-focused.log').replace(/\x1b\[[0-9;]*m/g,'').split(/\r?\n/);
+        for(const label of ['JS create-and-remove -wal','M1 writable, clean ledger','M1 readonly, clean ledger','clean/accepted','clean/refused','abrupt/accepted','abrupt/refused']){
+          const matches=lines.filter(s=>s.includes('[R2c] '+label+':'));
+          assert.equal(matches.length,1,label);const l=matches[0];
+          assert.match(l,/unexpected=0 verified=20\/20/);
+          if(label.startsWith('JS')) assert.match(l,/accepted=0 refused=0 completed=20/);
+          else if(label.endsWith('/refused')) assert.match(l,/accepted=0 refused=20 completed=0/);
+          else assert.match(l,/accepted=20 refused=0 completed=0/);
+          if(label.startsWith('JS')||label.startsWith('M1')) assert.match(l,/detected=20\/20/);
+        }
+        const proofs=lines.filter(s=>s.includes('[R2d] ')&&s.includes('failed-with-unexpected=true'));
+        assert.equal(proofs.length,10);
+        const reverse=proofs.filter(s=>s.includes('[R2d] REVERSE '));
+        const normal=proofs.filter(s=>!s.includes('[R2d] REVERSE '));
+        assert.equal(normal.length,5);assert.equal(reverse.length,5);
+        const controls=[['early refusal for another reason (header), labelled accepted','not an SQLite header','cannot observe'],['early refusal for another reason (header), labelled refused','not an SQLite header','cannot observe'],['I/O failure during the copy, labelled refused','copy failed','aliased path:'],['SQLite open failure on the staged copy, labelled accepted','staged copy could not be opened','aliased path:'],['token refusal, labelled accepted','Early Access ledger identity refused','aliased path:']];
+        for(const [label,reason,earlier] of controls){
+          const n=normal.filter(l=>l.includes('[R2d] '+label+': failed-with-unexpected=true proof=[] reason='+JSON.stringify(reason)));
+          const r=reverse.filter(l=>l.includes('[R2d] REVERSE '+label+' (REVERSE): failed-with-unexpected=true proof=['));
+          assert.equal(n.length,1,label);assert.equal(r.length,1,'reverse '+label);assert.match(r[0],/proof=\["/);assert.ok(r[0].includes(' reason="'+earlier),label);
+        }
+        const tests=result.testResults.flatMap(f=>f.assertionResults);
+        for(const title of ['refuses a staging parent that is not a plain directory (junction)','refuses a file, or a junction, in place of the lock directory and changes nothing','refuses a relative parent, or a parent reached through a junction, before creating anything']){
+          assert.equal(tests.filter(t=>t.title===title&&t.status==='passed').length,1,title);
+        }
+        const restart=read('r2d-restart.log');assert.match(restart,/ok \d+ - foreign SQLite data copied in-place refuses at read-only token check/);for(const line of ['# tests 22','# pass 22','# fail 0','# skipped 0'])assert.ok(restart.split(/\r?\n/).includes(line),line);
+        const before=JSON.parse(read('r2d-cleanup-before.log')),after=JSON.parse(read('r2d-cleanup-after.log'));
+        assert.deepEqual(after,before,'Focused fixture name inventory changed; preserve and inspect');
+        console.log(JSON.stringify({focusedPassed:71,restartPassed:22,observerScenarios:7,verifiedPerScenario:20,phaseControls:5,reverseControls:5,junctionAssertions:3,foreignTokenRetainedAssertion:true,fixtureNameInventoryUnchanged:true,preexistingMatchingNames:before.names.length,scope:'Synthetic name inventory only; not ownership or complete cleanup proof'},null,2));
+        '@ | node - *>&1 | Tee-Object -FilePath "$evidence/r2d-outcomes.log"
+        if ($LASTEXITCODE -ne 0) { throw 'R2d evidence checks failed' }
+    - name: Mandatory real Windows file-symlink security test
+      id: privileged
+      timeout-minutes: 10
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json --outputFile.json="$evidence/symlink.json" *>&1 | Tee-Object -FilePath "$evidence/symlink.log"
+        if ($LASTEXITCODE -ne 0) { throw 'Real symlink test failed' }
+        node tests-privileged/assertVitestResult.mjs "$evidence/symlink.json" *>&1 | Tee-Object -Append -FilePath "$evidence/symlink.log"
+        if ($LASTEXITCODE -ne 0) { throw 'Real symlink test was not confirmed' }
+    - name: Verify dependency inputs remain unchanged
+      if: ${{ always() }}
+      run: |
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Final lock check failed' }
+        git diff --exit-code -- package.json package-lock.json
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-windows-recovery
+        path: ${{ runner.temp }}/chatgpt-validation
+        if-no-files-found: error
+        retention-days: 90
+  application-gate:
+    if: ${{ always() }}
+    needs:
+    - identity
+    - typecheck
+    - application-regression
+    - database-integrity
+    - windows-components
+    - windows-recovery
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+    - name: Require every application job
+      shell: pwsh
+      env:
+        IDENTITY_RESULT: ${{ needs.identity.result }}
+        TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+        REGRESSION_RESULT: ${{ needs.application-regression.result }}
+        DATABASE_RESULT: ${{ needs.database-integrity.result }}
+        COMPONENTS_RESULT: ${{ needs.windows-components.result }}
+        RECOVERY_RESULT: ${{ needs.windows-recovery.result }}
+      run: |
+        $results = @($env:IDENTITY_RESULT, $env:TYPECHECK_RESULT, $env:REGRESSION_RESULT, $env:DATABASE_RESULT, $env:COMPONENTS_RESULT, $env:RECOVERY_RESULT)
+        "Application-only gate: $($results -join ', ')" >> $env:GITHUB_STEP_SUMMARY
+        'G1, native runtime, packaging, installer and pilot delivery are NOT qualified by this workflow.' >> $env:GITHUB_STEP_SUMMARY
+        if (@($results | Where-Object { $_ -cne 'success' }).Count -ne 0) { throw 'Application gate not satisfied' }
