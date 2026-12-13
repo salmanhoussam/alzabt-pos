@@ -55,7 +55,7 @@ function evaluate(report,inventory,manifest){
 }
 module.exports={evaluate,allowed};
 if(require.main===module){
- assert.equal(process.env.GITHUB_REF,'refs/heads/experiment/integration-04d3-windows-checks-20261213');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/experiment/integration-04d4-cumulative-20261213');
  assert.equal(process.env.GITHUB_REPOSITORY,'salmanhoussam/alzabt-pos');
  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
  const read=p=>fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'');

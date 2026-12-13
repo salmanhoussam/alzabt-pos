@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: EXPERIMENT 04D3 - Windows privacy and containment - NOT release qualified
+name: EXPERIMENT 04D4 - Cumulative synthetic harness - NOT release qualified
 'on':
   push:
     branches:
-    - experiment/integration-04d3-windows-checks-20261213
+    - experiment/integration-04d4-cumulative-20261213
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d4-cumulative-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -201,7 +201,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d4-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
         $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
         if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
         $env:PHONE_PRIVACY_BROWSER = $edge
@@ -223,7 +223,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d4-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
         if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
         pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 -NodeExecutable $env:ALZABT_CI_NODE -ExpectedNodeVersion $env:NODE_VERSION *>&1 | Tee-Object -FilePath evidence/d3-containment.log
         $rc = $LASTEXITCODE
@@ -234,6 +234,35 @@ jobs:
           if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "Containment evidence mismatch: $expected" }
         }
         'D3 containment: 3/3 required markers; no installer or application launched.' >> $env:GITHUB_STEP_SUMMARY
+    - name: D4 E2E safety harness (synthetic only)
+      id: d4-harness
+      if: ${{ !cancelled() && steps.focused-win.outcome == 'success' }}
+      shell: pwsh
+      timeout-minutes: 10
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d4-cumulative-20261213') { throw 'Wrong D4 runner or branch' }
+        $inputs = [ordered]@{
+          'e2e/dialog-harness-selftest.mjs' = '0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2'
+          'e2e/_dialogs.mjs' = 'e4d3fc20e0f3337e92458264ec0af62fd0966f1e'
+          'e2e/_owned.mjs' = '47820da26e768295ee688a61d49d11b747da125e'
+        }
+        foreach ($path in $inputs.Keys) {
+          $blob = (git hash-object -- $path).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$path]) { throw "D4 input mismatch: $path" }
+        }
+        $inputs | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d4-inputs.json
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        & $env:ALZABT_CI_NODE e2e/dialog-harness-selftest.mjs *>&1 | Tee-Object -FilePath evidence/d4-harness.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d4-harness.exit.txt
+        if ($rc -ne 0) { throw 'Harness failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d4-harness.log)
+        $passed = @($rows | Where-Object { $_ -match '^• PASS ' })
+        if ($passed.Count -ne 19 -or @($rows | Where-Object { $_ -ceq 'E2E SAFETY HARNESS SELF-TEST PASSED — 19 checks' }).Count -ne 1) { throw 'Incomplete harness evidence' }
+        if (@($rows | Where-Object { $_ -match '^SKIP|ASSERTION FAILED|^\[cleanup\] left alone' }).Count -ne 0) { throw 'Unresolved harness evidence' }
+        [ordered]@{scope='SYNTHETIC HARNESS ONLY';passed=19;failed=0;skipped=0;qualification='NOT-APPROVED';commit=$env:GITHUB_SHA} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d4-harness-result.json
+        'D4-R2: 19/19 original checks; no application or installer launched.' >> $env:GITHUB_STEP_SUMMARY
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:

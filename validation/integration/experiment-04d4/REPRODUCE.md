@@ -1,0 +1,2 @@
+# REPRODUCE
+Compare candidate against bdb5ed6e67ed471cd39c0835f6d3c8aab59138ee. Review isolated run 49142444825. Trigger only experiment/integration-04d4-cumulative-20261213. Verify all existing jobs and mandatory D4 step in service-win, original 19 PASS markers, exact final count, zero exit, no skips or unresolved cleanup. Check experiment-win/d4-inputs.json, d4-harness.log, d4-harness.exit.txt and d4-harness-result.json. Confirm strict application evidence retains seven unresolved named skips and no release qualification. Check SHA256SUMS on LF source bytes.
