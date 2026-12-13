@@ -1,0 +1,93 @@
+# Temporary service-only experiment. Not a release or cumulative gate.
+name: Alzabt POS - Stage 04C service pilot
+'on':
+  push:
+    branches:
+    - experiment/integration-04c-currency-20261213
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: alzabt-service-pilot-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: 22.23.4
+  SERVICE_ID: currency-reporting
+  PILOT_BASE: 719c231f5007a4476f2da42a88dad8857d83799c
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  service-pilot:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Bind exact source and select service from manifest
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04c-currency-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong pilot source or runner' }
+        $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong checkout' }
+        $parent = (git rev-parse HEAD^).Trim(); if ($LASTEXITCODE -ne 0 -or $parent -cne $env:PILOT_BASE) { throw 'Wrong pilot parent' }
+        $changes = @(git diff --name-only $env:PILOT_BASE HEAD); if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 1 -or $changes[0] -cne '.github/workflows/integration-04c-service-pilot.yml') { throw 'Unexpected pilot changes' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Missing tree' }
+        $node = (node --version).Trim(); if ($LASTEXITCODE -ne 0 -or $node -cne ('v'+$env:NODE_VERSION)) { throw 'Node version mismatch' }
+        $manifest = Get-Content -Raw -LiteralPath 'validation/integration/services/manifest.json' | ConvertFrom-Json
+        $tracked = @(git ls-files tests | Where-Object { $_ -match '\.test\.ts$' }); if ($LASTEXITCODE -ne 0 -or $tracked.Count -ne 299) { throw 'Tracked inventory mismatch' }
+        if ($manifest.schema -ne 1 -or @($manifest.groups).Count -ne 12) { throw 'Invalid manifest' }
+        $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($g in $manifest.groups) {
+          if (!$ids.Add([string]$g.id) -or @($g.files).Count -eq 0) { throw 'Duplicate or empty service' }
+          foreach ($f in $g.files) {
+            if ($f -cnotin $tracked -or !$seen.Add([string]$f) -or !(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Invalid or duplicated mapped file: $f" }
+          }
+        }
+        if ($seen.Count -ne $tracked.Count) { throw 'Incomplete service mapping' }
+        $group = @($manifest.groups | Where-Object { $_.id -ceq $env:SERVICE_ID })
+        if ($group.Count -ne 1 -or @($group[0].files).Count -ne 12) { throw 'Unexpected pilot selection' }
+        $group[0].files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        [ordered]@{scope='SERVICE-PILOT-ONLY'; qualification='NOT-EVALUATED'; head=$head; tree=$tree; parent=$parent; service=$env:SERVICE_ID; files=@($group[0].files); node=$node; runId=$env:GITHUB_RUN_ID} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/identity.json
+    - name: Install reviewed dependencies once and run only selected service
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $files = @(Get-Content -LiteralPath evidence/expected-files.txt)
+        $report = Join-Path $PWD 'evidence/service.json'
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/service.log
+        $testExit = $LASTEXITCODE
+        $timer.Stop()
+        $testExit | Set-Content evidence/service.exit.txt
+        $timer.Elapsed.TotalSeconds | Set-Content evidence/service-seconds.txt
+        node validation/integration/check-report.cjs evidence/service.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        $checkExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Strict service evidence failed' }
+        $r = Get-Content -LiteralPath evidence/service.json -Raw | ConvertFrom-Json
+        if ($r.numTotalTests -ne 157 -or $r.numPassedTests -ne 157) { throw 'Pilot historical count mismatch' }
+        git diff --exit-code; if ($LASTEXITCODE -ne 0) { throw 'Tracked source changed' }
+        "Service pilot only: $($env:SERVICE_ID), 12 files, 157 passed; $($timer.Elapsed.TotalSeconds) seconds. Not cumulative qualification." | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-04c-currency-pilot
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
