@@ -1,0 +1,2 @@
+# HANDOFF
+D4-R2 collects the E2E safety harness separately before any application journeys. Base bdb5ed6e67ed471cd39c0835f6d3c8aab59138ee. One Windows job, no npm installation, 19 required original checks. Preserve D3 and official integration. After success, admit the harness as a mandatory service-win step in a separate patch and run cumulative CI at an agreed checkpoint. Historical installed E2E, ISO-1 and OCR are not admitted by this result.

@@ -1,0 +1,2 @@
+# REPRODUCE
+Inspect exact commit and compare to bdb5ed6e67ed471cd39c0835f6d3c8aab59138ee. Check workflow .github/workflows/experiment-04d4-harness.yml and the three pinned source blobs. On isolated GitHub-hosted Windows-2022, use the workflow's exact identity and Node admission steps, then run the unmodified harness. Review identity.json, harness.log, harness.exit.txt and result.json. Require 19 explicit passes and exact final marker, no skip or unresolved cleanup. Do not execute on a shop machine. This is a newly specified hosted procedure, not a claim of prior execution.

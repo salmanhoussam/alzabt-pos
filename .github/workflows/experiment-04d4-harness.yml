@@ -1,0 +1,84 @@
+name: EXPERIMENT 04D4-R2 - E2E harness only - NOT release qualified
+'on':
+  push:
+    branches:
+      - experiment/integration-04d4-harness-20261213
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: alzabt-d4-harness-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: '22.23.4'
+jobs:
+  harness-windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Verify exact synthetic harness inputs
+        shell: pwsh
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d4-harness-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong experiment context' }
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Source mismatch' }
+          $parent = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $parent -cne 'bdb5ed6e67ed471cd39c0835f6d3c8aab59138ee') { throw 'Wrong parent' }
+          $changes = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 6) { throw 'Unexpected scope' }
+          foreach ($p in $changes) {
+            if ($p -cne '.github/workflows/experiment-04d4-harness.yml' -and !$p.StartsWith('validation/integration/experiment-04d4/')) { throw "Unexpected changed path: $p" }
+          }
+          $inputs = [ordered]@{
+            'e2e/dialog-harness-selftest.mjs' = '0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2'
+            'e2e/_dialogs.mjs' = 'e4d3fc20e0f3337e92458264ec0af62fd0966f1e'
+            'e2e/_owned.mjs' = '47820da26e768295ee688a61d49d11b747da125e'
+          }
+          foreach ($p in $inputs.Keys) {
+            $blob = (git hash-object -- $p).Trim()
+            if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$p]) { throw "Input mismatch: $p" }
+          }
+          $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe") -ErrorAction Stop).ProviderPath
+          $actual = @(& $node -p 'process.execPath')
+          if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -ine $node) { throw 'Node identity mismatch' }
+          $version = @(& $node --version)
+          if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+          $hash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          [ordered]@{commit=$head;parent=$parent;tree=(git rev-parse 'HEAD^{tree}');runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=$node;version=$version[0];nodeSha256=$hash;inputs=$inputs} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/identity.json
+          "ALZABT_CI_NODE=$node" >> $env:GITHUB_ENV
+          "ALZABT_CI_NODE_SHA256=$hash" >> $env:GITHUB_ENV
+      - name: Run unchanged E2E safety harness
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+          & $env:ALZABT_CI_NODE e2e/dialog-harness-selftest.mjs *>&1 | Tee-Object -FilePath evidence/harness.log
+          $rc = $LASTEXITCODE
+          $rc | Set-Content evidence/harness.exit.txt
+          if ($rc -ne 0) { throw 'Harness failed' }
+          $rows = @(Get-Content -LiteralPath evidence/harness.log)
+          $passed = @($rows | Where-Object { $_ -match '^• PASS ' })
+          if ($passed.Count -ne 19 -or @($rows | Where-Object { $_ -ceq 'E2E SAFETY HARNESS SELF-TEST PASSED — 19 checks' }).Count -ne 1) { throw 'Incomplete harness evidence' }
+          if (@($rows | Where-Object { $_ -match '^SKIP|ASSERTION FAILED|^\[cleanup\] left alone' }).Count -ne 0) { throw 'Unresolved harness evidence' }
+          [ordered]@{scope='SYNTHETIC HARNESS ONLY';passed=19;failed=0;skipped=0;qualification='NOT-APPROVED';commit=$env:GITHUB_SHA} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/result.json
+          'D4-R2: 19/19 original checks; no application or installer launched.' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: experiment-d4-harness
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
