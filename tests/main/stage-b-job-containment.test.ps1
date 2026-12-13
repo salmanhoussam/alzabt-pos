@@ -1,15 +1,24 @@
+param([string]$NodeExecutable, [string]$ExpectedNodeVersion)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Add-Type -Path (Join-Path $repo 'scripts\stage-b-job-containment.cs')
-# Resolve the real Node binary, not merely a command entry or shim.
-$command = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+# CI passes one pinned executable; standalone use resolves exactly one command.
+if ($NodeExecutable) {
+  $command = (Resolve-Path -LiteralPath $NodeExecutable -ErrorAction Stop).ProviderPath
+} else {
+  $command = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+}
 $resolved = @(& $command -p 'process.execPath')
 if ($LASTEXITCODE -ne 0 -or $resolved.Count -ne 1) { throw 'Node executable resolution failed' }
 $exe = (Resolve-Path -LiteralPath ([string]$resolved[0]) -ErrorAction Stop).ProviderPath
+if ($NodeExecutable -and $exe -ine $command) { throw 'Pinned Node executable identity mismatch' }
+$version = @(& $exe --version)
+if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1) { throw 'Node version probe failed' }
+if ($ExpectedNodeVersion -and $version[0] -cne "v$ExpectedNodeVersion") { throw 'Pinned Node version mismatch' }
 $fixture = (Resolve-Path -LiteralPath (Join-Path $repo 'tests\main\stage-b-job-fixture.cjs') -ErrorAction Stop).ProviderPath
 if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'Native fixture input missing' }
-Write-Output "CONTAINMENT_INPUT: command=$command; executable=$exe; fixture=$fixture; node=$(& $exe --version); pwsh=$($PSVersionTable.PSVersion)"
+Write-Output "CONTAINMENT_INPUT: command=$command; executable=$exe; fixture=$fixture; node=$($version[0]); pwsh=$($PSVersionTable.PSVersion)"
 $minimal = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
 $minimal.Add('SystemRoot', $env:SystemRoot)
 $minimal.Add('WINDIR', $env:SystemRoot)

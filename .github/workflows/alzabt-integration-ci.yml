@@ -151,6 +151,27 @@ jobs:
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: ${{ env.NODE_VERSION }}
+    - name: Select one approved Windows Node runtime
+      id: node-runtime
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        $candidate = Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe"
+        $node = (Resolve-Path -LiteralPath $candidate -ErrorAction Stop).ProviderPath
+        if (!(Test-Path -LiteralPath $node -PathType Leaf)) { throw 'Approved Node binary missing' }
+        $actual = @(& $node -p 'process.execPath')
+        if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or (Resolve-Path -LiteralPath $actual[0]).ProviderPath -ine $node) { throw 'Node executable identity mismatch' }
+        $version = @(& $node --version)
+        if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'Approved Node npm CLI missing' }
+        $hash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        [ordered]@{node=$node;version=$version[0];sha256=$hash;npm=$npm;commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d3-node-runtime.json
+        "ALZABT_CI_NODE=$node" >> $env:GITHUB_ENV
+        "ALZABT_CI_NODE_SHA256=$hash" >> $env:GITHUB_ENV
+        "ALZABT_CI_NPM=$npm" >> $env:GITHUB_ENV
+        (Split-Path -Parent $node) >> $env:GITHUB_PATH
     - name: Run selected synthetic service tests
       id: focused-win
       shell: pwsh
@@ -158,8 +179,8 @@ jobs:
         $ErrorActionPreference = 'Stop'
         if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
         if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
-        New-Item -ItemType Directory -Path evidence | Out-Null
-        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        & $env:ALZABT_CI_NODE $env:ALZABT_CI_NPM ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
         if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
         git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
         $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
@@ -168,9 +189,9 @@ jobs:
         foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
         $files | Set-Content -Encoding utf8 evidence/expected-files.txt
         $report = Join-Path $PWD 'evidence/full.json'
-        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        & $env:ALZABT_CI_NODE node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
         if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
-        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        & $env:ALZABT_CI_NODE validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
         if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
         "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
     - name: D3 phone artifact privacy (synthetic Edge)
@@ -184,8 +205,9 @@ jobs:
         $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
         if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
         $env:PHONE_PRIVACY_BROWSER = $edge
-        [ordered]@{scope='SYNTHETIC ONLY'; browser=$edge; browserVersion=(Get-Item -LiteralPath $edge).VersionInfo.ProductVersion; browserSha256=(Get-FileHash -LiteralPath $edge -Algorithm SHA256).Hash.ToLowerInvariant(); node=(node --version); powershell=$PSVersionTable.PSVersion.ToString(); commit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d3-environment.json
-        node --test --test-reporter=tap e2e/phone-artifact-privacy.test.mjs *>&1 | Tee-Object -FilePath evidence/d3-phone-privacy.log
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        [ordered]@{scope='SYNTHETIC ONLY'; browser=$edge; browserVersion=(Get-Item -LiteralPath $edge).VersionInfo.ProductVersion; browserSha256=(Get-FileHash -LiteralPath $edge -Algorithm SHA256).Hash.ToLowerInvariant(); node=(& $env:ALZABT_CI_NODE --version); nodeExecutable=$env:ALZABT_CI_NODE; nodeSha256=$env:ALZABT_CI_NODE_SHA256; powershell=$PSVersionTable.PSVersion.ToString(); commit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d3-environment.json
+        & $env:ALZABT_CI_NODE --test --test-reporter=tap e2e/phone-artifact-privacy.test.mjs *>&1 | Tee-Object -FilePath evidence/d3-phone-privacy.log
         $rc = $LASTEXITCODE
         $rc | Set-Content evidence/d3-phone-privacy.exit.txt
         if ($rc -ne 0) { throw 'Privacy test execution failed' }
@@ -202,7 +224,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213') { throw 'Wrong D3 runner or branch' }
-        pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 *>&1 | Tee-Object -FilePath evidence/d3-containment.log
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 -NodeExecutable $env:ALZABT_CI_NODE -ExpectedNodeVersion $env:NODE_VERSION *>&1 | Tee-Object -FilePath evidence/d3-containment.log
         $rc = $LASTEXITCODE
         $rc | Set-Content evidence/d3-containment.exit.txt
         if ($rc -ne 0) { throw 'Containment execution failed' }
