@@ -1,0 +1,2 @@
+# REPRODUCE
+Run dedicated branch experiment/integration-04d5d-demo-20261213 on hosted Windows, exact parent 3935ad05e7fa828fc0d6dbc4daab555cfb623862, pinned Node and lock, five selected files, existing strict checker. Review identity.json, full.json, full.log and check.log. Require all selected files and new D journey, zero failed/skipped. Verify the test compares merchant file hashes before reopening, rather than comparing after normal database activity. No actual installer or native codec evidence.

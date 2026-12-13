@@ -1,0 +1,76 @@
+name: EXPERIMENT D5-D - ephemeral Demo service journey - NOT installed E2E
+'on':
+  push:
+    branches: [experiment/integration-04d5d-demo-20261213]
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: d5d-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: '22.23.4'
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  demo-service:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Verify checkpoint and run focused service tests
+        shell: pwsh
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d5d-demo-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong runner or branch' }
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Source identity mismatch' }
+          $parent = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '3935ad05e7fa828fc0d6dbc4daab555cfb623862') { throw 'Wrong checkpoint' }
+          $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe") -ErrorAction Stop).ProviderPath
+          $actual = @(& $node -p 'process.execPath')
+          if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -ine $node) { throw 'Node identity mismatch' }
+          $version = @(& $node --version)
+          if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+          $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+          if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'Missing approved npm CLI' }
+          $env:PATH = (Split-Path -Parent $node) + ';' + $env:PATH
+          $hash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+          [ordered]@{scope='SERVICE ONLY';commit=$head;parent=$parent;node=$node;version=$version[0];nodeSha256=$hash;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+          & $node $npm ci *>&1 | Tee-Object evidence/npm-ci.log
+          if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+          if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw 'Node identity changed' }
+          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock changed' }
+          git diff --exit-code -- package.json package-lock.json
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+          $files = @(
+            'tests/application/d5DemoJourney.test.ts'
+            'tests/main/ephemeralDemo.test.ts'
+            'tests/main/demoPolicy.test.ts'
+            'tests/main/demoLifecycle.test.ts'
+            'tests/main/demoProfileLedger.test.ts'
+          )
+          $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+          & $node node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=evidence/full.json *>&1 | Tee-Object evidence/full.log
+          if ($LASTEXITCODE -ne 0) { throw 'Focused tests failed' }
+          & $node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+          if ($LASTEXITCODE -ne 0) { throw 'Strict report rejected' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: experiment-d5d-demo
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
