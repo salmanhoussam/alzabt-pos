@@ -37,7 +37,7 @@ jobs:
           $head = (git rev-parse HEAD).Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Source identity mismatch' }
           $parent = (git rev-parse HEAD^).Trim()
-          if ($LASTEXITCODE -ne 0 -or $parent -cne '31b01a84d5377ac1d34369c2a321809462fe3ec8') { throw 'Wrong checkpoint' }
+          if ($LASTEXITCODE -ne 0 -or $parent -cne 'e8930fd99748d97eb08b27d51be9b4a66c381823') { throw 'Wrong checkpoint' }
           $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe") -ErrorAction Stop).ProviderPath
           $actual = @(& $node -p 'process.execPath')
           if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -ine $node) { throw 'Node identity mismatch' }
@@ -79,71 +79,7 @@ jobs:
           $rc | Set-Content evidence/restore-hold.exit.txt
           if ($rc -ne 0) { throw 'Restore hold control failed' }
           $log = Get-Content -Raw evidence/restore-hold.tap
-          foreach ($line in @('(?m)^ok 1 - Early Access refuses restore replay and preserves an existing restore directory\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^ok 2 - Early Access preserves backup export but refuses both restore actions before delegation\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# tests 2\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# pass 2\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# fail 0\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# cancelled 0\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# skipped 0\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-,'(?m)^# todo 0\s*
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: experiment-d6b-restore-hold
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
-)) {
+          foreach ($line in @('(?m)^ok 1 - Early Access refuses restore replay and preserves an existing restore directory\s*$','(?m)^ok 2 - Early Access preserves backup export but refuses both restore actions before delegation\s*$','(?m)^# tests 2\s*$','(?m)^# pass 2\s*$','(?m)^# fail 0\s*$','(?m)^# cancelled 0\s*$','(?m)^# skipped 0\s*$','(?m)^# todo 0\s*$')) {
             if ([regex]::Matches($log,$line).Count -ne 1) { throw "Unexpected TAP result: $line" }
           }
           if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw 'Node identity changed' }
