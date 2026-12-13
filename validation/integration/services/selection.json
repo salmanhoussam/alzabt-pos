@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "services": [
+    "currency-reporting",
+    "shared-ui"
+  ]
+}

@@ -1,0 +1,120 @@
+# Experimental service loop; no cumulative qualification, installer or Electron launch.
+name: Alzabt POS - Stage 04C multi-service loop
+'on':
+  push:
+    branches:
+    - experiment/integration-04c-services-20261213
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: alzabt-service-loop-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: 22.23.4
+  PILOT_BASE: 719c231f5007a4476f2da42a88dad8857d83799c
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  service-loop:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Bind source, verify manifest and select exact service files
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04c-services-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong pilot source or runner' }
+        $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong checkout' }
+        git merge-base --is-ancestor $env:PILOT_BASE HEAD; if ($LASTEXITCODE -ne 0) { throw 'Pilot ancestry mismatch' }
+        $changes = @(git diff --name-only $env:PILOT_BASE HEAD); if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 2 -or '.github/workflows/integration-04c-services.yml' -cnotin $changes -or 'validation/integration/services/selection.json' -cnotin $changes) { throw 'Unexpected pilot changes' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Missing tree' }
+        $node = (node --version).Trim(); if ($LASTEXITCODE -ne 0 -or $node -cne ('v'+$env:NODE_VERSION)) { throw 'Node version mismatch' }
+        $manifest = Get-Content -Raw -LiteralPath 'validation/integration/services/manifest.json' | ConvertFrom-Json
+        $selection = Get-Content -Raw -LiteralPath 'validation/integration/services/selection.json' | ConvertFrom-Json
+        $tracked = @(git ls-files tests | Where-Object { $_ -match '\.test\.ts$' }); if ($LASTEXITCODE -ne 0 -or $tracked.Count -eq 0) { throw 'Tracked inventory unavailable' }
+        if ($manifest.schema -ne 1 -or @($manifest.groups).Count -ne 12 -or $selection.schema -ne 1 -or $selection.services -isnot [array]) { throw 'Invalid manifest or selection schema' }
+        $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($g in $manifest.groups) {
+          if ($g.id -isnot [string] -or $g.id -cnotmatch '^[a-z0-9-]+$' -or !$ids.Add($g.id) -or @($g.files).Count -eq 0) { throw 'Invalid, duplicate or empty service' }
+          foreach ($f in $g.files) {
+            if ($f -isnot [string] -or $f -cnotin $tracked -or !$seen.Add($f) -or !(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Invalid or duplicated mapped file: $f" }
+          }
+        }
+        if ($seen.Count -ne $tracked.Count) { throw 'Incomplete service mapping' }
+        function Select-Groups([object[]]$Requested) {
+          if ($Requested.Count -eq 0) { throw 'Empty selection' }
+          $picked = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+          foreach ($id in $Requested) {
+            if ($id -isnot [string] -or !$ids.Contains($id) -or !$picked.Add($id)) { throw 'Unknown, non-string or duplicate selected service' }
+          }
+          foreach ($g in $manifest.groups) { if ($picked.Contains($g.id)) { $g } }
+        }
+        # Prove exact selection and fail-closed rejection before dependencies are installed.
+        $all = @(Select-Groups @($manifest.groups.id))
+        if ($all.Count -ne 12) { throw 'All-service selector failed' }
+        $single = @(Select-Groups @('currency-reporting'))
+        if ($single.Count -ne 1 -or $single[0].id -cne 'currency-reporting') { throw 'Single-service selector failed' }
+        function Assert-Refused([object[]]$Requested) {
+          $refused = $false
+          try { $null = @(Select-Groups $Requested) } catch { $refused = $true }
+          if (!$refused) { throw 'Invalid selector unexpectedly accepted' }
+        }
+        Assert-Refused @()
+        Assert-Refused @('unknown-service')
+        Assert-Refused @('currency-reporting','currency-reporting')
+        Assert-Refused @('CURRENCY-REPORTING')
+        Assert-Refused @(123)
+        'Selector controls: 7/7 passed' | Tee-Object evidence/selector-controls.log
+        $groups = @(Select-Groups $selection.services)
+        $files = @($groups | ForEach-Object { $_.files })
+        if ($files.Count -eq 0) { throw 'Empty selected inventory' }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        [ordered]@{schema=1; classification=$manifest.classification; groups=$groups} | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/selected-manifest.json
+        [ordered]@{scope='SERVICE-LOOP-ONLY'; qualification='NOT-EVALUATED'; head=$head; tree=$tree; base=$env:PILOT_BASE; services=@($groups.id); files=$files; node=$node; runId=$env:GITHUB_RUN_ID} | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/identity.json
+    - name: Install reviewed dependencies once and execute selected union
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $files = @(Get-Content -LiteralPath evidence/expected-files.txt)
+        $report = Join-Path $PWD 'evidence/service.json'
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/service.log
+        $testExit = $LASTEXITCODE
+        $timer.Stop()
+        $testExit | Set-Content evidence/service.exit.txt
+        $timer.Elapsed.TotalSeconds | Set-Content evidence/service-seconds.txt
+        node validation/integration/check-report.cjs evidence/service.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        $checkExit = $LASTEXITCODE
+        node validation/integration/services/summarize.cjs evidence/service.json evidence/expected-files.txt evidence/selected-manifest.json evidence/service-report.json evidence/service-report.md *>&1 | Tee-Object evidence/service-report.log
+        $summaryExit = $LASTEXITCODE
+        if (Test-Path -LiteralPath evidence/service-report.md -PathType Leaf) { Get-Content -LiteralPath evidence/service-report.md -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+        "Selected service loop only. Test seconds: $($timer.Elapsed.TotalSeconds). No cumulative qualification." | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+        git diff --exit-code; $diffExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 0 -or $summaryExit -ne 0 -or $diffExit -ne 0) { throw 'Strict service loop evidence failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-04c-selected-services
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
