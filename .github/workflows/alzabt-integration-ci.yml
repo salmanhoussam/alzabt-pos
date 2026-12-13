@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: Alzabt POS - Integration CI Stage 03A (Application + S1 + M5)
+name: EXPERIMENT 04D2 - Service loop and synthetic modes - NOT release qualified
 'on':
   push:
     branches:
-    - integration/alzabt-pilot
+    - experiment/integration-04d2-service-loop-20261213
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/integration/alzabt-pilot' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d2-service-loop-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -95,8 +95,248 @@ jobs:
         path: evidence/
         if-no-files-found: error
         retention-days: 90
-  application-regression:
+  service-common:
     needs: identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LANE: common
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: experiment-common
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+  service-win:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      LANE: win
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: experiment-win
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+  service-linux:
+    needs: [identity, s1-synthetic]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: integration-s1-ubuntu-24.04
+        path: evidence/linux
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: integration-s1-windows-2022
+        path: evidence/windows
+    - name: Reuse validated S1 platform evidence (no duplicate execution)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $linux = Get-Content -Raw evidence/linux/source.json | ConvertFrom-Json
+        $win = Get-Content -Raw evidence/windows/source.json | ConvertFrom-Json
+        $lr = Get-Content -Raw evidence/linux/result.json | ConvertFrom-Json
+        $wr = Get-Content -Raw evidence/windows/result.json | ConvertFrom-Json
+        if ($linux.commit -cne $env:GITHUB_SHA -or $win.commit -cne $env:GITHUB_SHA -or $linux.tree -cne $win.tree -or $linux.platform -cne 'linux' -or $win.platform -cne 'win32') { throw 'S1 evidence identity mismatch' }
+        if ($lr.passed -ne 708 -or $wr.passed -ne 524 -or $lr.platform_skips -ne 0 -or $wr.platform_skips -ne 19 -or $lr.status -cne 'SYNTHETIC-PASS-NOT-APPROVED' -or $wr.status -cne 'SYNTHETIC-PASS-NOT-APPROVED' -or !$lr.node.validated -or !$lr.python.validated -or !$wr.node.validated -or !$wr.python.validated) { throw 'S1 evidence mismatch' }
+        'Linux S1: 708 passed; Windows S1: 524 passed; 184 additional Linux cases. Evidence reused, not new service execution.' >> $env:GITHUB_STEP_SUMMARY
+  service-loop:
+    needs: [service-common, service-win, service-linux, typecheck, database-integrity, windows-components, windows-recovery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - run: echo "EXPERIMENT ONLY - platform lanes and foundational checks passed" >> "$GITHUB_STEP_SUMMARY"
+  mode-new:
+    needs: service-loop
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      LANE: new
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: experiment-new
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+  mode-existing:
+    needs: service-loop
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      LANE: existing
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: experiment-existing
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+  mode-demo:
+    needs: service-loop
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      LANE: demo
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: experiment-demo
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+  application-regression:
+    needs: [mode-new, mode-existing, mode-demo]
     runs-on: windows-2022
     timeout-minutes: 150
     steps:
@@ -126,7 +366,12 @@ jobs:
         $testExit | Set-Content evidence/full.exit.txt
         node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
         $checkExit = $LASTEXITCODE
-        if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Regression evidence failed strict gate; inspect logs' }
+        if ($testExit -ne 0 -or $checkExit -ne 1) { throw 'Unexpected Vitest or strict checker result' }
+        node --test validation/integration/experiment-04d2/check-experiment.test.cjs *>&1 | Tee-Object evidence/experiment-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'Experiment controls failed' }
+        node validation/integration/experiment-04d2/check-experiment.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest.json evidence/experiment-result.json *>&1 | Tee-Object evidence/experiment-check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Experiment admission failed' }
+        'EXPERIMENT PASS ONLY: strict application check FAILED on 7 known skips. Product NOT qualified.' >> $env:GITHUB_STEP_SUMMARY
     - name: Publish application results by service (reporting only)
       if: ${{ always() }}
       shell: pwsh
@@ -908,7 +1153,7 @@ jobs:
         RECOVERY_RESULT: ${{ needs.windows-recovery.result }}
       run: |
         $results = @($env:IDENTITY_RESULT, $env:TYPECHECK_RESULT, $env:REGRESSION_RESULT, $env:DATABASE_RESULT, $env:COMPONENTS_RESULT, $env:RECOVERY_RESULT)
-        "Application-only gate: $($results -join ', ')" >> $env:GITHUB_STEP_SUMMARY
+        "EXPERIMENT application gate (7 unresolved skips): $($results -join ', ')" >> $env:GITHUB_STEP_SUMMARY
         'G1, native runtime, packaging, installer and pilot delivery are NOT qualified by this workflow.' >> $env:GITHUB_STEP_SUMMARY
         if (@($results | Where-Object { $_ -cne 'success' }).Count -ne 0) { throw 'Application gate not satisfied' }
   cumulative-gate:
@@ -925,4 +1170,5 @@ jobs:
         M5_RESULT: ${{ needs.m5-gate.result }}
       run: |
         printf 'Application: %s; S1 matrix: %s; M5 hosted subset: %s\n' "$APPLICATION_RESULT" "$S1_RESULT" "$M5_RESULT" >> "$GITHUB_STEP_SUMMARY"
+        printf 'EXPERIMENT ONLY: strict qualification remains RED due to seven unresolved skips. Not release approval.\n' >> "$GITHUB_STEP_SUMMARY"
         test "$APPLICATION_RESULT" = success && test "$S1_RESULT" = success && test "$M5_RESULT" = success

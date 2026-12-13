@@ -1,0 +1,31 @@
+{
+  "common": [
+    "tests/application/currencyP1Mismatch.test.ts",
+    "tests/application/dailyMoney.test.ts",
+    "tests/application/dailyMoneyDate.test.ts",
+    "tests/domain/amountInWords.test.ts",
+    "tests/domain/businessDayAndReport.test.ts",
+    "tests/domain/lbpDisplay.test.ts",
+    "tests/domain/money.test.ts",
+    "tests/domain/quantity.test.ts",
+    "tests/main/currencyP1Lbp.test.ts",
+    "tests/main/lbpSettingsIpc.test.ts",
+    "tests/main/statementDocument.test.ts",
+    "tests/renderer/currencyP1Paid.test.ts"
+  ],
+  "win": [
+    "tests/main/autoStart.test.ts",
+    "tests/main/earlyAccessProfileAdmission.test.ts"
+  ],
+  "new": [
+    "tests/application/ownerEnrollment.test.ts"
+  ],
+  "existing": [
+    "tests/application/pinWorkParity.test.ts",
+    "tests/main/entryState.history.test.ts"
+  ],
+  "demo": [
+    "tests/main/demoPolicy.test.ts",
+    "tests/main/ephemeralDemo.test.ts"
+  ]
+}
