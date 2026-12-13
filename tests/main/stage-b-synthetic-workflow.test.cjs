@@ -21,7 +21,7 @@ const reviewedSha256 = Object.freeze({
   'chatgpt-windows-validation.yml': '27890cc55ffd0432fdd9fc202058e13d85a0bf411c828188bf30d8b4af327fc5',
   // Reviewed on the integration checkpoint; exact validation workflows, not packaging admission.
   'hussein-app-validation-m5.yml': '775b38d97f5226ce12a55c5b97f26865169f23fe9dab7383efbf3fa507ab2dfe',
-  'alzabt-integration-ci.yml': '1f81631d6489eba36d5d544f394d7de66518926ad154451bb41abe4773227e7a',
+  'alzabt-integration-ci.yml': '850d01fd5a2d08451e0ac73c2018ebbaef30401d4b796bd165fd9e8185f065d4',
 });
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {

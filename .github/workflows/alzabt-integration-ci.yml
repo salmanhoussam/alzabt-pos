@@ -264,6 +264,28 @@ jobs:
       run: |
         node --experimental-sqlite --test tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'chatgpt-validation/worker-isolated.log')
         if ($LASTEXITCODE -ne 0) { throw 'Isolated worker boundary failed' }
+    - name: Historical installer plan and Windows profile checks (no installer execution)
+      if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+      timeout-minutes: 5
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $evidence = Join-Path $env:RUNNER_TEMP 'chatgpt-validation'
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Hosted Windows expected' }
+        $cases = @(
+          @{name='uninstall-plan-ps51'; engine='powershell.exe'; arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File','tests/main/trialTemporaryUninstallPlan.test.ps1')},
+          @{name='user-profile-ps51'; engine='powershell.exe'; arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File','tests/main/trialUserProfile.test.ps1')},
+          @{name='user-profile-pwsh'; engine='pwsh'; arguments=@('-NoProfile','-File','tests/main/trialUserProfile.test.ps1')}
+        )
+        $results = @()
+        foreach ($case in $cases) {
+          $exe = $case.engine
+          $arguments = $case.arguments
+          & $exe @arguments *>&1 | Tee-Object -FilePath (Join-Path $evidence ($case.name + '.log'))
+          $exitCode = $LASTEXITCODE
+          $results += [ordered]@{name=$case.name; engine=$exe; exitCode=$exitCode}
+        }
+        $results | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $evidence 'historical-profile-plan-results.json')
+        if ($results.Count -ne 3 -or @($results | Where-Object { $_.exitCode -ne 0 }).Count -ne 0) { throw 'Historical profile/plan tests failed' }
     - name: Verify dependency inputs remain unchanged
       if: ${{ always() }}
       run: |
