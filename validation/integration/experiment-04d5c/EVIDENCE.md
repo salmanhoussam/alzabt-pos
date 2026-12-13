@@ -1,0 +1,2 @@
+# EVIDENCE
+D4 run 49143495212: 25/25 experimental jobs, seven application skips remain open. B 3bcbdd8e24592b0dfac0005fbb8b8a1e4ca67e9a, run 49151105846 job 151197950814: 90/90 tests, 5/5 files, new B case passed, 14.82s test duration. Artifact 16690914066 experiment-d5b-new-shop, GitHub SHA256 fd7200dc641659d0e0d8b89d780289c21a662e262612ee927964815b170ed3cc; bytes not independently downloaded. C source prepared; CI pending.

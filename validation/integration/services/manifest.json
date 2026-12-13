@@ -372,6 +372,15 @@
         "tests/renderer/welcomeEntry.test.ts",
         "tests/shared/i18n.test.ts"
       ]
+    },
+    {
+      "id": "service-journeys",
+      "label": "Cross-service New / Existing / Demo journeys (service level)",
+      "files": [
+        "tests/application/d5DemoJourney.test.ts",
+        "tests/application/d5ExistingShopJourney.test.ts",
+        "tests/application/d5NewShopJourney.test.ts"
+      ]
     }
   ]
 }

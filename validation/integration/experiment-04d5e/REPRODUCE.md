@@ -1,0 +1,2 @@
+# REPRODUCE
+Compare candidate to 89849ee6c3e6bfc51481913bcefc5db92f7501f6; verify exact three new test blobs and 302-file partition. Run branch experiment/integration-04d5e-cumulative-20261213 on GitHub-hosted CI with original 25 jobs, exact pinned Node and dependencies. Require mode lanes, strict controls, full report expected 4173 passed / 7 named skips, M5 paired comparison with three passing additions and no lost/changed cases. Keep raw evidence and strict red status. Verify actual artifacts and identities after run. No installed result inferred.

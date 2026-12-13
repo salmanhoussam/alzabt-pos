@@ -1,0 +1,2 @@
+# REPRODUCE
+Compare branch experiment/integration-04d5b-new-shop-20261213 to 89849ee6c3e6bfc51481913bcefc5db92f7501f6. Run dedicated workflow on GitHub-hosted Windows 2022 only. Verify exact commit and parent, Node path/version/hash, locked npm dependencies, five expected files, strict zero failed/skipped report. Inspect new journey case by name in full.json, raw full.log and check.log. No installer runtime inferred. No real ledger. Record actual run and artifact digest before admission.

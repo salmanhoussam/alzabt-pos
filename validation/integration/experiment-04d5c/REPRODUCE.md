@@ -1,0 +1,2 @@
+# REPRODUCE
+Compare C to 3bcbdd8e24592b0dfac0005fbb8b8a1e4ca67e9a. Dedicated hosted Windows workflow .github/workflows/experiment-04d5c-existing-shop.yml, exact parent, Node 22.23.4, existing lock and strict report. Check evidence/identity.json, expected-files.txt, full.json, full.log, check.log. Require all five selected files pass, zero skipped or failures, including B and C cases. Inspect actual C assertions for retained profile and second sale. Do not infer installed E2E from service results.

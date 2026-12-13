@@ -21,7 +21,7 @@ const reviewedSha256 = Object.freeze({
   'chatgpt-windows-validation.yml': '27890cc55ffd0432fdd9fc202058e13d85a0bf411c828188bf30d8b4af327fc5',
   // Reviewed on the integration checkpoint; exact validation workflows, not packaging admission.
   'hussein-app-validation-m5.yml': '775b38d97f5226ce12a55c5b97f26865169f23fe9dab7383efbf3fa507ab2dfe',
-  'alzabt-integration-ci.yml': '28e80b239153cbec28eee3fb06e245299e3ef0287e09a56d5b6c6626063ab7dd',
+  'alzabt-integration-ci.yml': '882f7b468ca612ec7ab1aec3f42eddcb6f14108f366adf190551c04c483e47b6',
 });
 
 test('the held workflow uses the isolated creation trigger and no OIDC', () => {
@@ -89,7 +89,7 @@ function assertNoOtherPackagingPush(workflows, chatgptSha256 = reviewedSha256['c
     // Its validation-only push ref is separate from Stage B.
     'chatgpt-windows-validation.yml': ['ChatGPT'],
     'hussein-app-validation-m5.yml': ['hussein/app-validation-m5-20261211'],
-    'alzabt-integration-ci.yml': ['experiment/integration-04d4-cumulative-20261213'],
+    'alzabt-integration-ci.yml': ['experiment/integration-04d5e-cumulative-20261213'],
   };
   const other = Object.keys(workflows).sort();
   const reviewed = ['alzabt-integration-ci.yml', 'chatgpt-windows-validation.yml', 'hussein-app-validation-m5.yml', 'preview-installed-windows.yml', 'trial-installed-windows.yml', 'windows-delivery.yml'].sort();

@@ -1,0 +1,2 @@
+# HANDOFF
+D5-E service collection pending cumulative result. If green, preserve checkpoint and deferred register, including D5 installed journeys, OCR four and ISO-1 three skips, native/runtime and historical E2E. D6 recovery/upgrade requires separate isolated-profile admission; no production or official merge authorized by this result. Temporary pilot workflows retained only on original branches.

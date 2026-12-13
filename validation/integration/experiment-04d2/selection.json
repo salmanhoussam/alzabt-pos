@@ -18,14 +18,17 @@
     "tests/main/earlyAccessProfileAdmission.test.ts"
   ],
   "new": [
-    "tests/application/ownerEnrollment.test.ts"
+    "tests/application/ownerEnrollment.test.ts",
+    "tests/application/d5NewShopJourney.test.ts"
   ],
   "existing": [
     "tests/application/pinWorkParity.test.ts",
-    "tests/main/entryState.history.test.ts"
+    "tests/main/entryState.history.test.ts",
+    "tests/application/d5ExistingShopJourney.test.ts"
   ],
   "demo": [
     "tests/main/demoPolicy.test.ts",
-    "tests/main/ephemeralDemo.test.ts"
+    "tests/main/ephemeralDemo.test.ts",
+    "tests/application/d5DemoJourney.test.ts"
   ]
 }
