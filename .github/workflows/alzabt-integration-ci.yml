@@ -85,6 +85,9 @@ jobs:
     - name: Validate report checker
       shell: pwsh
       run: node --test validation/integration/check-report.test.cjs
+    - name: Validate service reporting
+      shell: pwsh
+      run: node --test validation/integration/services/summarize.test.cjs
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:
@@ -124,6 +127,16 @@ jobs:
         node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
         $checkExit = $LASTEXITCODE
         if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Regression evidence failed strict gate; inspect logs' }
+    - name: Publish application results by service (reporting only)
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (!(Test-Path -LiteralPath evidence -PathType Container)) { New-Item -ItemType Directory -Path evidence | Out-Null }
+        node validation/integration/services/summarize.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest.json evidence/service-report.json evidence/service-report.md *>&1 | Tee-Object evidence/service-report.log
+        $rc = $LASTEXITCODE
+        if (Test-Path -LiteralPath evidence/service-report.md -PathType Leaf) { Get-Content -LiteralPath evidence/service-report.md -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+        if ($rc -ne 0) { throw 'Service report incomplete; original regression verdict remains unchanged' }
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:

@@ -1,0 +1,17 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {summarize,markdown}=require('./summarize.cjs');
+const inv='tests/a.test.ts\ntests/b.test.ts\n';
+const manifest={schema:1,classification:'provisional',groups:[{id:'a',label:'A',files:['tests/a.test.ts']},{id:'b',label:'B',files:['tests/b.test.ts']}]};
+const report=()=>({success:true,numTotalTests:3,numPassedTests:2,numFailedTests:0,numPendingTests:1,numTodoTests:0,testResults:[{name:'C:\\repo\\tests\\a.test.ts',status:'passed',assertionResults:[{fullName:'same',status:'passed'},{fullName:'same',status:'passed'}]},{name:'tests/b.test.ts',status:'passed',assertionResults:[{fullName:'not executed',status:'skipped'}]}]});
+const s=(r=report(),i=inv,m=manifest)=>summarize(r,i,m);
+test('partitions exact files and counts repeated test executions, not unique names',()=>{const r=s();assert.equal(r.files,2);assert.equal(r.groups[0].counts.passed,2);assert.equal(r.groups[1].nonpassing.length,1);assert.equal(r.qualification,'NOT-EVALUATED');assert.match(markdown(r),/Not executed/);});
+test('unmapped tracked file rejected',()=>assert.throws(()=>s(report(),inv+'tests/c.test.ts\n')));
+test('duplicate group mapping rejected',()=>{const m=structuredClone(manifest);m.groups[1].files.push('tests/a.test.ts');assert.throws(()=>s(report(),inv,m));});
+test('unknown mapped file rejected',()=>{const m=structuredClone(manifest);m.groups[1].files=['tests/c.test.ts'];assert.throws(()=>s(report(),inv,m));});
+test('missing report suite rejected',()=>{const r=report();r.testResults.pop();assert.throws(()=>s(r));});
+test('duplicate or unexpected report suite rejected',()=>{const r=report();r.testResults.push(r.testResults[0]);assert.throws(()=>s(r));r.testResults[2]={...r.testResults[0],name:'tests/c.test.ts'};assert.throws(()=>s(r));});
+test('failed assertion stays failed in report, not accepted as pass',()=>{const r=report();r.success=false;r.numPassedTests=1;r.numFailedTests=1;r.testResults[0].status='failed';r.testResults[0].assertionResults[0].status='failed';const o=s(r);assert.equal(o.counts.failed,1);assert.equal(o.groups[0].nonpassingSuites.length,1);assert.equal(o.reportSuccess,false);});
+test('unknown status rejected',()=>{const r=report();r.testResults[0].assertionResults[0].status='unknown';assert.throws(()=>s(r));});
+test('summary counter drift rejected',()=>{const r=report();r.numTotalTests=4;assert.throws(()=>s(r));});
+test('empty suite marked and never reported as passing suite',()=>{const r=report();r.testResults[1].assertionResults=[];r.numTotalTests=2;r.numPendingTests=0;r.success=false;const o=s(r);assert.equal(o.groups[1].nonpassingSuites[0].empty,true);});
