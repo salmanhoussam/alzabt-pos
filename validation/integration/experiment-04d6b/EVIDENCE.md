@@ -1,0 +1,2 @@
+# EVIDENCE
+D5-E 49153511976: 25/25, 302 suites, 4173 passed, 7 known skips. Database job 151205687411: 32 files, 516 passed, 191.63s. D6-A 49164627866 job 151241160908: 1 TAP pass, zero fail/skip; artifact 16697212001 sha256:3bb91358bc9de9804b28853e2725d9a3de94805399ca5ed797ba68ca5015dc0f, metadata only. D6-B test tests/main/early-access-restore-hold.test.cjs blob fbdce5921f7ba2ee838418f7875281a26ca19b8c. Hold helpers pinned in workflow. D6-B run pending.

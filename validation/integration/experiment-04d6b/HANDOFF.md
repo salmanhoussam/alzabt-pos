@@ -1,0 +1,2 @@
+# HANDOFF
+If D6-B passes, admit only missing standalone Node hold test and D6-A helper control into existing cumulative lanes. Existing TS cases already in full regression; no increase in application suite counts expected. Do not merge temporary workflows. D6-C review 17 upgrade/rollback invocations, default-profile restriction, prior installed evidence and safe future fixture design. Preserve D5-E and official integration. Abbas independent work remains separate.

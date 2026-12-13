@@ -1,0 +1,2 @@
+# REPRODUCE
+Run dedicated hosted Windows branch experiment/integration-04d6b-restore-hold-20261213 from 31b01a84d5377ac1d34369c2a321809462fe3ec8. Verify exact commit, lock, Node path/version/hash, expected TS files, strict report, CJS and helper blobs, two exact TAP case names and zero nonpassing. Read identity.json, full.json/full.log, check.log, restore-hold.tap and exit file. No installer. All evidence from actual CI required before admission.
