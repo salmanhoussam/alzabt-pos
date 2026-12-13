@@ -1,0 +1,2 @@
+# EVIDENCE
+D5-E: f30e8130dcbe1dbbd3051791e9402f231ca481a7, https://github.com/salmanhoussam/alzabt-pos/actions/runs/49153511976. Historical helper tests/helpers/crashRefusal.unit.mjs blob b1496debdc65162fb5feaa2f27bc735211aec61c; predicate e2e/_crashRefusal.mjs blob 0f11434203e7706339884b476ec965d06c338169. Current source only reviewed; no historical execution result asserted. D6-A pilot pending. Existing installed historical recovery evidence not transferred to current version.

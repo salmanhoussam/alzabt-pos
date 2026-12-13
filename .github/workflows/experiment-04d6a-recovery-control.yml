@@ -1,0 +1,65 @@
+name: EXPERIMENT D6-A - recovery evidence control - NOT installed E2E
+'on':
+  push:
+    branches: [experiment/integration-04d6a-recovery-control-20261213]
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: d6a-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NODE_VERSION: '22.23.4'
+jobs:
+  recovery-control:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Verify source and run historical recovery control
+        shell: pwsh
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6a-recovery-control-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong repository, branch or runner' }
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Source identity mismatch' }
+          $parent = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $parent -cne 'f30e8130dcbe1dbbd3051791e9402f231ca481a7') { throw 'Wrong checkpoint' }
+          $testBlob = (git hash-object 'tests/helpers/crashRefusal.unit.mjs').Trim()
+          if ($LASTEXITCODE -ne 0 -or $testBlob -cne 'b1496debdc65162fb5feaa2f27bc735211aec61c') { throw 'Test identity changed' }
+          $helperBlob = (git hash-object 'e2e/_crashRefusal.mjs').Trim()
+          if ($LASTEXITCODE -ne 0 -or $helperBlob -cne '0f11434203e7706339884b476ec965d06c338169') { throw 'Helper identity changed' }
+          $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe") -ErrorAction Stop).ProviderPath
+          $actual = @(& $node -p 'process.execPath')
+          if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -ine $node) { throw 'Node path mismatch' }
+          $version = @(& $node --version)
+          if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+          $hash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          [ordered]@{scope='PURE RECOVERY CONTROL ONLY';commit=$head;parent=$parent;node=$node;nodeVersion=$version[0];nodeSha256=$hash;testBlob=$testBlob;helperBlob=$helperBlob;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+          & $node --test --test-reporter=tap 'tests/helpers/crashRefusal.unit.mjs' *>&1 | Tee-Object evidence/control.tap
+          $rc = $LASTEXITCODE
+          $rc | Set-Content evidence/control.exit.txt
+          if ($rc -ne 0) { throw 'Recovery control failed' }
+          $log = Get-Content -Raw evidence/control.tap
+          foreach ($line in @('(?m)^ok 1 - requires marker, live first process, clean exit and no second-profile files\s*$','(?m)^# tests 1\s*$','(?m)^# pass 1\s*$','(?m)^# fail 0\s*$','(?m)^# cancelled 0\s*$','(?m)^# skipped 0\s*$','(?m)^# todo 0\s*$')) {
+            if ([regex]::Matches($log,$line).Count -ne 1) { throw "Unexpected TAP result: $line" }
+          }
+          if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw 'Node identity changed' }
+          'Recovery evidence predicate: 1 TAP case, 8 checks, no installed application executed.' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: experiment-d6a-recovery-control
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90

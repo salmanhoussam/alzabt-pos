@@ -1,0 +1,2 @@
+# HANDOFF
+If green, admit existing unchanged helper test to existing Windows recovery or service-win lane with explicit pinned runtime, not new permanent job. Do not merge temporary workflow. Keep D5-E and official integration untouched. Installed crash-recovery and backup-restore require approved isolated host/profile, installer identity, review of dependencies and current entry contracts. Upgrade uses default profile and stays held outside approved isolated environment. See deferred register. Abbas integration independent; no claim of its result.
