@@ -1,0 +1,2 @@
+# REPRODUCE
+Dedicated branch experiment/integration-04d6a-recovery-control-20261213 hosted Windows 2022; checkout exact candidate, verify parent f30e8130dcbe1dbbd3051791e9402f231ca481a7, helper/test blob identities and Node 22.23.4. Use explicit approved node executable with --test --test-reporter=tap tests/helpers/crashRefusal.unit.mjs. Verify one TAP pass, zero fail/cancel/skip/todo, exact case title, and evidence identity. No npm install required. Review actual artifact before cumulative admission.

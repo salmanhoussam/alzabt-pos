@@ -77,7 +77,7 @@ function evaluate(report,inventory,manifest){
 }
 module.exports={evaluate,allowed,requiredJourneys};
 if(require.main===module){
- assert.equal(process.env.GITHUB_REF,'refs/heads/experiment/integration-04d5e-cumulative-20261213');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/experiment/integration-04d6d-cumulative-20261213');
  assert.equal(process.env.GITHUB_REPOSITORY,'salmanhoussam/alzabt-pos');
  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
  const read=p=>fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'');

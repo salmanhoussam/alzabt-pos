@@ -1,0 +1,2 @@
+# DEF
+Experimental service/control collection only. Installed crash recovery, backup/restore, all 17 upgrade/rollback phases deferred; historical schema18 not equivalent to schema22. D6-C static control proves source inventory, not migration through real installers or effective account isolation. Seven known application skips, native runtime, unified installer and UI journeys remain open. No official merge or BASELINE-02. Synthetic restart tracker candidate remains deferred. Preserve earlier registers.

@@ -1,0 +1,2 @@
+# REPRODUCE
+Run experiment/integration-04d6d-cumulative-20261213 on hosted Windows/Linux CI, same 25 jobs. Verify exact candidate SHA/tree, strict fail only seven allowed skips, full app 302/4173/7, no new M5 regressions. service-win retains earlier checks and runs the three named Node files with exact TAP titles/counters and pinned blobs. Inspect experiment-win artifact d6-inputs.json, d6-*.tap/exit.txt, d6-result.json, d6-SHA256SUMS.txt. No installer or real profile. Verify CI artifacts after execution.

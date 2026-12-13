@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: EXPERIMENT 04D5E - Cumulative service journeys - NOT release qualified
+name: EXPERIMENT 04D6D - Cumulative recovery controls - NOT release qualified
 'on':
   push:
     branches:
-    - experiment/integration-04d5e-cumulative-20261213
+    - experiment/integration-04d6d-cumulative-20261213
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d5e-cumulative-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -201,7 +201,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d5e-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
         $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
         if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
         $env:PHONE_PRIVACY_BROWSER = $edge
@@ -223,7 +223,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d5e-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
         if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
         pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 -NodeExecutable $env:ALZABT_CI_NODE -ExpectedNodeVersion $env:NODE_VERSION *>&1 | Tee-Object -FilePath evidence/d3-containment.log
         $rc = $LASTEXITCODE
@@ -241,7 +241,7 @@ jobs:
       timeout-minutes: 10
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d5e-cumulative-20261213') { throw 'Wrong D4 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D4 runner or branch' }
         $inputs = [ordered]@{
           'e2e/dialog-harness-selftest.mjs' = '0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2'
           'e2e/_dialogs.mjs' = 'e4d3fc20e0f3337e92458264ec0af62fd0966f1e'
@@ -263,6 +263,61 @@ jobs:
         if (@($rows | Where-Object { $_ -match '^SKIP|ASSERTION FAILED|^\[cleanup\] left alone' }).Count -ne 0) { throw 'Unresolved harness evidence' }
         [ordered]@{scope='SYNTHETIC HARNESS ONLY';passed=19;failed=0;skipped=0;qualification='NOT-APPROVED';commit=$env:GITHUB_SHA} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d4-harness-result.json
         'D4-R2: 19/19 original checks; no application or installer launched.' >> $env:GITHUB_STEP_SUMMARY
+    - name: D6 recovery and upgrade readiness controls (no installed E2E)
+      id: d6-recovery
+      if: ${{ !cancelled() && steps.focused-win.outcome == 'success' }}
+      shell: pwsh
+      timeout-minutes: 5
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D6 runner or branch' }
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        $inputs = [ordered]@{
+          'tests/helpers/crashRefusal.unit.mjs' = 'b1496debdc65162fb5feaa2f27bc735211aec61c'
+          'e2e/_crashRefusal.mjs' = '0f11434203e7706339884b476ec965d06c338169'
+          'tests/main/early-access-restore-hold.test.cjs' = 'fbdce5921f7ba2ee838418f7875281a26ca19b8c'
+          'src/main/earlyAccessRestoreHold.ts' = 'ad717cc77c3e9b381aa2a3f75ec0a28546e1fe5b'
+          'src/main/syntheticRestoreHold.ts' = '957c82ed5a416ba4dd76ad685f5023868b0028d3'
+          'validation/integration/experiment-04d6c/upgrade-inventory.test.cjs' = '92b16a48b2350c27e1a5cffaffc5b456edd9c43e'
+          'e2e/upgrade.mjs' = 'd4e58c607ab1faee5a8d775b0e9950c6b6885ec8'
+          '.github/workflows/windows-delivery.yml' = 'ace58393d3d890218777858893293d5f4083cade'
+        }
+        foreach ($path in $inputs.Keys) {
+          $blob = (git hash-object -- $path).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$path]) { throw "D6 input mismatch: $path" }
+        }
+        $inputs | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d6-inputs.json
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        & $env:ALZABT_CI_NODE --test --test-reporter=tap 'tests/helpers/crashRefusal.unit.mjs' *>&1 | Tee-Object -FilePath evidence/d6-recovery.tap
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d6-recovery.exit.txt
+        if ($rc -ne 0) { throw 'D6 recovery failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d6-recovery.tap)
+        foreach ($expected in @('ok 1 - requires marker, live first process, clean exit and no second-profile files','# tests 1','# pass 1','# fail 0','# cancelled 0','# skipped 0','# todo 0')) {
+          if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "D6 recovery TAP mismatch: $expected" }
+        }
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        & $env:ALZABT_CI_NODE --test --test-reporter=tap 'tests/main/early-access-restore-hold.test.cjs' *>&1 | Tee-Object -FilePath evidence/d6-restore-hold.tap
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d6-restore-hold.exit.txt
+        if ($rc -ne 0) { throw 'D6 restore-hold failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d6-restore-hold.tap)
+        foreach ($expected in @('ok 1 - Early Access refuses restore replay and preserves an existing restore directory','ok 2 - Early Access preserves backup export but refuses both restore actions before delegation','# tests 2','# pass 2','# fail 0','# cancelled 0','# skipped 0','# todo 0')) {
+          if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "D6 restore-hold TAP mismatch: $expected" }
+        }
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        & $env:ALZABT_CI_NODE --test --test-reporter=tap 'validation/integration/experiment-04d6c/upgrade-inventory.test.cjs' *>&1 | Tee-Object -FilePath evidence/d6-upgrade-inventory.tap
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d6-upgrade-inventory.exit.txt
+        if ($rc -ne 0) { throw 'D6 upgrade-inventory failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d6-upgrade-inventory.tap)
+        foreach ($expected in @('ok 1 - all seventeen historical upgrade and rollback invocations remain in delivery order','ok 2 - the upgrade script implements all seventeen phases without executing them','ok 3 - current target schema and isolated-account admission remain explicit','# tests 3','# pass 3','# fail 0','# cancelled 0','# skipped 0','# todo 0')) {
+          if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "D6 upgrade-inventory TAP mismatch: $expected" }
+        }
+        if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
+        [ordered]@{scope='RECOVERY CONTROLS ONLY';recovery=1;restoreHold=2;upgradeInventory=3;passed=6;failed=0;skipped=0;qualification='NOT-APPROVED';commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d6-result.json
+        Get-ChildItem evidence -File -Filter 'd6-*' | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content -Encoding utf8 evidence/d6-SHA256SUMS.txt
+        'D6: 6/6 Node controls; installed recovery and all 17 upgrade/rollback phases remain unqualified.' >> $env:GITHUB_STEP_SUMMARY
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:

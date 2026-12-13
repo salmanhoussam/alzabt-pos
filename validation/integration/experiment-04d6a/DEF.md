@@ -1,0 +1,2 @@
+# DEF
+D6-A pure negative-control evidence predicate only. No app or OS process launch by test, no installer, no backup/restore/upgrade/rollback operation. D6-B proposed: review actual synthetic backup/restore and persistence coverage; D6-C proposed: historical upgrade/rollback scenario qualification; D6-D proposed: cumulative admission. Keep single installer and installed validation open, seven skips unchanged. No official merge.

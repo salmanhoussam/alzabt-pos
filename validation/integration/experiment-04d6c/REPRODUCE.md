@@ -1,0 +1,2 @@
+# REPRODUCE
+Hosted Windows 2022, branch experiment/integration-04d6c-upgrade-readiness-20261213, direct parent 9b667c712dddc2a676413a473a1b485892cc631f. Use pinned Node22.23.4 and lock; one npm ci. Run exact three TS files with strict checker and Node --test --test-reporter=tap validation/integration/experiment-04d6c/upgrade-inventory.test.cjs. Require three named Node cases, zero fail/skip/cancel/todo, identity, raw logs and SHA256SUMS.txt. No installed app. Current schema 22 is a deliberate reviewed literal; if migration changes, review inventory explicitly.

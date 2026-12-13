@@ -1,0 +1,2 @@
+# HANDOFF
+If green, collect D6-A and D6-B standalone controls and D6-C source inventory into existing cumulative workflow, preserving full app 302/4173/7 and 25 jobs. Do not merge temporary workflows. Existing TS controls already included; count repeated executions separately. Historical installed phases remain deferred, independent Abbas work separate. Retain original D5-E green checkpoint. No BASELINE-02 or release approval.
