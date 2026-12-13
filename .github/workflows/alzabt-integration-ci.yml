@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: EXPERIMENT 04D2 - Service loop and synthetic modes - NOT release qualified
+name: EXPERIMENT 04D3 - Windows privacy and containment - NOT release qualified
 'on':
   push:
     branches:
-    - experiment/integration-04d2-service-loop-20261213
+    - experiment/integration-04d3-windows-checks-20261213
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d2-service-loop-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -152,6 +152,7 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
     - name: Run selected synthetic service tests
+      id: focused-win
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
@@ -172,6 +173,44 @@ jobs:
         node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
         if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
         "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - name: D3 phone artifact privacy (synthetic Edge)
+      id: d3-privacy
+      if: ${{ !cancelled() && steps.focused-win.outcome == 'success' }}
+      shell: pwsh
+      timeout-minutes: 5
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213') { throw 'Wrong D3 runner or branch' }
+        $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+        if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
+        $env:PHONE_PRIVACY_BROWSER = $edge
+        [ordered]@{scope='SYNTHETIC ONLY'; browser=$edge; browserVersion=(Get-Item -LiteralPath $edge).VersionInfo.ProductVersion; browserSha256=(Get-FileHash -LiteralPath $edge -Algorithm SHA256).Hash.ToLowerInvariant(); node=(node --version); powershell=$PSVersionTable.PSVersion.ToString(); commit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d3-environment.json
+        node --test --test-reporter=tap e2e/phone-artifact-privacy.test.mjs *>&1 | Tee-Object -FilePath evidence/d3-phone-privacy.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d3-phone-privacy.exit.txt
+        if ($rc -ne 0) { throw 'Privacy test execution failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d3-phone-privacy.log)
+        foreach ($expected in @('# tests 7','# pass 7','# fail 0','# cancelled 0','# skipped 0','# todo 0')) {
+          if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "Privacy TAP summary mismatch: $expected" }
+        }
+        'D3 phone privacy: 7/7 PASS; zero skipped; synthetic browser, no POS runtime.' >> $env:GITHUB_STEP_SUMMARY
+    - name: D3 Windows process containment (synthetic fixture)
+      id: d3-containment
+      if: ${{ !cancelled() && steps.focused-win.outcome == 'success' }}
+      shell: pwsh
+      timeout-minutes: 5
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d3-windows-checks-20261213') { throw 'Wrong D3 runner or branch' }
+        pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 *>&1 | Tee-Object -FilePath evidence/d3-containment.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/d3-containment.exit.txt
+        if ($rc -ne 0) { throw 'Containment execution failed' }
+        $rows = @(Get-Content -LiteralPath evidence/d3-containment.log)
+        foreach ($expected in @('PASS: parent terminates descendants','PASS: timeout terminates descendants','PASS: invalid deadline refused')) {
+          if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "Containment evidence mismatch: $expected" }
+        }
+        'D3 containment: 3/3 required markers; no installer or application launched.' >> $env:GITHUB_STEP_SUMMARY
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:

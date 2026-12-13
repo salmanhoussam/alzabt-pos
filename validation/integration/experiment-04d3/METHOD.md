@@ -1,0 +1,9 @@
+# 04D3 — METHOD (actual preparation)
+
+Read GitHub branch and job metadata for official and D2 checkpoints; fetched exact workflow, guard, checker, package.json, two tests and their helper sources at D2. Inspected synthetic inputs, dependencies, assertions and operating-system prerequisites. Parent run 49121069109 returned 25 successful jobs. No local execution or historical PASS claimed for the two additional files.
+
+Used GitHub connector exact-file reads and unique-anchor text transformations. Derived from D2, changed branch binding in workflow, workflow guard and experiment-check CLI only; added two steps in service-win, after existing selected-test success. Reversed the workflow transformation and confirmed byte-for-byte equality to D2. Calculated UTF-8 SHA-256 and checked implementation against parent pin before pinning new workflow. No production source, test assertions, package inputs or strict checker changes. Neither installer nor Electron invoked.
+
+Execution method: existing Windows dependency installation supplies playwright-core and zxing-wasm; use hosted Edge at the existing test's default path, record browser version and digest; invoke original Node TAP test, require exact 7/7 and zero failure/skips/cancelled/todo. Invoke original PowerShell test in a fresh noninteractive pwsh process; require exit zero and all three original exact markers. Both steps run independently after focused-win passes, including if the other new check fails. No new exceptions. Logs only retained in existing experiment-win evidence artifact; temporary synthetic screenshots are not published.
+
+The original 7 exact application skips remain permitted only by D2's experiment checker on the new isolated ref. All DB, Node, Python, S1, M5, mode and gate jobs retained. Hosted results are pending at preparation; the user authorized collection, not product qualification. No baseline creation, merge or independent review.
