@@ -40,7 +40,10 @@ namespace Alzabt.StageB {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateProcess(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
 
-    static Exception LastError(string operation) { return new Win32Exception(Marshal.GetLastWin32Error(), operation); }
+    static Exception LastError(string operation) {
+      int code = Marshal.GetLastWin32Error();
+      return new Win32Exception(code, operation + " (Win32 " + code + "): " + new Win32Exception(code).Message);
+    }
     static void Close(IntPtr handle) { if (handle != IntPtr.Zero) CloseHandle(handle); }
 
     // Current-identity fixture only. DO NOT use to run an untrusted worker or a generator.

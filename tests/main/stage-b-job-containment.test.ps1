@@ -2,8 +2,14 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Add-Type -Path (Join-Path $repo 'scripts\stage-b-job-containment.cs')
-$exe = (Get-Command node.exe -CommandType Application).Source
-$fixture = Join-Path $repo 'tests\main\stage-b-job-fixture.cjs'
+# Resolve the real Node binary, not merely a command entry or shim.
+$command = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+$resolved = @(& $command -p 'process.execPath')
+if ($LASTEXITCODE -ne 0 -or $resolved.Count -ne 1) { throw 'Node executable resolution failed' }
+$exe = (Resolve-Path -LiteralPath ([string]$resolved[0]) -ErrorAction Stop).ProviderPath
+$fixture = (Resolve-Path -LiteralPath (Join-Path $repo 'tests\main\stage-b-job-fixture.cjs') -ErrorAction Stop).ProviderPath
+if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'Native fixture input missing' }
+Write-Output "CONTAINMENT_INPUT: command=$command; executable=$exe; fixture=$fixture; node=$(& $exe --version); pwsh=$($PSVersionTable.PSVersion)"
 $minimal = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
 $minimal.Add('SystemRoot', $env:SystemRoot)
 $minimal.Add('WINDIR', $env:SystemRoot)
@@ -16,6 +22,8 @@ try {
   foreach ($mode in @('parent', 'timeout')) {
     $dir = Join-Path $testRoot $mode
     New-Item -ItemType Directory -Path $dir | Out-Null
+    $dir = (Resolve-Path -LiteralPath $dir -ErrorAction Stop).ProviderPath
+    Write-Output "CONTAINMENT_CASE: mode=$mode; directory=$dir"
     $arguments = '"' + $fixture + '" ' + $mode + ' "' + $dir + '"'
     $timedOut = $false
     try {
@@ -23,6 +31,16 @@ try {
       $exitCode = [Alzabt.StageB.JobContainment]::RunSyntheticFixture($exe, $arguments, $dir, $minimal, $timeout)
       if ($exitCode -ne 0) { throw "fixture exit $exitCode" }
     } catch [System.TimeoutException] { $timedOut = $true }
+    catch {
+      $cause = $_.Exception
+      while ($null -ne $cause) {
+        if ($cause -is [System.ComponentModel.Win32Exception]) {
+          Write-Output "CONTAINMENT_NATIVE_ERROR: mode=$mode; code=$($cause.NativeErrorCode); message=$($cause.Message)"
+        }
+        $cause = $cause.InnerException
+      }
+      throw
+    }
     if ($timedOut -ne ($mode -eq 'timeout')) { throw "wrong timeout outcome: $mode" }
     $childId = [int][IO.File]::ReadAllText((Join-Path $dir 'ready'))
     if (Get-Process -Id $childId -ErrorAction SilentlyContinue) { throw "descendant survived: $mode" }
