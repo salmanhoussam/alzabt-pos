@@ -499,36 +499,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-pure-schema'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         Install-Checked -Pure
         $files = @('tests/main/installer/installerIdentityAndHolds.test.ts','tests/main/installer/nativeAbi.test.ts','tests/main/installer/updateLayout.test.ts','tests/main/startupFailureM22.test.ts')
         $counts = @('TOTAL=146','FILES=4','installerIdentityAndHolds.test.ts=86','nativeAbi.test.ts=33','updateLayout.test.ts=16','startupFailureM22.test.ts=11')
@@ -568,36 +540,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-mutation'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         $M = Join-Path $env:RUNNER_TEMP 'm5-mutants-disposable'
         git clone --no-hardlinks --no-checkout --local . $M; if ($LASTEXITCODE -ne 0) { throw 'Disposable clone failed' }
         git -C $M checkout --detach $HEAD; if ($LASTEXITCODE -ne 0) { throw 'Disposable checkout failed' }
@@ -749,36 +693,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-series-sqlite'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         Install-Checked
         $files = @('tests/persistence/documentSeriesR3.test.ts','tests/application/sellCustomerLink.test.ts','tests/main/startupFailureM22.test.ts','tests/main/startup.test.ts','tests/main/restoreStartup.test.ts','tests/main/customerStatement.test.ts')
         $counts = @('TOTAL=115','FILES=6','documentSeriesR3.test.ts=40','sellCustomerLink.test.ts=21','startupFailureM22.test.ts=11','startup.test.ts=15','restoreStartup.test.ts=8','customerStatement.test.ts=20')
@@ -812,36 +728,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-collection-race'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         $W = Join-Path $env:RUNNER_TEMP 'm5-race-disposable'
         git worktree add --detach $W $HEAD; if ($LASTEXITCODE -ne 0) { throw 'Disposable worktree failed' }
         Push-Location $W
@@ -876,36 +764,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-paired-baseline'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         $base = 'bacfcf8d8914fe69e5d0af20d8920433f78dc19b'
         $baseTree = 'e0a88b57bfca50c584b4d9b38f6cf49c68a90abd'
         $actual = (git rev-parse "$base^{tree}").Trim(); if ($LASTEXITCODE -ne 0 -or $actual -cne $baseTree) { throw 'Frozen baseline tree mismatch' }
@@ -958,36 +818,8 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $EV = Join-Path $env:RUNNER_TEMP 'm5-regression-comparison'
-        New-Item -ItemType Directory -Path $EV | Out-Null
-        $HEAD = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $HEAD -cne $env:GITHUB_SHA) { throw 'Source identity mismatch' }
-        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
-        [ordered]@{commit=$HEAD; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 "$EV/identity.json"
-        $VAL = Join-Path $PWD 'validation/m5'
-        $env:EXPECT_LEDGER = "$EV/expectations.jsonl"
-        function Assert-Lock {
-          if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Approved lock mismatch' }
-          git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency input drift' }
-        }
-        function Install-Checked([switch]$Pure) {
-          Assert-Lock
-          if ($Pure) { npm ci --ignore-scripts *>&1 | Tee-Object "$EV/npm-ci.log" } else { npm ci *>&1 | Tee-Object "$EV/npm-ci.log" }
-          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
-          Assert-Lock
-        }
-        function Run-Focused($Files, $Counts, $Label) {
-          $Files | Set-Content -Encoding utf8 "$EV/$Label.files.txt"
-          $Report = "$EV/$Label.json"
-          npx --no-install vitest run @Files --reporter=verbose --reporter=json "--outputFile.json=$Report" *>&1 | Tee-Object "$EV/$Label.log"
-          $rc = $LASTEXITCODE
-          node validation/integration/check-report.cjs $Report "$EV/$Label.files.txt"; $check = $LASTEXITCODE
-          node "$VAL/scripts/check-vitest.cjs" $Report $Label @Counts; $countsCheck = $LASTEXITCODE
-          if ($rc -or $check -or $countsCheck) { throw "Focused M5 checks failed: $Label" }
-        }
-        function Assert-Clean {
-          Assert-Lock
-          $dirty = git status --porcelain --untracked-files=no
-          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked source changed during validation' }
-        }
+        if ((Get-FileHash -LiteralPath 'validation/integration/m5/common.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '0ba39a7ee1fa85a46f1b3c5a476ff5826b4f45dba25909ce545b2d6ce1a4d07d') { throw 'Shared M5 helper review required' }
+        . (Join-Path $PWD 'validation/integration/m5/common.ps1')
         $B = Join-Path $env:RUNNER_TEMP 'm5-paired-baseline'
         $C = Join-Path $env:RUNNER_TEMP 'integration-regression'
         # Both artifact downloads are from this run. Candidate may be strict-red due to existing skips.
