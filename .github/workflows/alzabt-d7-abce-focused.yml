@@ -1,0 +1,181 @@
+# D7 A/B/C/E temporary focused experiments. D7-D evidence: run 49184465488, artifact 16705692620. No release, installer, Electron or OCR admission.
+# Only this file differs from D6-D; do not merge this temporary workflow.
+name: D7 A-B-C-E independent validation - EXPERIMENT ONLY
+'on':
+  push:
+    branches:
+    - experiment/integration-04d7-abce-focused-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  BASE: '4bad6d14808dc7daa036f15639985144fe01cdc7'
+  APPROVED_LOCK_SHA256: '03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  focused:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [A, B, C, E]
+    name: D7-${{ matrix.lane }} focused
+    env:
+      LANE: ${{ matrix.lane }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Verify source, run unchanged focused tests, collect evidence
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7-abce-focused-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong experiment identity' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Checkout mismatch' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:BASE) { throw 'Wrong parent' }
+        $changed = @(git diff --name-only $env:BASE HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/alzabt-d7-abce-focused.yml') { throw 'Unexpected changes' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe")).ProviderPath
+        $version = (& $node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm CLI missing' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=$node;nodeVersion=$version;nodeSha256=$nodeHash;scope='EXPERIMENT-ONLY'} | ConvertTo-Json | Set-Content evidence/identity.json
+        $groups = @{
+          'A' = [ordered]@{
+            'tests/integration/advancesFinancialChain.test.ts' = 12
+            'tests/application/dailyMoney.test.ts' = 17
+            'tests/application/dailyMoneyDate.test.ts' = 23
+            'tests/application/advanceCrash.test.ts' = 5
+            'tests/main/ledgerServices.test.ts' = 1
+            'tests/application/advanceApply.test.ts' = 15
+            'tests/application/advanceRefund.test.ts' = 25
+            'tests/application/advanceRecord.test.ts' = 20
+            'tests/application/advanceCorrect.test.ts' = 17
+            'tests/application/advanceSale.test.ts' = 11
+            'tests/application/collectionDocuments.test.ts' = 16
+            'tests/main/receiptAllocation.test.ts' = 17
+          }
+          'B' = [ordered]@{
+            'tests/application/acceptedPayments.test.ts' = 13
+            'tests/application/splitSale.test.ts' = 17
+            'tests/main/splitSale.test.ts' = 6
+            'tests/application/saleReceipt.test.ts' = 8
+            'tests/application/whishVoid.test.ts' = 12
+            'tests/persistence/whishSale.test.ts' = 21
+            'tests/persistence/paymentRecords.test.ts' = 12
+            'tests/main/receiptIpc.test.ts' = 4
+            'tests/main/receiptTotals.test.ts' = 7
+            'tests/main/saleOutcomeText.test.ts' = 15
+            'tests/application/posService.test.ts' = 14
+            'tests/renderer/sellScan.test.ts' = 78
+            'tests/renderer/sellDraft.test.ts' = 10
+            'tests/main/ipcHandlers.test.ts' = 11
+            'tests/persistence/atomicity.test.ts' = 5
+            'tests/persistence/crash.test.ts' = 3
+            'tests/main/receiptAllocation.test.ts' = 17
+            'tests/main/receiptRecovery.test.ts' = 12
+            'tests/main/collectionRecovery.test.ts' = 17
+            'tests/main/receiptRecordedReconciliation.test.ts' = 11
+          }
+          'C' = [ordered]@{
+            'tests/application/invoiceSale.test.ts' = 28
+            'tests/application/invoiceCustomerCredit.test.ts' = 19
+            'tests/application/invoicePartialDebt.test.ts' = 18
+            'tests/application/invoiceM21Identity.test.ts' = 27
+            'tests/application/invoiceConfirmationBoundary.test.ts' = 10
+            'tests/application/invoiceFinalizeConfirm.test.ts' = 3
+            'tests/application/invoiceLineBatchIdempotency.test.ts' = 16
+            'tests/main/invoiceCustomerCreditIpc.test.ts' = 7
+            'tests/main/invoiceFinalizeTruth.test.ts' = 12
+            'tests/main/invoicePayMethodIpc.test.ts' = 8
+            'tests/application/invoicePayMethod.test.ts' = 11
+            'tests/application/invoiceDraft.test.ts' = 34
+          }
+          'E' = [ordered]@{
+            'tests/application/currencyP1Mismatch.test.ts' = 6
+            'tests/application/dailyMoney.test.ts' = 17
+            'tests/application/dailyMoneyDate.test.ts' = 23
+            'tests/domain/amountInWords.test.ts' = 23
+            'tests/domain/businessDayAndReport.test.ts' = 5
+            'tests/domain/lbpDisplay.test.ts' = 10
+            'tests/domain/money.test.ts' = 10
+            'tests/domain/quantity.test.ts' = 28
+            'tests/main/currencyP1Lbp.test.ts' = 10
+            'tests/main/lbpSettingsIpc.test.ts' = 3
+            'tests/main/statementDocument.test.ts' = 6
+            'tests/renderer/currencyP1Paid.test.ts' = 16
+            'tests/application/documentSeriesDisplay.test.ts' = 3
+            'tests/persistence/documentSeries.test.ts' = 10
+            'tests/persistence/documentSeriesR2.test.ts' = 16
+            'tests/persistence/documentSeriesR3.test.ts' = 40
+          }
+        }
+        if (!$groups.ContainsKey($env:LANE)) { throw 'Unknown lane' }
+        $inputs = [ordered]@{}
+        foreach ($file in $groups[$env:LANE].Keys) {
+          $blob = (git rev-parse "${env:BASE}:$file").Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cnotmatch '^[0-9a-f]{40}$') { throw "Baseline test identity missing: $file" }
+          $inputs[$file] = @{blob=$blob; tests=$groups[$env:LANE][$file]}
+        }
+        $expectedTotal = [int](($inputs.Values | ForEach-Object { $_.tests } | Measure-Object -Sum).Sum)
+        $expectedFiles = $inputs.Count
+        $inputs | ConvertTo-Json -Depth 4 | Set-Content evidence/expected.json
+        $files = @($inputs.Keys)
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        foreach ($file in $files) {
+          $blob = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$file].blob) { throw "Test identity mismatch: $file" }
+        }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        & $node $npm ci *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch after install' }
+        git diff --exit-code -- package.json package-lock.json src tests
+        if ($LASTEXITCODE -ne 0) { throw 'Reviewed inputs changed' }
+        if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $nodeHash) { throw 'Node identity changed' }
+        $report = Join-Path $PWD 'evidence/full.json'
+        & $node node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/vitest-exit.txt
+        if ($rc -ne 0) { throw 'Focused tests failed; record finding' }
+        & $node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict report failed' }
+        $r = Get-Content -Raw $report | ConvertFrom-Json
+        if ($r.numTotalTests -ne $expectedTotal -or $r.numPassedTests -ne $expectedTotal -or @($r.testResults).Count -ne $expectedFiles) { throw 'Expected exact existing case inventory' }
+        foreach ($file in $files) {
+          $suite = @($r.testResults | Where-Object { ($_.name.Replace('\','/')).EndsWith('/'+$file) -or $_.name -ceq $file })
+          if ($suite.Count -ne 1 -or @($suite[0].assertionResults).Count -ne $inputs[$file].tests) { throw "Per-file count mismatch: $file" }
+        }
+        [ordered]@{lane=$env:LANE;files=$expectedFiles;passed=$expectedTotal;failed=0;skipped=0;newTests=0;commit=$head;runId=$env:GITHUB_RUN_ID;qualification='NOT-APPROVED'} | ConvertTo-Json | Set-Content evidence/result.json
+        "D7-$env:LANE focused checks passed; no production or cumulative qualification." >> $env:GITHUB_STEP_SUMMARY
+    - name: Hash evidence
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        if (Test-Path evidence) { Get-ChildItem evidence -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content evidence/SHA256SUMS.txt }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: d7-${{ matrix.lane }}-focused-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
