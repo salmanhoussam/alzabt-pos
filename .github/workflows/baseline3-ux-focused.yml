@@ -1,0 +1,77 @@
+name: EXPERIMENT - Baseline 3 existing renderer tests - synthetic only
+'on':
+  push:
+    branches:
+    - experiment/baseline3-ux-inventory-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: 22.23.4
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  renderer-existing:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Bind frozen source and inventory
+      shell: pwsh
+      env:
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false' -or $env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-ux-inventory-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Unexpected source or runner' }
+        $base = '1baa3c91b004462a6168f7fc0dee2af29efac2df'
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Wrong commit' }
+        git merge-base --is-ancestor $base HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Wrong ancestry' }
+        $changes = @(git diff --name-only $base HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 1 -or $changes[0] -cne '.github/workflows/baseline3-ux-focused.yml') { throw 'Only the temporary workflow may differ' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{base=$base;commit=$head;tree=$tree;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version);image=$env:ImageVersion;scope='EXISTING-RENDERER-SYNTHETIC-ONLY'} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $files = @(git ls-files tests/renderer | Where-Object { $_ -match '\.test\.ts$' })
+        if ($LASTEXITCODE -ne 0 -or $files.Count -ne 47) { throw 'Renderer inventory mismatch' }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $changes | Set-Content -Encoding utf8 evidence/changes.txt
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+    - name: Run unchanged 47 renderer suites with original Vitest configuration
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $files = @(Get-Content evidence/expected-files.txt)
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/full.exit.txt
+        if ($rc -ne 0) { throw 'Renderer execution failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict renderer check failed' }
+        $r = Get-Content -Raw evidence/full.json | ConvertFrom-Json
+        if ($r.numTotalTests -ne 600 -or $r.numPassedTests -ne 600 -or $r.numFailedTests -ne 0 -or $r.numPendingTests -ne 0 -or $r.numTodoTests -ne 0) { throw 'Renderer baseline count mismatch' }
+        git diff --exit-code -- src tests package.json package-lock.json
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked application or test inputs changed' }
+        'Existing renderer subset: 47 suites / 600 passed / 0 skips. Synthetic renderer and browser fixtures only; installed application NOT qualified.' >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: baseline3-existing-renderer
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
