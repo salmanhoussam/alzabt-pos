@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { makeHarness } from "./harness";
 import { DomainError } from "../../src/domain/errors";
 const [dbPath, input, ready, go] = process.argv.slice(2);
+if (!dbPath || !input || !ready || !go) throw new Error("Invalid synthetic worker arguments");
 const request = JSON.parse(readFileSync(input,"utf8")) as {id:string;token:string;reference:string;mode:"race"|"hold"|"wait"};
 // Match the InvoiceService production UUID default, rather than per-harness resetting counters.
 const h=makeHarness(dbPath,{ids:randomUUID});
