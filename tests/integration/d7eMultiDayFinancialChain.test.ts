@@ -114,7 +114,7 @@ describe("D7-E multi-day confirmed partial invoice and advance lifecycle",()=>{
     expect(snapshot()).toEqual(before);
     expect(h.invoices.getInvoice(id)).toEqual(invoiceAtIssue);
     expect(adv.statement(customer.id).find(x=>x.advance.id===a.id)?.unusedMinor).toBe(0n);
-    for(let i=0;i<DAYS.length;i++){const r=read(dm,DAYS[i]);expect(r).toEqual(all[i]);reconcile(r);}
+    for(const [i,day] of DAYS.entries()){const r=read(dm,day);expect(r).toEqual(all[i]);reconcile(r);}
     expect(all.reduce((n,r)=>n+r.moneyIn.totalMinor,0n)).toBe(1100n);
     expect(all.reduce((n,r)=>n+r.net.totalMinor,0n)).toBe(1000n);
   });
