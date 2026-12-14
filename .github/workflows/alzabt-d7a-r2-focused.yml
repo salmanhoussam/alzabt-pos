@@ -1,0 +1,133 @@
+# D7-A-02 temporary restart evidence experiment, retains D7-A-01/B/C/E corrections. No release, installer, Electron or OCR admission.
+# Only new tests, synthetic worker and this temporary workflow differ from D6-D.
+name: D7-A-02 restart replay matrix and retained evidence - EXPERIMENT ONLY
+'on':
+  push:
+    branches:
+    - experiment/integration-04d7a-r2-restart-replay-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  BASE: '4bad6d14808dc7daa036f15639985144fe01cdc7'
+  APPROVED_LOCK_SHA256: '03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  focused:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Verify source, run unchanged focused tests, collect evidence
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7a-r2-restart-replay-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong experiment identity' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Checkout mismatch' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne '89f2885a0963822f4ea016f24db6c75a69a88451') { throw 'Wrong parent' }
+        $changed = @(git diff --name-only $env:BASE HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 14 -or '.github/workflows/alzabt-d7a-r2-focused.yml' -cnotin $changed -or 'tests/integration/d7aLedgerReadReplay.test.ts' -cnotin $changed -or 'tests/main/d7bSplitOutcome.test.ts' -cnotin $changed -or 'tests/persistence/d7bSplitCrash.test.ts' -cnotin $changed -or 'tests/helpers/d7bSplitCrashChild.ts' -cnotin $changed -or 'tests/application/d7bReceiptIntegrity.test.ts' -cnotin $changed -or 'tests/integration/d7bWhishReferenceMatrix.test.ts' -cnotin $changed -or 'tests/application/d7cInvoicePartialCrash.test.ts' -cnotin $changed -or 'tests/helpers/d7cInvoiceCrashChild.ts' -cnotin $changed -or 'tests/application/d7cInvoiceConcurrentWhish.test.ts' -cnotin $changed -or 'tests/helpers/d7cInvoiceConcurrentWorker.ts' -cnotin $changed -or 'tests/main/d7cPartialInvoiceTruth.test.ts' -cnotin $changed -or 'tests/integration/d7eMultiDayFinancialChain.test.ts' -cnotin $changed -or 'tests/integration/d7aRestartReplayMatrix.test.ts' -cnotin $changed) { throw 'Unexpected changes' }
+        $workerBlob = (git hash-object -- 'tests/helpers/d7bSplitCrashChild.ts').Trim()
+        if ($LASTEXITCODE -ne 0 -or $workerBlob -cne '1e96228e620e148609c9bc91dc7f74d404be92f9') { throw 'Synthetic worker identity mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe")).ProviderPath
+        $version = (& $node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm CLI missing' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=$node;nodeVersion=$version;nodeSha256=$nodeHash;scope='EXPERIMENT-ONLY'} | ConvertTo-Json | Set-Content evidence/identity.json
+        $invoiceWorkerBlob = (git hash-object -- 'tests/helpers/d7cInvoiceCrashChild.ts').Trim()
+        if ($LASTEXITCODE -ne 0 -or $invoiceWorkerBlob -cne 'edacdef2a41adf0713d5fb813d189751e9f99a7e') { throw 'Invoice worker identity mismatch' }
+        $concurrentWorkerBlob = (git hash-object -- 'tests/helpers/d7cInvoiceConcurrentWorker.ts').Trim()
+        if ($LASTEXITCODE -ne 0 -or $concurrentWorkerBlob -cne 'e425e589533e5d653f48a8eda6551c91df6d7ba7') { throw 'Concurrent worker identity mismatch' }
+        $inputs = [ordered]@{
+          'tests/integration/d7aRestartReplayMatrix.test.ts' = @{ blob='f68b4d6d84cd75f74854f56cdb7fa17910a6c362'; tests=5 }
+          'tests/application/advanceCorrect.test.ts' = @{ blob='285519f67390091751bd2c2aa93d6308f167721f'; tests=17 }
+          'tests/application/advanceSale.test.ts' = @{ blob='ce82b6251b19cef637bb99b2b3f49a081979daf8'; tests=11 }
+          'tests/integration/d7eMultiDayFinancialChain.test.ts' = @{ blob='1cbb6fd013fdb4b577a742b3da2f6450ea276137'; tests=3 }
+          'tests/application/dailyMoney.test.ts' = @{ blob='546b4ed3f5b443b3f10752d5adfbd64fb2fa596f'; tests=17 }
+          'tests/application/dailyMoneyDate.test.ts' = @{ blob='fdea2dcaaf5e8f2f207638d4208019b2eaf9f993'; tests=23 }
+          'tests/main/d7cPartialInvoiceTruth.test.ts' = @{ blob='dee10b37441e357067d28c87956e0f107c490313'; tests=6 }
+          'tests/main/invoiceFinalizeTruth.test.ts' = @{ blob='c4547957f0ad695a2bd53a6fe12cf49caad6f139'; tests=12 }
+          'tests/main/invoiceCustomerCreditIpc.test.ts' = @{ blob='88f0b0f58e385ec3a3acaf233802371b6e779bc4'; tests=7 }
+          'tests/main/invoicePayMethodIpc.test.ts' = @{ blob='c74cdc6e947a501148408abce8a181d3c3747433'; tests=8 }
+          'tests/application/d7cInvoiceConcurrentWhish.test.ts' = @{ blob='93bb9915fd2da5da1f708398e708107666ff3a20'; tests=4 }
+          'tests/application/d7cInvoicePartialCrash.test.ts' = @{ blob='4c3a3737f5bd4b544d75d673d5507868fafa6052'; tests=4 }
+          'tests/application/invoiceM21Identity.test.ts' = @{ blob='d714a171afd79d4a9a76aff87c243799c8b753d4'; tests=27 }
+          'tests/application/invoicePartialDebt.test.ts' = @{ blob='d49a356feb6660ad334fbeb033058ab9e0b8dcc3'; tests=18 }
+          'tests/integration/d7bWhishReferenceMatrix.test.ts' = @{ blob='6ab90e1431e2a000ef8fd4542ea7ce366ce054f6'; tests=6 }
+          'tests/application/invoicePayMethod.test.ts' = @{ blob='444a0c2256a31e87b53ed6ffaf172bd192b8dbb4'; tests=11 }
+          'tests/application/advanceRecord.test.ts' = @{ blob='0c573a7215dafd99093df3d00ee193a7ff1813bb'; tests=20 }
+          'tests/main/receiptAllocation.test.ts' = @{ blob='d7fb11a844b10ec31a5004df249b0bcd6681ab57'; tests=17 }
+          'tests/persistence/whishSale.test.ts' = @{ blob='36bb4d67568a3ad866b2cd608aa5a4a5feabd231'; tests=21 }
+          'tests/application/d7bReceiptIntegrity.test.ts' = @{ blob='520a252a7ae7d3e5d66be26644d6e67f2ab2368e'; tests=3 }
+          'tests/application/saleReceipt.test.ts' = @{ blob='1911a989b23708228466d0786f76227654a16a8a'; tests=8 }
+          'tests/application/collectionDocuments.test.ts' = @{ blob='cc70272f1c01deff8a494e87df4d21c30664e3bc'; tests=16 }
+          'tests/application/advanceRefund.test.ts' = @{ blob='37729c223b541711fba54fd846f01f58dc56dc34'; tests=25 }
+          'tests/integration/d7aLedgerReadReplay.test.ts' = @{ blob='1cb9b3c5f66ecbea67ee3b3dd8805cca8ba6f8a6'; tests=4 }
+          'tests/integration/advancesFinancialChain.test.ts' = @{ blob='25ff3f61e515188cf8b46969b2b85fbeaee3ab05'; tests=12 }
+          'tests/main/d7bSplitOutcome.test.ts' = @{ blob='511ad14e59af0b0a0bb8322aaf416fdb50138d21'; tests=3 }
+          'tests/main/splitSale.test.ts' = @{ blob='52aed8d5e3838167feef947bb1aad22c1b0cb0be'; tests=6 }
+          'tests/application/splitSale.test.ts' = @{ blob='8bf85193eb06a2b883410c28f8a149146927e1e3'; tests=17 }
+          'tests/persistence/d7bSplitCrash.test.ts' = @{ blob='77e2fd25e98ba6b163489be9a273c667486e479e'; tests=3 }
+          'tests/persistence/crash.test.ts' = @{ blob='4e8adbb169dec0e270d74730823f29a615104284'; tests=3 }
+        }
+        $inputs | ConvertTo-Json -Depth 4 | Set-Content evidence/expected.json
+        $files = @($inputs.Keys)
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        foreach ($file in $files) {
+          $blob = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$file].blob) { throw "Test identity mismatch: $file" }
+        }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        & $node $npm ci *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch after install' }
+        git diff --exit-code -- package.json package-lock.json src tests
+        if ($LASTEXITCODE -ne 0) { throw 'Reviewed inputs changed' }
+        if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $nodeHash) { throw 'Node identity changed' }
+        $report = Join-Path $PWD 'evidence/full.json'
+        & $node node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/vitest-exit.txt
+        if ($rc -ne 0) { throw 'Focused tests failed; record finding' }
+        & $node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict report failed' }
+        $r = Get-Content -Raw $report | ConvertFrom-Json
+        if ($r.numTotalTests -ne 337 -or $r.numPassedTests -ne 337 -or @($r.testResults).Count -ne 30) { throw 'Expected 30 files / 337 cases (5 new, 36 retained corrections)' }
+        foreach ($file in $files) {
+          $suite = @($r.testResults | Where-Object { ($_.name.Replace('\','/')).EndsWith('/'+$file) -or $_.name -ceq $file })
+          if ($suite.Count -ne 1 -or @($suite[0].assertionResults).Count -ne $inputs[$file].tests) { throw "Per-file count mismatch: $file" }
+        }
+        [ordered]@{files=30;passed=337;failed=0;skipped=0;newTests=5;retainedNewTests=36;commit=$head;runId=$env:GITHUB_RUN_ID;qualification='NOT-APPROVED'} | ConvertTo-Json | Set-Content evidence/result.json
+        'D7-A-02 focused checks passed; no production or cumulative qualification.' >> $env:GITHUB_STEP_SUMMARY
+    - name: Hash evidence
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        if (Test-Path evidence) { Get-ChildItem evidence -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content evidence/SHA256SUMS.txt }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: d7a-r2-focused-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
