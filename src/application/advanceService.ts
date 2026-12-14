@@ -398,6 +398,9 @@ export class AdvanceService {
           receivedBy: intent.createdBy,
           receivedAt: instant.toISOString(),
           businessDate: businessDateOf(instant, this.deps.terminal.timeZone),
+          // Match the persisted receipt shape on both initial success and exact replay.
+          origin: "receipt",
+          correctsAdvanceId: null,
         };
         this.deps.advances.insertAdvance(record);
         this.deps.advances.resolveAttempt(intent.key, "recorded", instant.toISOString());
