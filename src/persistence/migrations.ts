@@ -3010,4 +3010,61 @@ WHEN NEW.kind <> OLD.kind
 BEGIN SELECT RAISE(ABORT, 'ledger: document numbers only move forward by one within their series, or start the active recovery series'); END;
 `,
   },
+  {
+    version: 23,
+    name: "merchant_memory_activation_and_overrides",
+    // Snapshot and schema run in the migration runner's single immediate transaction. No trigger
+    // is added to the link path: a failed optional feature must not participate in a link commit.
+    sql: `
+CREATE TABLE merchant_memory_preexisting_link (
+  source_id TEXT PRIMARY KEY
+) STRICT;
+INSERT INTO merchant_memory_preexisting_link (source_id)
+  SELECT id FROM invoice_reconciliation WHERE status = 'LINKED_PRODUCT';
+
+CREATE TABLE merchant_memory_override (
+  source_kind TEXT NOT NULL CHECK (source_kind = 'outgoing_reconciliation_link_v1'),
+  source_id TEXT NOT NULL CHECK (length(source_id) BETWEEN 1 AND 128),
+  source_digest TEXT NOT NULL CHECK (length(source_digest) = 64 AND source_digest NOT GLOB '*[^0-9a-f]*'),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  state TEXT NOT NULL CHECK (state IN ('disabled', 'revoked', 'corrected')),
+  replacement_product_id TEXT CHECK (replacement_product_id IS NULL OR length(replacement_product_id) BETWEEN 1 AND 128),
+  updated_at TEXT NOT NULL CHECK (length(updated_at) BETWEEN 1 AND 64),
+  actor_id TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
+  PRIMARY KEY (source_kind, source_id),
+  CHECK ((state = 'corrected' AND replacement_product_id IS NOT NULL) OR
+         (state IN ('disabled', 'revoked') AND replacement_product_id IS NULL))
+) STRICT;
+
+CREATE TABLE merchant_memory_change (
+  operation_id TEXT PRIMARY KEY CHECK (length(operation_id) BETWEEN 1 AND 128),
+  source_kind TEXT NOT NULL CHECK (source_kind = 'outgoing_reconciliation_link_v1'),
+  source_id TEXT NOT NULL CHECK (length(source_id) BETWEEN 1 AND 128),
+  source_digest TEXT NOT NULL CHECK (length(source_digest) = 64 AND source_digest NOT GLOB '*[^0-9a-f]*'),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  state TEXT NOT NULL CHECK (state IN ('disabled', 'revoked', 'corrected')),
+  replacement_product_id TEXT CHECK (replacement_product_id IS NULL OR length(replacement_product_id) BETWEEN 1 AND 128),
+  updated_at TEXT NOT NULL CHECK (length(updated_at) BETWEEN 1 AND 64),
+  actor_id TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
+  UNIQUE (source_kind, source_id, revision),
+  CHECK ((state = 'corrected' AND replacement_product_id IS NOT NULL) OR
+         (state IN ('disabled', 'revoked') AND replacement_product_id IS NULL))
+) STRICT;
+CREATE TRIGGER merchant_memory_change_no_update BEFORE UPDATE ON merchant_memory_change
+BEGIN SELECT RAISE(ABORT, 'merchant memory: change is immutable'); END;
+CREATE TRIGGER merchant_memory_change_no_delete BEFORE DELETE ON merchant_memory_change
+BEGIN SELECT RAISE(ABORT, 'merchant memory: change cannot be deleted'); END;
+
+CREATE TABLE merchant_memory_operation (
+  operation_id TEXT PRIMARY KEY CHECK (length(operation_id) BETWEEN 1 AND 128),
+  request_digest TEXT NOT NULL CHECK (length(request_digest) = 64 AND request_digest NOT GLOB '*[^0-9a-f]*'),
+  result_revision INTEGER NOT NULL CHECK (result_revision > 0),
+  FOREIGN KEY (operation_id) REFERENCES merchant_memory_change (operation_id)
+) STRICT;
+CREATE TRIGGER merchant_memory_operation_no_update BEFORE UPDATE ON merchant_memory_operation
+BEGIN SELECT RAISE(ABORT, 'merchant memory: operation is immutable'); END;
+CREATE TRIGGER merchant_memory_operation_no_delete BEFORE DELETE ON merchant_memory_operation
+BEGIN SELECT RAISE(ABORT, 'merchant memory: operation cannot be deleted'); END;
+`,
+  },
 ];
