@@ -1,0 +1,104 @@
+# D7-F preflight: typecheck reviewed D7 test-only changes and one production response shape fix.
+# This temporary workflow never enters cumulative integration or release.
+name: D7-F preflight - full TypeScript gate - EXPERIMENT ONLY
+'on':
+  push:
+    branches:
+    - experiment/integration-04d7f-preflight-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  BASE: '4bad6d14808dc7daa036f15639985144fe01cdc7'
+  APPROVED_LOCK_SHA256: '03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  typecheck:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Bind exact reviewed source and run unchanged TypeScript gate
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-preflight-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong preflight identity' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Checkout mismatch' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne '4fce59ba01a96ebc73009ad1703c0832f24dcb4f') { throw 'Wrong reviewed parent' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        $inputs = [ordered]@{
+          'src/application/advanceService.ts' = 'bc45393a3ac89fd0af137ae147aa728aa628b679'
+          'tests/application/d7bReceiptIntegrity.test.ts' = '520a252a7ae7d3e5d66be26644d6e67f2ab2368e'
+          'tests/application/d7cInvoiceConcurrentWhish.test.ts' = '93bb9915fd2da5da1f708398e708107666ff3a20'
+          'tests/application/d7cInvoicePartialCrash.test.ts' = '4c3a3737f5bd4b544d75d673d5507868fafa6052'
+          'tests/helpers/d7bSplitCrashChild.ts' = '1e96228e620e148609c9bc91dc7f74d404be92f9'
+          'tests/helpers/d7cInvoiceConcurrentWorker.ts' = 'e425e589533e5d653f48a8eda6551c91df6d7ba7'
+          'tests/helpers/d7cInvoiceCrashChild.ts' = 'edacdef2a41adf0713d5fb813d189751e9f99a7e'
+          'tests/integration/d7aLedgerReadReplay.test.ts' = '1cb9b3c5f66ecbea67ee3b3dd8805cca8ba6f8a6'
+          'tests/integration/d7aRestartReplayMatrix.test.ts' = 'f68b4d6d84cd75f74854f56cdb7fa17910a6c362'
+          'tests/integration/d7bWhishReferenceMatrix.test.ts' = '6ab90e1431e2a000ef8fd4542ea7ce366ce054f6'
+          'tests/integration/d7eMultiDayFinancialChain.test.ts' = '1cbb6fd013fdb4b577a742b3da2f6450ea276137'
+          'tests/main/d7bSplitOutcome.test.ts' = '511ad14e59af0b0a0bb8322aaf416fdb50138d21'
+          'tests/main/d7cPartialInvoiceTruth.test.ts' = 'dee10b37441e357067d28c87956e0f107c490313'
+          'tests/persistence/d7bSplitCrash.test.ts' = '77e2fd25e98ba6b163489be9a273c667486e479e'
+        }
+        $changed = @(git diff --name-only $env:BASE HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 15 -or '.github/workflows/alzabt-d7f-preflight.yml' -cnotin $changed) { throw 'Unexpected changes' }
+        foreach ($file in $inputs.Keys) {
+          if ($file -cnotin $changed) { throw "Missing reviewed change: $file" }
+          $actual = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $inputs[$file]) { throw "Reviewed blob mismatch: $file" }
+        }
+        $inputs | ConvertTo-Json | Set-Content evidence/inputs.json
+        $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe")).ProviderPath
+        $version = (& $node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne "v$env:NODE_VERSION") { throw 'Node mismatch' }
+        $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;nodeVersion=$version;nodeSha256=$nodeHash;scope='EXPERIMENT-ONLY'} | ConvertTo-Json | Set-Content evidence/identity.json
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        & $node $npm ci --ignore-scripts *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock changed' }
+        git diff --exit-code -- package.json package-lock.json src tests
+        if ($LASTEXITCODE -ne 0) { throw 'Reviewed inputs changed' }
+        # Run all three original project configurations independently to preserve complete diagnostics.
+        $result = [ordered]@{}
+        foreach ($config in @('tsconfig.json','tsconfig.main.json','tsconfig.renderer.json')) {
+          & $node node_modules/typescript/bin/tsc --noEmit -p $config *>&1 | Tee-Object -FilePath "evidence/$config.log"
+          $result[$config] = $LASTEXITCODE
+        }
+        $result | ConvertTo-Json | Set-Content evidence/typecheck-result.json
+        if (@($result.Values | Where-Object { $_ -ne 0 }).Count -ne 0) { throw 'TypeScript preflight failed; retain diagnostics' }
+        & $node $npm run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Original typecheck script failed' }
+        'D7-F TypeScript preflight only; no cumulative or release qualification.' >> $env:GITHUB_STEP_SUMMARY
+    - name: Hash evidence
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        if (Test-Path evidence) { Get-ChildItem evidence -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content evidence/SHA256SUMS.txt }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: d7f-preflight-typecheck
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
