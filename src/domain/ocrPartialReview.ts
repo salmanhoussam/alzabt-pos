@@ -104,7 +104,13 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
     const uncertain = (line: PositionedLine, role: ColumnRole) => (line.wordBoxes ?? [])
       .filter((w) => { const r = roles(w); return r.length > 1 && r.includes(role); }).map((w) => w.text.trim()).filter(Boolean);
     const after = uniqueLines.filter((l) => inside(l) && l.source === "original" && l.kind === "engine" && l.y > header.line.y + header.line.h / 2);
-    const end = Math.min(Infinity, ...after.filter(metadataLine).map((l) => l.y));
+    // A later row with alphabetic text in a numeric column can be a new, unknown
+    // header. Its following rows have no independently established semantics.
+    // Stop the region rather than applying the earlier header to them. This is
+    // deliberately conservative: unreadable alphabetic cells also stop it.
+    const uncertainBoundary = (l: PositionedLine) => ["quantity", "price"].some((role) =>
+      columns(l, role as ColumnRole).some((w) => /\p{L}/u.test(w.text)));
+    const end = Math.min(Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
     const anchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length));
     const groups = new Map<string, PositionedLine[]>();
     for (const anchor of anchors) {
