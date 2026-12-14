@@ -2032,6 +2032,29 @@ export interface InvoicePhotoRowDto {
   readonly alternativeNames: readonly string[];
   readonly warnings: ReadonlyArray<"CONFLICT" | "SINGLE_READING" | "NOT_PLAIN_ARITHMETIC">;
 }
+/** Uninterpreted OCR evidence in original-image coordinates; not a confirmed item or an empty-cell claim. */
+export interface InvoicePhotoObservationDto {
+  readonly text: string;
+  readonly y: number;
+  readonly h: number;
+  readonly x0: number;
+  readonly x1: number;
+  readonly source: "original" | "deskewed" | "digits";
+  readonly kind: "engine" | "geometry";
+  readonly wordBoxes?: ReadonlyArray<{ readonly text: string; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }>;
+}
+/** Candidate text only; unobserved does not mean physically blank, and no value is confirmed. */
+export interface InvoicePhotoPartialCellDto {
+  readonly state: "observed" | "unobserved" | "unreadable" | "conflicting" | "ambiguous" | "missing";
+  readonly values: readonly string[];
+}
+export interface InvoicePhotoPartialItemDto {
+  readonly description: InvoicePhotoPartialCellDto;
+  readonly quantity: InvoicePhotoPartialCellDto;
+  readonly unitPrice: InvoicePhotoPartialCellDto;
+  readonly lineTotal: InvoicePhotoPartialCellDto;
+  readonly evidenceIds: readonly string[];
+}
 export type ReadInvoicePhotoResponse =
   | { readonly status: "cancelled" }
   | { readonly status: "unavailable" }
@@ -2044,6 +2067,11 @@ export type ReadInvoicePhotoResponse =
       /** Lines with amounts that no relation explained: for manual entry from the photo (with their crop). */
       /** Stage A: `name` = the name read at that place (prefills a manual row; never a number). */
       readonly unexplained: ReadonlyArray<{ readonly text: string; readonly name: string; readonly y: number; readonly crop: string | null }>;
+      /** Raw, unclassified readings retained for review; independent of the candidate row count. */
+      readonly observations?: readonly InvoicePhotoObservationDto[];
+      readonly observationRefs?: ReadonlyArray<{ readonly id: string; readonly index: number }>;
+      readonly partialItems?: readonly InvoicePhotoPartialItemDto[];
+      readonly reviewEvidence?: ReadonlyArray<{ readonly id: string; readonly category: "heading" | "metadata" | "item-like" | "uncertain" }>;
       readonly ms: number;
       /** The photo itself (JPEG data URL) shown beside the rows. */
       readonly preview: string | null;

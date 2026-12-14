@@ -18,6 +18,7 @@ import { gunzipSync } from "node:zlib";
 import { nativeImage } from "electron";
 import { DomainError } from "../domain/errors";
 import { type PositionedLine, type TesseractLikeData, positionedLines } from "../domain/ocrLayout";
+import { estimateSkew } from "../domain/invoiceDeskew";
 
 export interface OcrReading {
   /** Every line of both readings, placed on the ORIGINAL photo (ocrLayout.ts). */
@@ -62,30 +63,8 @@ function languageCache(userData: string): string {
   return dir;
 }
 
-/** Skew (degrees) from dark points on a ~1000 px copy, by projection profile — no binarised output. */
-export function estimateSkew(gray: Float32Array, w: number, h: number): number {
-  const s = Math.max(1, Math.round(w / 1000));
-  const sw = Math.floor(w / s), sh = Math.floor(h / s);
-  let sum = 0;
-  const small = new Float32Array(sw * sh);
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const v = gray[(y * s) * w + x * s] ?? 255; small[y * sw + x] = v; sum += v; }
-  const thr = (sum / small.length) * 0.6;
-  const xs: number[] = [], ys: number[] = [];
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if ((small[y * sw + x] ?? 255) < thr) { xs.push(x); ys.push(y); }
-  const score = (deg: number) => {
-    const a = (deg * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
-    const bins = new Float64Array(sh + 2 * sw);
-    for (let i = 0; i < xs.length; i++) bins[Math.round((ys[i] ?? 0) * c - (xs[i] ?? 0) * sn) + sw]! += 1;
-    let e = 0;
-    for (const b of bins) e += b * b;
-    return e;
-  };
-  let best = 0, bestE = -1;
-  for (let d = -8; d <= 8.0001; d += 0.2) { const e = score(d); if (e > bestE) { bestE = e; best = d; } }
-  const coarse = best;
-  for (let d = coarse - 0.2; d <= coarse + 0.2001; d += 0.02) { const e = score(d); if (e > bestE) { bestE = e; best = d; } }
-  return Math.round(best * 100) / 100;
-}
+// Keep the existing exported name for callers and tests.
+export { estimateSkew };
 
 function straightened(path: string): { png: Buffer; skew: number } | null {
   const img = nativeImage.createFromPath(path);

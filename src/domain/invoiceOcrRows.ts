@@ -254,6 +254,12 @@ export function bareName(text: string): string {
   return tokens.join(" ").trim();
 }
 
+/** Disjoint or missing horizontal evidence cannot establish the same physical row. */
+function overlapsX(a: PositionedLine, b: PositionedLine): boolean {
+  return [a.x0, a.x1, b.x0, b.x1].every(Number.isFinite) &&
+    Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0);
+}
+
 export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 2): PlacedRowsResult {
   const sourcesPresent = new Set(lines.map((l) => l.source));
   // ONE tolerance for "same row": 60 % of the page's TYPICAL line height (median of the word-geometry lines),
@@ -262,10 +268,23 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
   const hs = lines.filter((l) => l.kind === "geometry").map((l) => l.h).sort((a, b) => a - b);
   const typical = hs[Math.floor(hs.length / 2)] ?? 20;
   const tol = Math.max(6, typical * 0.6);
+  // A reading crossing two disjoint, independently explained regions cannot identify either.
+  // The service retains the original observation; do not attach its numbers or name to a row.
+  const anchors = lines.filter((line) => explain(line.text) !== null);
+  const regionCrossings = new Map<PositionedLine, boolean>();
+  const crossesRegions = (line: PositionedLine): boolean => {
+    const cached = regionCrossings.get(line);
+    if (cached !== undefined) return cached;
+    const overlapping = anchors.filter((anchor) => anchor !== line && Math.abs(anchor.y - line.y) <= tol && overlapsX(anchor, line));
+    const crosses = overlapping.some((a, i) => overlapping.slice(i + 1).some((b) => !overlapsX(a, b)));
+    regionCrossings.set(line, crosses);
+    return crosses;
+  };
   interface Cand { k: string; e: Candidate; line: PositionedLine; name: string }
   const cands: Cand[] = [];
   const unexplainedRaw: PositionedLine[] = [];
   for (const line of lines) {
+    if (crossesRegions(line)) continue;
     const e = explain(line.text);
     if (!e) {
       // NO SILENT LOSS (DEC-35v, measured on the paint invoice: 12.50 read as «1250» on 6 lines): a ROW-LIKE
@@ -284,12 +303,17 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
   // two printed rows, and the taller height once merged two different paints). Different place = different row.
   interface Group { k: string; y: number; h: number; members: Cand[] }
   const groups: Group[] = [];
+  const overlapsGroup = (g: Group, l: PositionedLine) => g.members.some((m) => overlapsX(m.line, l));
+  const groupsOverlap = (a: Group, b: Group) => a.members.some((m) => overlapsGroup(b, m.line));
+  const broadUnresolved = (l: PositionedLine, width: number) =>
+    !explain(l.text) && numbersOf(l.text).length >= 2 && letters(l.text) >= 2 && width > 0 && l.x1 - l.x0 > width * 2;
+  const broadAgainstGroup = (l: PositionedLine, g: Group) => g.members.every((m) => broadUnresolved(l, m.line.x1 - m.line.x0));
   for (const c of [...cands].sort((a, b) => a.line.y - b.line.y)) {
     // Stage A: the English-only reading sometimes returns ONE tall engine box over a printed row (73 px where the
     // page's lines are 20 px — measured on a real delivery note), so its line and its word line of the same row
     // land 24 px apart. A digits line therefore also joins a same-numbers row whose box it OVERLAPS.
     const g = groups.find(
-      (x) => x.k === c.k && (Math.abs(x.y - c.line.y) <= tol || (c.line.source === "digits" && Math.abs(x.y - c.line.y) < (c.line.h + x.h) / 2)),
+      (x) => x.k === c.k && x.members.every((m) => overlapsX(m.line, c.line)) && (Math.abs(x.y - c.line.y) <= tol || (c.line.source === "digits" && Math.abs(x.y - c.line.y) < (c.line.h + x.h) / 2)),
     );
     if (g) {
       g.members.push(c);
@@ -316,7 +340,7 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
       .filter((m) => m.line.source !== "digits" && letters(m.name) >= 2)
       .map((m) => m.name.trim());
     const placeNames = lines
-      .filter((l) => l.source !== "digits" && Math.abs(l.y - g.y) <= tol && letters(l.text) >= 2 && !g.members.some((m) => m.line === l))
+      .filter((l) => !crossesRegions(l) && !broadAgainstGroup(l, g) && l.source !== "digits" && Math.abs(l.y - g.y) <= tol && overlapsGroup(g, l) && letters(l.text) >= 2 && !g.members.some((m) => m.line === l))
       .sort((a, b) => Number(b.kind === "engine") - Number(a.kind === "engine") || Number(b.source === "original") - Number(a.source === "original") || letters(b.text) - letters(a.text))
       .map((l) => bareName(l.text))
       .filter((n) => letters(n) >= 2);
@@ -330,9 +354,9 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
     // مفرد»): offered as one more choice, never chosen. Only an engine line of the photo with no money of its own,
     // below this row and nearer to it than to any other row.
     const below = lines
-      .filter((l) => l.source === "original" && l.kind === "engine" && l.y > g.y + tol && l.y <= g.y + typical * 2.5)
+      .filter((l) => !crossesRegions(l) && l.source === "original" && l.kind === "engine" && l.y > g.y + tol && l.y <= g.y + typical * 2.5 && overlapsGroup(g, l))
       .filter((l) => letters(l.text) >= 3 && numbersOf(l.text).every((x) => !x.dec) && !explain(l.text))
-      .find((l) => !groups.some((o) => o !== g && Math.abs(o.y - l.y) < Math.abs(g.y - l.y)));
+      .find((l) => !groups.some((o) => o !== g && overlapsGroup(o, l) && Math.abs(o.y - l.y) < Math.abs(g.y - l.y)));
     if (below) {
       const text = below.text.replace(DIR_MARKS, "").replace(/\s+/g, " ").trim();
       if (text && flat(text) !== flat(name) && !names.includes(text)) names.push(text);
@@ -340,7 +364,7 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
     const sources = [...new Set(g.members.map((m) => m.line.source))];
     const warnings: RowWarning[] = [];
     // CONFLICT: another group at the same place with DIFFERENT numbers.
-    if (groups.some((o) => o !== g && o.k !== g.k && Math.abs(o.y - g.y) <= tol)) warnings.push("CONFLICT");
+    if (groups.some((o) => o !== g && o.k !== g.k && groupsOverlap(o, g) && Math.abs(o.y - g.y) <= tol)) warnings.push("CONFLICT");
     // SINGLE_READING is about the PHOTO readings (original / straightened). A row only the digits reading found
     // is a single reading too: its numbers were seen once, and its name came from another line.
     const photoPresent = [...sourcesPresent].filter((s) => s !== "digits").length;
@@ -367,19 +391,24 @@ export function rowsFromPositioned(lines: readonly PositionedLine[], exponent = 
   });
   // Unexplained lines: one per place, and none where a row was already found (the same line read badly).
   const unexplained: PlacedUnexplained[] = [];
+  const unexplainedPlaces: PositionedLine[] = [];
   for (const l of [...unexplainedRaw].sort((a, b) => a.y - b.y)) {
-    if (rows.some((r) => Math.abs(r.y - l.y) <= tol)) continue;
-    if (unexplained.some((u) => Math.abs(u.y - l.y) <= tol)) continue;
+    if (groups.some((g) => !broadAgainstGroup(l, g) && g.members.some((m) => overlapsX(m.line, l) &&
+      m.line.x1 - m.line.x0 <= Math.max(0, l.x1 - l.x0) * 2) && Math.abs(g.y - l.y) <= tol)) continue;
+    if (unexplainedPlaces.some((u) => overlapsX(u, l) && Math.abs(u.y - l.y) <= tol)) continue;
     // What the operator reads beside the photo strip: the Arabic+English reading of the place when there is one
     // (the digits reading's letters are not words), and the name read there.
     const here = lines
-      .filter((o) => o.source !== "digits" && Math.abs(o.y - l.y) <= tol && letters(o.text) >= 2)
+      .filter((o) => !crossesRegions(o) && !broadUnresolved(o, l.x1 - l.x0) &&
+        (l.source !== "digits" || o.x1 - o.x0 <= Math.max(0, l.x1 - l.x0) * 2) &&
+        o.source !== "digits" && Math.abs(o.y - l.y) <= tol && overlapsX(o, l) && letters(o.text) >= 2)
       .sort((a, b) => Number(b.kind === "engine") - Number(a.kind === "engine") || Number(b.source === "original") - Number(a.source === "original") || letters(b.text) - letters(a.text));
     const shown = l.source === "digits" ? (here[0] ?? l) : l;
     const nameReadings = [shown, ...here.filter((o) => o !== shown)].map((o) => bareName(o.text)).filter((n) => letters(n) >= 2);
     let name = nameReadings[0] ?? "";
     for (const o of nameReadings.slice(1)) name = respaced(name, o);
     unexplained.push({ text: shown.text.trim(), name, y: Math.round(l.y), h: Math.round(l.h) });
+    unexplainedPlaces.push(l);
   }
   return { rows, unexplained };
 }

@@ -1,0 +1,799 @@
+{
+  "fixtureSha256": "cfae7749ca721c078660cb7db493d4683b0d9ec591ec3b2658fe7554f6f8c5b1",
+  "networkPreflight": "denied in worker",
+  "imageSeam": "white-pixel test substitute; preview and crop unqualified",
+  "observations": [
+    {
+      "text": "SYNTHETIC INVOICE - ENGLISH\n",
+      "y": 54,
+      "h": 22,
+      "x0": 66,
+      "x1": 548,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "SYNTHETIC",
+          "x0": 66,
+          "y0": 43,
+          "x1": 238,
+          "y1": 65
+        },
+        {
+          "text": "INVOICE",
+          "x0": 249,
+          "y0": 43,
+          "x1": 381,
+          "y1": 65
+        },
+        {
+          "text": "-",
+          "x0": 393,
+          "y0": 53,
+          "x1": 402,
+          "y1": 57
+        },
+        {
+          "text": "ENGLISH",
+          "x0": 415,
+          "y0": 43,
+          "x1": 548,
+          "y1": 65
+        }
+      ]
+    },
+    {
+      "text": "Date 12/12/2026\n",
+      "y": 102,
+      "h": 16,
+      "x0": 64,
+      "x1": 190,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Date",
+          "x0": 64,
+          "y0": 95,
+          "x1": 98,
+          "y1": 107
+        },
+        {
+          "text": "12/12/2026",
+          "x0": 106,
+          "y0": 94,
+          "x1": 190,
+          "y1": 110
+        }
+      ]
+    },
+    {
+      "text": "Description                                    Qty           Price",
+      "y": 172,
+      "h": 30,
+      "x0": 76,
+      "x1": 882,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Description",
+          "x0": 76,
+          "y0": 157,
+          "x1": 185,
+          "y1": 187
+        },
+        {
+          "text": "Qty",
+          "x0": 655,
+          "y0": 157,
+          "x1": 689,
+          "y1": 187
+        },
+        {
+          "text": "Price",
+          "x0": 836,
+          "y0": 161,
+          "x1": 882,
+          "y1": 178
+        }
+      ]
+    },
+    {
+      "text": "Cable                                        2             3.00",
+      "y": 224,
+      "h": 18,
+      "x0": 75,
+      "x1": 878,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Cable",
+          "x0": 75,
+          "y0": 215,
+          "x1": 129,
+          "y1": 233
+        },
+        {
+          "text": "2",
+          "x0": 655,
+          "y0": 216,
+          "x1": 665,
+          "y1": 233
+        },
+        {
+          "text": "3.00",
+          "x0": 835,
+          "y0": 216,
+          "x1": 878,
+          "y1": 233
+        }
+      ]
+    },
+    {
+      "text": "Nails                                                                                        3                            4.00\n",
+      "y": 279,
+      "h": 18,
+      "x0": 76,
+      "x1": 878,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Nails",
+          "x0": 76,
+          "y0": 270,
+          "x1": 121,
+          "y1": 288
+        },
+        {
+          "text": "3",
+          "x0": 655,
+          "y0": 271,
+          "x1": 665,
+          "y1": 288
+        },
+        {
+          "text": "4.00",
+          "x0": 835,
+          "y0": 271,
+          "x1": 878,
+          "y1": 288
+        }
+      ]
+    },
+    {
+      "text": "Total 18.00 USD\n",
+      "y": 354,
+      "h": 18,
+      "x0": 704,
+      "x1": 870,
+      "source": "original",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Total",
+          "x0": 704,
+          "y0": 345,
+          "x1": 752,
+          "y1": 363
+        },
+        {
+          "text": "18.00",
+          "x0": 764,
+          "y0": 346,
+          "x1": 818,
+          "y1": 363
+        },
+        {
+          "text": "USD",
+          "x0": 829,
+          "y0": 346,
+          "x1": 870,
+          "y1": 363
+        }
+      ]
+    },
+    {
+      "text": "ENGLISH - INVOICE SYNTHETIC",
+      "y": 54.25,
+      "h": 22,
+      "x0": 66,
+      "x1": 548,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "ENGLISH",
+          "x0": 415,
+          "y0": 43,
+          "x1": 548,
+          "y1": 65
+        },
+        {
+          "text": "-",
+          "x0": 393,
+          "y0": 53,
+          "x1": 402,
+          "y1": 57
+        },
+        {
+          "text": "INVOICE",
+          "x0": 249,
+          "y0": 43,
+          "x1": 381,
+          "y1": 65
+        },
+        {
+          "text": "SYNTHETIC",
+          "x0": 66,
+          "y0": 43,
+          "x1": 238,
+          "y1": 65
+        }
+      ]
+    },
+    {
+      "text": "12/12/2026 Date",
+      "y": 101.5,
+      "h": 16,
+      "x0": 64,
+      "x1": 190,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "12/12/2026",
+          "x0": 106,
+          "y0": 94,
+          "x1": 190,
+          "y1": 110
+        },
+        {
+          "text": "Date",
+          "x0": 64,
+          "y0": 95,
+          "x1": 98,
+          "y1": 107
+        }
+      ]
+    },
+    {
+      "text": "Price Qty Description",
+      "y": 171.16666666666666,
+      "h": 30,
+      "x0": 76,
+      "x1": 882,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "Price",
+          "x0": 836,
+          "y0": 161,
+          "x1": 882,
+          "y1": 178
+        },
+        {
+          "text": "Qty",
+          "x0": 655,
+          "y0": 157,
+          "x1": 689,
+          "y1": 187
+        },
+        {
+          "text": "Description",
+          "x0": 76,
+          "y0": 157,
+          "x1": 185,
+          "y1": 187
+        }
+      ]
+    },
+    {
+      "text": "3.00 2 Cable",
+      "y": 224.33333333333334,
+      "h": 17,
+      "x0": 75,
+      "x1": 878,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "3.00",
+          "x0": 835,
+          "y0": 216,
+          "x1": 878,
+          "y1": 233
+        },
+        {
+          "text": "2",
+          "x0": 655,
+          "y0": 216,
+          "x1": 665,
+          "y1": 233
+        },
+        {
+          "text": "Cable",
+          "x0": 75,
+          "y0": 215,
+          "x1": 129,
+          "y1": 233
+        }
+      ]
+    },
+    {
+      "text": "4.00 3 Nails",
+      "y": 279.3333333333333,
+      "h": 17,
+      "x0": 76,
+      "x1": 878,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "4.00",
+          "x0": 835,
+          "y0": 271,
+          "x1": 878,
+          "y1": 288
+        },
+        {
+          "text": "3",
+          "x0": 655,
+          "y0": 271,
+          "x1": 665,
+          "y1": 288
+        },
+        {
+          "text": "Nails",
+          "x0": 76,
+          "y0": 270,
+          "x1": 121,
+          "y1": 288
+        }
+      ]
+    },
+    {
+      "text": "USD 18.00 Total",
+      "y": 354.3333333333333,
+      "h": 17,
+      "x0": 704,
+      "x1": 870,
+      "source": "original",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "USD",
+          "x0": 829,
+          "y0": 346,
+          "x1": 870,
+          "y1": 363
+        },
+        {
+          "text": "18.00",
+          "x0": 764,
+          "y0": 346,
+          "x1": 818,
+          "y1": 363
+        },
+        {
+          "text": "Total",
+          "x0": 704,
+          "y0": 345,
+          "x1": 752,
+          "y1": 363
+        }
+      ]
+    },
+    {
+      "text": "SYNTHETIC INVOICE - ENGLISH\n",
+      "y": 54,
+      "h": 22,
+      "x0": 66,
+      "x1": 548,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "SYNTHETIC",
+          "x0": 66,
+          "y0": 43,
+          "x1": 238,
+          "y1": 65
+        },
+        {
+          "text": "INVOICE",
+          "x0": 249,
+          "y0": 43,
+          "x1": 381,
+          "y1": 65
+        },
+        {
+          "text": "-",
+          "x0": 393,
+          "y0": 53,
+          "x1": 402,
+          "y1": 57
+        },
+        {
+          "text": "ENGLISH",
+          "x0": 415,
+          "y0": 43,
+          "x1": 548,
+          "y1": 65
+        }
+      ]
+    },
+    {
+      "text": "Date 12/12/2026\n",
+      "y": 102,
+      "h": 16,
+      "x0": 64,
+      "x1": 190,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Date",
+          "x0": 64,
+          "y0": 95,
+          "x1": 98,
+          "y1": 107
+        },
+        {
+          "text": "12/12/2026",
+          "x0": 106,
+          "y0": 94,
+          "x1": 190,
+          "y1": 110
+        }
+      ]
+    },
+    {
+      "text": "Description                                                                              Qty                         Price",
+      "y": 172,
+      "h": 30,
+      "x0": 76,
+      "x1": 882,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Description",
+          "x0": 76,
+          "y0": 157,
+          "x1": 185,
+          "y1": 187
+        },
+        {
+          "text": "Qty",
+          "x0": 655,
+          "y0": 157,
+          "x1": 689,
+          "y1": 187
+        },
+        {
+          "text": "Price",
+          "x0": 836,
+          "y0": 161,
+          "x1": 882,
+          "y1": 178
+        }
+      ]
+    },
+    {
+      "text": "Cable                                                     2                 3.00",
+      "y": 224,
+      "h": 18,
+      "x0": 75,
+      "x1": 878,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Cable",
+          "x0": 75,
+          "y0": 215,
+          "x1": 129,
+          "y1": 233
+        },
+        {
+          "text": "2",
+          "x0": 655,
+          "y0": 216,
+          "x1": 665,
+          "y1": 233
+        },
+        {
+          "text": "3.00",
+          "x0": 835,
+          "y0": 216,
+          "x1": 878,
+          "y1": 233
+        }
+      ]
+    },
+    {
+      "text": "Nails                                            3              4.00\n",
+      "y": 281.5,
+      "h": 31,
+      "x0": 76,
+      "x1": 878,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Nails",
+          "x0": 76,
+          "y0": 266,
+          "x1": 121,
+          "y1": 297
+        },
+        {
+          "text": "3",
+          "x0": 655,
+          "y0": 271,
+          "x1": 665,
+          "y1": 288
+        },
+        {
+          "text": "4.00",
+          "x0": 835,
+          "y0": 271,
+          "x1": 878,
+          "y1": 288
+        }
+      ]
+    },
+    {
+      "text": "Total 18.00 USD",
+      "y": 354,
+      "h": 18,
+      "x0": 704,
+      "x1": 870,
+      "source": "digits",
+      "kind": "engine",
+      "wordBoxes": [
+        {
+          "text": "Total",
+          "x0": 704,
+          "y0": 345,
+          "x1": 752,
+          "y1": 363
+        },
+        {
+          "text": "18.00",
+          "x0": 764,
+          "y0": 346,
+          "x1": 818,
+          "y1": 363
+        },
+        {
+          "text": "USD",
+          "x0": 829,
+          "y0": 346,
+          "x1": 870,
+          "y1": 363
+        }
+      ]
+    },
+    {
+      "text": "ENGLISH - INVOICE SYNTHETIC",
+      "y": 54.25,
+      "h": 22,
+      "x0": 66,
+      "x1": 548,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "ENGLISH",
+          "x0": 415,
+          "y0": 43,
+          "x1": 548,
+          "y1": 65
+        },
+        {
+          "text": "-",
+          "x0": 393,
+          "y0": 53,
+          "x1": 402,
+          "y1": 57
+        },
+        {
+          "text": "INVOICE",
+          "x0": 249,
+          "y0": 43,
+          "x1": 381,
+          "y1": 65
+        },
+        {
+          "text": "SYNTHETIC",
+          "x0": 66,
+          "y0": 43,
+          "x1": 238,
+          "y1": 65
+        }
+      ]
+    },
+    {
+      "text": "12/12/2026 Date",
+      "y": 101.5,
+      "h": 16,
+      "x0": 64,
+      "x1": 190,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "12/12/2026",
+          "x0": 106,
+          "y0": 94,
+          "x1": 190,
+          "y1": 110
+        },
+        {
+          "text": "Date",
+          "x0": 64,
+          "y0": 95,
+          "x1": 98,
+          "y1": 107
+        }
+      ]
+    },
+    {
+      "text": "Price Qty Description",
+      "y": 171.16666666666666,
+      "h": 30,
+      "x0": 76,
+      "x1": 882,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "Price",
+          "x0": 836,
+          "y0": 161,
+          "x1": 882,
+          "y1": 178
+        },
+        {
+          "text": "Qty",
+          "x0": 655,
+          "y0": 157,
+          "x1": 689,
+          "y1": 187
+        },
+        {
+          "text": "Description",
+          "x0": 76,
+          "y0": 157,
+          "x1": 185,
+          "y1": 187
+        }
+      ]
+    },
+    {
+      "text": "3.00 2 Cable",
+      "y": 224.33333333333334,
+      "h": 17,
+      "x0": 75,
+      "x1": 878,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "3.00",
+          "x0": 835,
+          "y0": 216,
+          "x1": 878,
+          "y1": 233
+        },
+        {
+          "text": "2",
+          "x0": 655,
+          "y0": 216,
+          "x1": 665,
+          "y1": 233
+        },
+        {
+          "text": "Cable",
+          "x0": 75,
+          "y0": 215,
+          "x1": 129,
+          "y1": 233
+        }
+      ]
+    },
+    {
+      "text": "4.00 3 Nails",
+      "y": 280.1666666666667,
+      "h": 17,
+      "x0": 76,
+      "x1": 878,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "4.00",
+          "x0": 835,
+          "y0": 271,
+          "x1": 878,
+          "y1": 288
+        },
+        {
+          "text": "3",
+          "x0": 655,
+          "y0": 271,
+          "x1": 665,
+          "y1": 288
+        },
+        {
+          "text": "Nails",
+          "x0": 76,
+          "y0": 266,
+          "x1": 121,
+          "y1": 297
+        }
+      ]
+    },
+    {
+      "text": "USD 18.00 Total",
+      "y": 354.3333333333333,
+      "h": 17,
+      "x0": 704,
+      "x1": 870,
+      "source": "digits",
+      "kind": "geometry",
+      "wordBoxes": [
+        {
+          "text": "USD",
+          "x0": 829,
+          "y0": 346,
+          "x1": 870,
+          "y1": 363
+        },
+        {
+          "text": "18.00",
+          "x0": 764,
+          "y0": 346,
+          "x1": 818,
+          "y1": 363
+        },
+        {
+          "text": "Total",
+          "x0": 704,
+          "y0": 345,
+          "x1": 752,
+          "y1": 363
+        }
+      ]
+    }
+  ],
+  "serviceResult": {
+    "status": "read",
+    "mode": "read",
+    "currency": "USD",
+    "rows": [],
+    "unexplained": [
+      {
+        "text": "Cable                                        2             3.00",
+        "name": "Cable",
+        "y": 224,
+        "crop": "data:image/jpeg;base64,c3ludGhldGljLXByZXZpZXctbm90LWEtanBlZw=="
+      },
+      {
+        "text": "Nails                                                                                        3                            4.00",
+        "name": "Nails",
+        "y": 279,
+        "crop": "data:image/jpeg;base64,c3ludGhldGljLXByZXZpZXctbm90LWEtanBlZw=="
+      }
+    ],
+    "ms": 2818,
+    "preview": "data:image/jpeg;base64,c3ludGhldGljLXByZXZpZXctbm90LWEtanBlZw=="
+  },
+  "ledger": "serialized bytes and total_changes unchanged",
+  "original": "sha256 unchanged"
+}
