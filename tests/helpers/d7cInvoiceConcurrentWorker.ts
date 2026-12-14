@@ -1,10 +1,12 @@
 /** Disposable synthetic concurrent invoice worker. */
 import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { makeHarness } from "./harness";
 import { DomainError } from "../../src/domain/errors";
 const [dbPath, input, ready, go] = process.argv.slice(2);
 const request = JSON.parse(readFileSync(input,"utf8")) as {id:string;token:string;reference:string;mode:"race"|"hold"|"wait"};
-const h=makeHarness(dbPath);
+// Match the InvoiceService production UUID default, rather than per-harness resetting counters.
+const h=makeHarness(dbPath,{ids:randomUUID});
 const pause=(ms:number)=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
 function awaitFile(file:string) {
   const end=Date.now()+15000;
