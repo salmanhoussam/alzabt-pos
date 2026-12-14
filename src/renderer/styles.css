@@ -706,7 +706,13 @@ table.inv-diff td, table.inv-diff th { padding: 4px 8px; }
    a floor, the table gets a floor, and a window narrower than that floor scrolls the TABLE rather
    than overlapping its cells. `table.inv-lines` already uses `min-width` the same way.
    ════════════════════════════════════════════════════════════════════════════════════════════════ */
-.admin-table-scroll { overflow-x: auto; }
+.admin-table-scroll { overflow-x: auto; container-type: inline-size; }
+/* Keep both edit actions visible on compact product lists without shrinking buttons. */
+@container (max-width: 64rem) {
+  .admin-table-scroll .admin-table :is(.col-thumb, .col-codes, .col-category, .col-actions) {
+    padding-inline: 4px;
+  }
+}
 
 /* 🔴 THE WHOLE-TABLE READING, after the first attempt moved the damage instead of ending it.
    Flooring price and unit alone pushed the squeeze onto the STATE column, whose two inline-block
