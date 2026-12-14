@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: EXPERIMENT 04D6D - Cumulative recovery controls - NOT release qualified
+name: EXPERIMENT 04D7F - Cumulative financial integration - NOT release qualified
 'on':
   push:
     branches:
-    - experiment/integration-04d6d-cumulative-20261213
+    - experiment/integration-04d7f-cumulative-20261214
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-cumulative-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -53,6 +53,59 @@ jobs:
         $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock changed; dependency review required' }
         $lock | Set-Content evidence/approved-lock-sha256.txt
+        # D7-F exact admission relative to the previously green D6-D source. No temporary workflow admitted.
+        $d6 = '4bad6d14808dc7daa036f15639985144fe01cdc7'
+        git merge-base --is-ancestor $d6 HEAD; if ($LASTEXITCODE -ne 0) { throw 'D6-D ancestry missing' }
+        $expectedD7 = @(
+          '.github/workflows/alzabt-integration-ci.yml',
+          'src/application/advanceService.ts',
+          'tests/application/d7bReceiptIntegrity.test.ts',
+          'tests/application/d7cInvoiceConcurrentWhish.test.ts',
+          'tests/application/d7cInvoicePartialCrash.test.ts',
+          'tests/helpers/d7bSplitCrashChild.ts',
+          'tests/helpers/d7cInvoiceConcurrentWorker.ts',
+          'tests/helpers/d7cInvoiceCrashChild.ts',
+          'tests/integration/d7aLedgerReadReplay.test.ts',
+          'tests/integration/d7aRestartReplayMatrix.test.ts',
+          'tests/integration/d7bWhishReferenceMatrix.test.ts',
+          'tests/integration/d7eMultiDayFinancialChain.test.ts',
+          'tests/main/d7bSplitOutcome.test.ts',
+          'tests/main/d7cPartialInvoiceTruth.test.ts',
+          'tests/main/stage-b-synthetic-workflow.test.cjs',
+          'tests/persistence/d7bSplitCrash.test.ts',
+          'validation/integration/experiment-04d2/check-experiment.cjs',
+          'validation/integration/experiment-04d2/check-experiment.test.cjs',
+          'validation/integration/experiment-04d7f/EVIDENCE.md',
+          'validation/integration/services/manifest.json'
+        )
+        $actualD7 = @(git diff --name-only $d6 HEAD)
+        if ($LASTEXITCODE -ne 0 -or $actualD7.Count -ne $expectedD7.Count -or @($actualD7 | Where-Object { $_ -cnotin $expectedD7 }).Count -ne 0) { throw 'Unexpected D7-F source delta' }
+        $pinsD7 = [ordered]@{
+          'src/application/advanceService.ts' = 'bc45393a3ac89fd0af137ae147aa728aa628b679'
+          'tests/application/d7bReceiptIntegrity.test.ts' = '520a252a7ae7d3e5d66be26644d6e67f2ab2368e'
+          'tests/application/d7cInvoiceConcurrentWhish.test.ts' = '92b5be274e5f5ef423742ea14ae2cdac1bdd2b7b'
+          'tests/application/d7cInvoicePartialCrash.test.ts' = '4c3a3737f5bd4b544d75d673d5507868fafa6052'
+          'tests/helpers/d7bSplitCrashChild.ts' = '78c093b1d2eb0fe82dff4f21279cad8f5eebb9d7'
+          'tests/helpers/d7cInvoiceConcurrentWorker.ts' = '40dc6d9049640244e4e20c81ed0be134d7db9d63'
+          'tests/helpers/d7cInvoiceCrashChild.ts' = 'edacdef2a41adf0713d5fb813d189751e9f99a7e'
+          'tests/integration/d7aLedgerReadReplay.test.ts' = '1cb9b3c5f66ecbea67ee3b3dd8805cca8ba6f8a6'
+          'tests/integration/d7aRestartReplayMatrix.test.ts' = 'f68b4d6d84cd75f74854f56cdb7fa17910a6c362'
+          'tests/integration/d7bWhishReferenceMatrix.test.ts' = '6ab90e1431e2a000ef8fd4542ea7ce366ce054f6'
+          'tests/integration/d7eMultiDayFinancialChain.test.ts' = '5676c54118f7de564d75634b0625dc53de016f0f'
+          'tests/main/d7bSplitOutcome.test.ts' = '511ad14e59af0b0a0bb8322aaf416fdb50138d21'
+          'tests/main/d7cPartialInvoiceTruth.test.ts' = 'dee10b37441e357067d28c87956e0f107c490313'
+          'tests/persistence/d7bSplitCrash.test.ts' = '77e2fd25e98ba6b163489be9a273c667486e479e'
+          'validation/integration/experiment-04d2/check-experiment.cjs' = '35befd89674da5d1121bbabadd917d42594d72ed'
+          'validation/integration/experiment-04d2/check-experiment.test.cjs' = 'a3fc8ad396f8cda0ad20a9a4e9aab7ac01446d15'
+          'validation/integration/services/manifest.json' = 'ee14949e308868d9c387c708018e5f2b2ddfabb2'
+          'validation/integration/experiment-04d7f/EVIDENCE.md' = '12ac901a69db2176ff627c74350f8320236f06c1'
+        }
+        foreach ($file in $pinsD7.Keys) {
+          $blob = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $pinsD7[$file]) { throw "D7-F reviewed blob mismatch: $file" }
+        }
+        $actualD7 | Set-Content -Encoding utf8 evidence/d7-changes.txt
+        $pinsD7 | ConvertTo-Json | Set-Content -Encoding utf8 evidence/d7-inputs.json
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:
@@ -201,7 +254,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-cumulative-20261214') { throw 'Wrong D3 runner or branch' }
         $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
         if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
         $env:PHONE_PRIVACY_BROWSER = $edge
@@ -223,7 +276,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-cumulative-20261214') { throw 'Wrong D3 runner or branch' }
         if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
         pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 -NodeExecutable $env:ALZABT_CI_NODE -ExpectedNodeVersion $env:NODE_VERSION *>&1 | Tee-Object -FilePath evidence/d3-containment.log
         $rc = $LASTEXITCODE
@@ -241,7 +294,7 @@ jobs:
       timeout-minutes: 10
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D4 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-cumulative-20261214') { throw 'Wrong D4 runner or branch' }
         $inputs = [ordered]@{
           'e2e/dialog-harness-selftest.mjs' = '0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2'
           'e2e/_dialogs.mjs' = 'e4d3fc20e0f3337e92458264ec0af62fd0966f1e'
@@ -270,7 +323,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d6d-cumulative-20261213') { throw 'Wrong D6 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7f-cumulative-20261214') { throw 'Wrong D6 runner or branch' }
         if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
         $inputs = [ordered]@{
           'tests/helpers/crashRefusal.unit.mjs' = 'b1496debdc65162fb5feaa2f27bc735211aec61c'
