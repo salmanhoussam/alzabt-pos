@@ -5,7 +5,7 @@ import type { Db } from "../../src/persistence/db";
 import { makeHarness } from "./harness";
 
 const [mode, dbPath, key, reference] = process.argv.slice(2);
-if (!["cash-tender", "sale-line", "committed"].includes(mode) || !dbPath || !key || !reference) throw new Error("Invalid synthetic worker arguments");
+if (!mode || !["cash-tender", "sale-line", "committed"].includes(mode) || !dbPath || !key || !reference) throw new Error("Invalid synthetic worker arguments");
 function die(point: string): never {
   writeSync(2, "D7B-KILL-POINT:" + point + "\n");
   process.kill(process.pid, "SIGKILL");
