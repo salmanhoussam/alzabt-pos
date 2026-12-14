@@ -17,6 +17,10 @@ const OTHER="WH-D7C-CONCURRENT-456";
 type Draft={id:string;token:string;customerId:string};
 type Request={id:string;token:string;reference:string;mode:"race"|"hold"|"wait"};
 type Outcome={outcome:"success"|"refused";id?:string;number?:string;code?:string;elapsedMs:number};
+function required<T>(value:T | undefined, label:string):T {
+  if(value===undefined)throw new Error("Missing synthetic fixture: "+label);
+  return value;
+}
 function seed(two=false):Draft[]{
   const h=makeHarness(t.dbPath);
   try {
@@ -93,18 +97,18 @@ function replay(winner:Draft,reference:string,before:ReturnType<typeof snapshot>
 }
 describe("D7-C-02 concurrent partial Whish issuance",()=>{
   it("simultaneous identical requests both succeed with the same invoice and exactly one tender/debt",async()=>{
-    const [d]=seed();
+    const d=required(seed()[0],"draft");
     const req={id:d.id,token:d.token,reference:REF,mode:"race" as const};
     const out=await compete([req,req]);
     expect(out.map(x=>[x.outcome,x.id,x.number])).toEqual([["success",d.id,"1"],["success",d.id,"1"]]);
     replay(d,REF,inspect(d,REF));
   },45000);
   it("different references for one confirmed draft allow one winner and refuse the other",async()=>{
-    const [d]=seed();
+    const d=required(seed()[0],"draft");
     const out=await compete([{id:d.id,token:d.token,reference:REF,mode:"race"},{id:d.id,token:d.token,reference:OTHER,mode:"race"}]);
     expect(out.filter(x=>x.outcome==="success")).toHaveLength(1);
     expect(out.filter(x=>x.outcome==="refused")).toMatchObject([{code:"IDEMPOTENCY_CONFLICT"}]);
-    const reference=out[0].outcome==="success"?REF:OTHER;
+    const reference=required(out[0],"first outcome").outcome==="success"?REF:OTHER;
     replay(d,reference,inspect(d,reference));
   },45000);
   it("two distinct invoices compete for one reference; loser remains draft and consumes no number",async()=>{
@@ -112,15 +116,16 @@ describe("D7-C-02 concurrent partial Whish issuance",()=>{
     const out=await compete(ds.map(d=>({id:d.id,token:d.token,reference:REF,mode:"race"})));
     expect(out.filter(x=>x.outcome==="success")).toHaveLength(1);
     expect(out.filter(x=>x.outcome==="refused")).toMatchObject([{code:"DUPLICATE_PAYMENT_REFERENCE"}]);
-    const i=out[0].outcome==="success"?0:1;
-    replay(ds[i],REF,inspect(ds[i],REF,ds[1-i]));
+    const i=required(out[0],"first outcome").outcome==="success"?0:1;
+    const winner=required(ds[i],"winning draft"),loser=required(ds[1-i],"losing draft");
+    replay(winner,REF,inspect(winner,REF,loser));
   },45000);
   it("a contender arriving while the first transaction is open waits and replays its committed result",async()=>{
-    const [d]=seed();
+    const d=required(seed()[0],"draft");
     const req={id:d.id,token:d.token,reference:REF};
     const out=await compete([{...req,mode:"hold"},{...req,mode:"wait"}]);
     expect(out.map(x=>[x.outcome,x.id,x.number])).toEqual([["success",d.id,"1"],["success",d.id,"1"]]);
-    expect(out[1].elapsedMs).toBeGreaterThan(250);
+    expect(required(out[1],"waiting outcome").elapsedMs).toBeGreaterThan(250);
     replay(d,REF,inspect(d,REF));
   },45000);
 });
