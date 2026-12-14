@@ -707,6 +707,15 @@ table.inv-diff td, table.inv-diff th { padding: 4px 8px; }
    than overlapping its cells. `table.inv-lines` already uses `min-width` the same way.
    ════════════════════════════════════════════════════════════════════════════════════════════════ */
 .admin-table-scroll { overflow-x: auto; }
+/* Keep Edit and Edit by phone fully visible on compact product lists.
+   Preserve the price and unit floors and the action hit areas. */
+.admin-table-scroll { container-type: inline-size; }
+@container (max-width: 64rem) {
+  .admin-table-scroll .admin-table :is(.col-thumb, .col-codes, .col-category, .col-actions) {
+    padding-inline: 4px;
+  }
+}
+
 
 /* 🔴 THE WHOLE-TABLE READING, after the first attempt moved the damage instead of ending it.
    Flooring price and unit alone pushed the squeeze onto the STATE column, whose two inline-block
