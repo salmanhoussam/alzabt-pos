@@ -1,0 +1,102 @@
+# D7-B-01 temporary focused evidence experiment, retains D7-A-01 test. No release, installer, Electron or OCR admission.
+# Two added test files and this workflow differ from D6-D. Do not merge the temporary workflow.
+name: D7-B-01 split outcome and retained A-01 - EXPERIMENT ONLY
+'on':
+  push:
+    branches:
+    - experiment/integration-04d7b-r1-split-truth-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  BASE: '4bad6d14808dc7daa036f15639985144fe01cdc7'
+  APPROVED_LOCK_SHA256: '03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  focused:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Verify source, run unchanged focused tests, collect evidence
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7b-r1-split-truth-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong experiment identity' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Checkout mismatch' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne '3dee2a2d4e0b564891077d7a5d168221e2272012') { throw 'Wrong parent' }
+        $changed = @(git diff --name-only $env:BASE HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 3 -or '.github/workflows/alzabt-d7b-r1-focused.yml' -cnotin $changed -or 'tests/integration/d7aLedgerReadReplay.test.ts' -cnotin $changed -or 'tests/main/d7bSplitOutcome.test.ts' -cnotin $changed) { throw 'Unexpected changes' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe")).ProviderPath
+        $version = (& $node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm CLI missing' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=$node;nodeVersion=$version;nodeSha256=$nodeHash;scope='EXPERIMENT-ONLY'} | ConvertTo-Json | Set-Content evidence/identity.json
+        $inputs = [ordered]@{
+          'tests/integration/d7aLedgerReadReplay.test.ts' = @{ blob='1cb9b3c5f66ecbea67ee3b3dd8805cca8ba6f8a6'; tests=4 }
+          'tests/integration/advancesFinancialChain.test.ts' = @{ blob='25ff3f61e515188cf8b46969b2b85fbeaee3ab05'; tests=12 }
+          'tests/main/d7bSplitOutcome.test.ts' = @{ blob='511ad14e59af0b0a0bb8322aaf416fdb50138d21'; tests=3 }
+          'tests/main/splitSale.test.ts' = @{ blob='52aed8d5e3838167feef947bb1aad22c1b0cb0be'; tests=6 }
+          'tests/application/splitSale.test.ts' = @{ blob='8bf85193eb06a2b883410c28f8a149146927e1e3'; tests=17 }
+        }
+        $inputs | ConvertTo-Json -Depth 4 | Set-Content evidence/expected.json
+        $files = @($inputs.Keys)
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        foreach ($file in $files) {
+          $blob = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$file].blob) { throw "Test identity mismatch: $file" }
+        }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        & $node $npm ci *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch after install' }
+        git diff --exit-code -- package.json package-lock.json src tests
+        if ($LASTEXITCODE -ne 0) { throw 'Reviewed inputs changed' }
+        if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $nodeHash) { throw 'Node identity changed' }
+        $report = Join-Path $PWD 'evidence/full.json'
+        & $node node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/vitest-exit.txt
+        if ($rc -ne 0) { throw 'Focused tests failed; record finding' }
+        & $node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict report failed' }
+        $r = Get-Content -Raw $report | ConvertFrom-Json
+        if ($r.numTotalTests -ne 42 -or $r.numPassedTests -ne 42 -or @($r.testResults).Count -ne 5) { throw 'Expected 5 files / 42 cases (3 new in B-01, 4 retained A-01)' }
+        foreach ($file in $files) {
+          $suite = @($r.testResults | Where-Object { ($_.name.Replace('\','/')).EndsWith('/'+$file) -or $_.name -ceq $file })
+          if ($suite.Count -ne 1 -or @($suite[0].assertionResults).Count -ne $inputs[$file].tests) { throw "Per-file count mismatch: $file" }
+        }
+        [ordered]@{files=5;passed=42;failed=0;skipped=0;newTests=3;retainedNewTests=4;commit=$head;runId=$env:GITHUB_RUN_ID;qualification='NOT-APPROVED'} | ConvertTo-Json | Set-Content evidence/result.json
+        'D7-B-01 focused checks passed; no production or cumulative qualification.' >> $env:GITHUB_STEP_SUMMARY
+    - name: Hash evidence
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        if (Test-Path evidence) { Get-ChildItem evidence -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content evidence/SHA256SUMS.txt }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: d7b-r1-focused-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
