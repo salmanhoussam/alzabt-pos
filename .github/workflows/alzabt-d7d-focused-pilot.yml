@@ -1,0 +1,108 @@
+# D7-D temporary focused experiment. No release, installer, Electron or OCR admission.
+# Only this file differs from D6-D; do not merge this temporary workflow.
+name: D7-D focused catalog and reconciliation - EXPERIMENT ONLY
+'on':
+  push:
+    branches:
+    - experiment/integration-04d7d-catalog-pilot-20261214
+permissions:
+  contents: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  BASE: '4bad6d14808dc7daa036f15639985144fe01cdc7'
+  APPROVED_LOCK_SHA256: '03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  focused:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Verify source, run unchanged focused tests, collect evidence
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+        EVENT_FORCED: ${{ github.event.forced }}
+        EVENT_DELETED: ${{ github.event.deleted }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -Force | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/integration-04d7d-catalog-pilot-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Wrong experiment identity' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Checkout mismatch' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:BASE) { throw 'Wrong parent' }
+        $changed = @(git diff --name-only $env:BASE HEAD)
+        if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/alzabt-d7d-focused-pilot.yml') { throw 'Unexpected changes' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        $node = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE "node/$env:NODE_VERSION/x64/node.exe")).ProviderPath
+        $version = (& $node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'npm CLI missing' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=$node;nodeVersion=$version;nodeSha256=$nodeHash;scope='EXPERIMENT-ONLY'} | ConvertTo-Json | Set-Content evidence/identity.json
+        $inputs = [ordered]@{
+          'tests/application/invoiceReconciliation.test.ts' = @{ blob='d4c38df64692ab59f35cf7bc368ebc2ad7550365'; tests=38 }
+          'tests/domain/invoiceMatching.test.ts' = @{ blob='a8009897ccd338541361da719a37a452cedeee0d'; tests=22 }
+          'tests/application/productManagement.test.ts' = @{ blob='10e35a74477e939e2900eb640f3a19c7eeea8ba2'; tests=23 }
+          'tests/application/productMasterAudit.test.ts' = @{ blob='c12520c8fb56e1c27cf8d8e9546d7d8af8747580'; tests=21 }
+          'tests/main/productMasterIpc.test.ts' = @{ blob='b2f83382519b095b742faacc7b305c8cbd06392a'; tests=48 }
+          'tests/application/catalogImportAuthorization.test.ts' = @{ blob='ec2d5a6f7de2a1c434bc4dee9dfef52c7b13b007'; tests=4 }
+          'tests/application/onlineCatalog.test.ts' = @{ blob='690086d3179e49a5791dd7c7751eb42918ba5549'; tests=28 }
+          'tests/main/onlineCatalogPackage.test.ts' = @{ blob='9f08069622baca555a63fe12870f036c8531c5d5'; tests=29 }
+          'tests/application/currencyP1Mismatch.test.ts' = @{ blob='fdd187e9ba3d03b3f155276b768ef80cf8375f49'; tests=6 }
+          'tests/application/sellBarcodeCatalog.test.ts' = @{ blob='f2c8a3e71c315b1cbe0ea0e3f250300b1ef40597'; tests=4 }
+          'tests/application/productCreateCapability.test.ts' = @{ blob='19b2d272ea3f60c9f70c78fb4132b3e569c29cd7'; tests=18 }
+        }
+        $inputs | ConvertTo-Json -Depth 4 | Set-Content evidence/expected.json
+        $files = @($inputs.Keys)
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        foreach ($file in $files) {
+          $blob = (git hash-object -- $file).Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $inputs[$file].blob) { throw "Test identity mismatch: $file" }
+        }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        & $node $npm ci *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch after install' }
+        git diff --exit-code -- package.json package-lock.json src tests
+        if ($LASTEXITCODE -ne 0) { throw 'Reviewed inputs changed' }
+        if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $nodeHash) { throw 'Node identity changed' }
+        $report = Join-Path $PWD 'evidence/full.json'
+        & $node node_modules/vitest/vitest.mjs run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/vitest-exit.txt
+        if ($rc -ne 0) { throw 'Focused tests failed; record finding' }
+        & $node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict report failed' }
+        $r = Get-Content -Raw $report | ConvertFrom-Json
+        if ($r.numTotalTests -ne 241 -or $r.numPassedTests -ne 241 -or @($r.testResults).Count -ne 11) { throw 'Expected 11 files / 241 existing cases' }
+        foreach ($file in $files) {
+          $suite = @($r.testResults | Where-Object { ($_.name.Replace('\','/')).EndsWith('/'+$file) -or $_.name -ceq $file })
+          if ($suite.Count -ne 1 -or @($suite[0].assertionResults).Count -ne $inputs[$file].tests) { throw "Per-file count mismatch: $file" }
+        }
+        [ordered]@{files=11;passed=241;failed=0;skipped=0;newTests=0;commit=$head;runId=$env:GITHUB_RUN_ID;qualification='NOT-APPROVED'} | ConvertTo-Json | Set-Content evidence/result.json
+        'D7-D focused checks passed; no production or cumulative qualification.' >> $env:GITHUB_STEP_SUMMARY
+    - name: Hash evidence
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        if (Test-Path evidence) { Get-ChildItem evidence -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content evidence/SHA256SUMS.txt }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: d7d-focused-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
