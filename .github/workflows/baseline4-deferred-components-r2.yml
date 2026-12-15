@@ -1,0 +1,229 @@
+# Deferred synthetic collection on green Component R1.
+name: Baseline4 deferred components R2 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-deferred-components-r2-20261215]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  PARENT: 1f7cb190782197673b6fd4bf1383c6f8b2199246
+  PARENT_TREE: 3ae5743e09652922c7eaffb0a12811f876fbb88c
+  LOCK: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  NODE_VERSION: '22.23.4'
+jobs:
+  deferred:
+    name: Deferred (${{ matrix.lane }})
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [native-backup, restart-batch, uninstall-plan-ps51, user-profile-ps51, user-profile-pwsh, process-containment, phone-privacy, dialog-harness, crash-refusal, restore-hold, upgrade-inventory]
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      LANE: ${{ matrix.lane }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind exact candidate and unchanged test sources
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-deferred-components-r2-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong scope' }
+        $head=(git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Source mismatch' }
+        if ((git rev-list --parents -n 1 HEAD).Trim() -cne "$head $env:PARENT" -or (git rev-parse 'HEAD^1^{tree}').Trim() -cne $env:PARENT_TREE) { throw 'Parent mismatch' }
+        $delta=@(git diff --name-status $env:PARENT HEAD)
+        $expected=@("A`t.github/workflows/baseline4-deferred-components-r2.yml","A`tvalidation/integration/baseline4/deferred-component-manifest.json","A`tvalidation/integration/baseline4/deferred-component-register.json")
+        if (($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected delta' }
+        $cfg=Get-Content -Raw validation/integration/baseline4/deferred-component-manifest.json | ConvertFrom-Json
+        $g=@($cfg.lanes | Where-Object id -CEQ $env:LANE)
+        if ($g.Count -ne 1) { throw 'Unknown lane' }
+        foreach ($f in (@($g[0].files)+@($g[0].support | Where-Object { $_ }))) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Blob drift: $($f.path)" }
+        }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $node=(Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+        if ((& $node --version) -cne "v$env:NODE_VERSION") { throw 'Node version mismatch' }
+        [ordered]@{commit=$head;tree=(git rev-parse 'HEAD^{tree}').Trim();parent=$env:PARENT;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;lane=$env:LANE;node=$node;nodeSha256=(Get-FileHash $node -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content evidence/identity.json
+    - name: Locked dependencies for synthetic lanes
+      if: ${{ matrix.lane == 'native-backup' || matrix.lane == 'restart-batch' || matrix.lane == 'phone-privacy' || matrix.lane == 'restore-hold' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        node scripts/stage-b-lock-admission.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Install or lock failure' }
+    - name: Execute existing lane with expected outcome
+      shell: pwsh
+      run: |
+        $ErrorActionPreference='Stop'
+        $cfg=Get-Content -Raw validation/integration/baseline4/deferred-component-manifest.json | ConvertFrom-Json
+        $g=$cfg.lanes | Where-Object id -CEQ $env:LANE
+        $id=Get-Content -Raw evidence/identity.json | ConvertFrom-Json
+        $node=$id.node
+        if ((Get-FileHash $node -Algorithm SHA256).Hash.ToLowerInvariant() -cne $id.nodeSha256) { throw 'Node drift' }
+        $files=@($g.files | ForEach-Object path)
+        $log='evidence/execution.log'
+        if ($g.kind -ceq 'tap') {
+          if ($g.nativeBackup) {
+            $env:ALZABT_BACKUP_TEST_NATIVE='1'
+            & $node -e "const D=require('better-sqlite3');const d=new D(':memory:');try{d.exec('CREATE TABLE t(x INTEGER); INSERT INTO t VALUES(123)');require('node:assert/strict').equal(d.prepare('SELECT x FROM t').get().x,123);console.log('Native Node ABI smoke passed')}finally{d.close()}" *>&1 | Tee-Object evidence/native-smoke.log
+            if ($LASTEXITCODE -ne 0) { throw 'Native smoke failed' }
+          }
+          if ($g.browser) {
+            $edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+            if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
+            $env:PHONE_PRIVACY_BROWSER=$edge
+            [ordered]@{browser=$edge;version=(Get-Item $edge).VersionInfo.ProductVersion;sha256=(Get-FileHash $edge -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content evidence/browser.json
+          }
+          & $node --experimental-sqlite --test --test-reporter=tap @files *>&1 | Tee-Object $log
+          $rc=$LASTEXITCODE
+          if ($rc -ne 0) { throw "TAP failed: $rc" }
+          $rows=@(Get-Content $log)
+          foreach ($expected in @("# tests $($g.expected)","# pass $($g.expected)",'# fail 0','# cancelled 0','# skipped 0','# todo 0')) {
+            if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "TAP summary mismatch: $expected" }
+          }
+          $count=$g.expected
+          $unit='tap-tests'
+        } elseif ($g.kind -ceq 'powershell') {
+          $arguments=@('-NoProfile')
+          if ($g.engine -ceq 'powershell.exe') { $arguments+=@('-ExecutionPolicy','Bypass') }
+          if ($g.containment) { $arguments+='-NonInteractive' }
+          $arguments+=@('-File',$files[0])
+          if ($g.containment) { $arguments+=@('-NodeExecutable',$node,'-ExpectedNodeVersion',$env:NODE_VERSION) }
+          $engine=$g.engine
+          & $engine @arguments *>&1 | Tee-Object $log
+          $rc=$LASTEXITCODE
+          if ($rc -ne 0) { throw "PowerShell failed: $rc" }
+          $rows=@(Get-Content $log)
+          foreach ($expected in $g.markers) {
+            if (@($rows | Where-Object { $_ -ceq $expected }).Count -ne 1) { throw "Marker mismatch: $expected" }
+          }
+          $count=@($g.markers).Count
+          $unit='required-markers'
+        } elseif ($g.kind -ceq 'harness') {
+          & $node $files[0] *>&1 | Tee-Object $log
+          $rc=$LASTEXITCODE
+          if ($rc -ne 0) { throw "Harness failed: $rc" }
+          $rows=@(Get-Content $log)
+          if (@($rows | Where-Object { $_ -match '^• PASS ' }).Count -ne $g.expected -or @($rows | Where-Object { $_ -ceq 'E2E SAFETY HARNESS SELF-TEST PASSED — 19 checks' }).Count -ne 1 -or @($rows | Where-Object { $_ -match '^SKIP|ASSERTION FAILED|^\[cleanup\] left alone' }).Count -ne 0) { throw 'Incomplete harness evidence' }
+          $count=$g.expected
+          $unit='harness-checks'
+        } else { throw 'Unknown kind' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Lock changed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+        [ordered]@{lane=$g.id;unit=$unit;count=$count;commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;approval=$false;exitCode=$rc} | ConvertTo-Json | Set-Content evidence/verdict.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-deferred-${{ matrix.lane }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  historical:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify preceding and historical archive hashes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg=Get-Content -Raw validation/integration/baseline4/deferred-component-register.json | ConvertFrom-Json
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api='https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $records=@()
+        foreach ($source in @($cfg.previousComponents,$cfg.historicalBaseline3)) {
+          $run=Invoke-RestMethod -Uri "$api/actions/runs/$($source.run)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $source.commit) { throw 'Run mismatch' }
+          foreach ($a in $source.artifacts) {
+            $meta=Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+            if ($meta.expired -ne $false -or $meta.name -cne $a.name -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$source.run -or $meta.workflow_run.head_sha -cne $source.commit) { throw 'Metadata mismatch' }
+            $zip=Join-Path $env:RUNNER_TEMP "$($a.id).zip"
+            Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $a.sha256) { throw 'Archive mismatch' }
+            $records+=@{id=$a.id;name=$a.name;sha256=$a.sha256;run=$source.run;commit=$source.commit;reexecuted=$false}
+            Remove-Item -LiteralPath $zip
+          }
+        }
+        if ($records.Count -ne 13) { throw 'Archive inventory mismatch' }
+        $records | ConvertTo-Json -Depth 5 | Set-Content evidence/historical.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-deferred-historical
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  evidence-gate:
+    name: Deferred cumulative evidence gate (not acceptance)
+    needs: [deferred, historical]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.deferred.result == 'success' && needs.historical.result == 'success' }}
+      with:
+        pattern: b4-deferred-*
+        path: reports
+        merge-multiple: false
+    - name: Check exact lane evidence without additive totals
+      shell: bash
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        mkdir -p evidence
+        python - <<'PY'
+        import json,os,pathlib
+        results={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in results.values())
+        cfg=json.load(open('validation/integration/baseline4/deferred-component-manifest.json'))
+        verdicts=[]
+        if ok:
+          for g in cfg['lanes']:
+            p=pathlib.Path('reports')/('b4-deferred-'+g['id'])
+            v=json.loads((p/'verdict.json').read_text(encoding='utf-8-sig'))
+            expected=len(g['markers']) if g['kind']=='powershell' else g['expected']
+            unit={'powershell':'required-markers','tap':'tap-tests','harness':'harness-checks'}[g['kind']]
+            assert v['lane']==g['id'] and v['count']==expected and v['unit']==unit and v['exitCode']==0
+            assert v['commit']==os.environ['GITHUB_SHA'] and v['runId']==os.environ['GITHUB_RUN_ID'] and v['attempt']==os.environ['GITHUB_RUN_ATTEMPT'] and v['approval'] is False
+            assert (p/'execution.log').is_file()
+            verdicts.append(v)
+          hist=json.loads(pathlib.Path('reports/b4-deferred-historical/historical.json').read_text(encoding='utf-8-sig'))
+          assert len(hist)==13 and all(x['reexecuted'] is False for x in hist)
+        report={'collectionPass':ok,'jobs':results,'lanes':verdicts,'approval':False,'knownApplicationSkips':7,'expectedAuditRefusals':4,'pending':cfg['pending']}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        raise SystemExit(0 if ok else 1)
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-deferred-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

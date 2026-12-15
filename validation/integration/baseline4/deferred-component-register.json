@@ -1,0 +1,185 @@
+{
+  "status": "DEFERRED COMPONENT COLLECTION / BASELINE4 NOT ACCEPTED",
+  "parent": "1f7cb190782197673b6fd4bf1383c6f8b2199246",
+  "parentTree": "3ae5743e09652922c7eaffb0a12811f876fbb88c",
+  "previousComponents": {
+    "run": 49647222366,
+    "commit": "1f7cb190782197673b6fd4bf1383c6f8b2199246",
+    "artifacts": [
+      {
+        "id": 16931451476,
+        "name": "b4-component-s1-windows-2022",
+        "sha256": "17d7790afd1b91d60f53dcc2a7616e475c95cfdbb15a3544139e116e7cee300f",
+        "expired": false
+      },
+      {
+        "id": 16931436870,
+        "name": "b4-component-trial-installer-boundaries",
+        "sha256": "9b9d7dc6a4fec7ea8eb97463b14d0103685548d2bd823dd93d722345a450dbde",
+        "expired": false
+      },
+      {
+        "id": 16931226969,
+        "name": "b4-component-historical",
+        "sha256": "614e04a0f75be71b73dfc1055855b46c03790d8140e5a971f332a66a9e15628e",
+        "expired": false
+      },
+      {
+        "id": 16930616634,
+        "name": "b4-component-generator-build-capture",
+        "sha256": "4cfb965261d5763dae47c220a38ec6ee2fa17c2a4a54d4aa60c60f9b88533c59",
+        "expired": false
+      },
+      {
+        "id": 16930121746,
+        "name": "b4-component-s1-ubuntu-24.04",
+        "sha256": "ecf615cc97ac60e153a747bd319b516b4875a277f5048d4504b8811dd4613b27",
+        "expired": false
+      },
+      {
+        "id": 16930017062,
+        "name": "b4-component-gate",
+        "sha256": "a2c6c78c9ea1537fac180281a4aa2bb30183a6e0d8c4ba71aa5cf605db7b686c",
+        "expired": false
+      },
+      {
+        "id": 16929987247,
+        "name": "b4-component-worker-filesystem",
+        "sha256": "e9ca03597ea15425c14c22899912c0a7cd0bc919e6fc2e9b608a546623220344",
+        "expired": false
+      },
+      {
+        "id": 16929777317,
+        "name": "b4-component-payload-artifact-integrity",
+        "sha256": "afa1b13bc5245c933ca86b36065be8351392914da56ebff359af4ec14d53191b",
+        "expired": false
+      },
+      {
+        "id": 16929278260,
+        "name": "b4-component-early-access-recovery",
+        "sha256": "5905c51c21c18a052969948c10a369790a817ceb583929303fc1b8cd4911e3c7",
+        "expired": false
+      },
+      {
+        "id": 16928873894,
+        "name": "b4-component-validation-admission",
+        "sha256": "4a2a3735c0253e38590718b765b34172a7840fcde6b2ad9dd23c3e00c91739e1",
+        "expired": false
+      }
+    ]
+  },
+  "historicalBaseline3": {
+    "run": 49547296581,
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+    "artifacts": [
+      {
+        "id": 16882623204,
+        "name": "integration-windows-recovery",
+        "sha256": "ac063025ad18a6a8ad02e74344f1e76c0686cec0a222be607749299447341757",
+        "expired": false
+      },
+      {
+        "id": 16882603452,
+        "name": "experiment-win",
+        "sha256": "63e0b45dc41ba1aba42c2f73691b038e8783bd37397b72e3bb5abe6c9587e4a7",
+        "expired": false
+      },
+      {
+        "id": 16882139092,
+        "name": "integration-windows-components",
+        "sha256": "8d648f27807b2f125ff4d2ddab7e957036cff91881814ad6249c3fe8d40be6da",
+        "expired": false
+      }
+    ]
+  },
+  "historicalJobs": {
+    "windowsComponents": 152552142467,
+    "windowsRecovery": 152552142579,
+    "serviceWindows": 152552142505
+  },
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR Migration fixes separate",
+    "E5/F/G/H not in this collection"
+  ],
+  "counting": "Native backup 26 and restart 22 overlap C6. Restore hold 2 and dual profile runs overlap earlier identities. No additive unique coverage.",
+  "revisionR2": {
+    "failedRun": 49648658244,
+    "failedCommit": "4af32176c55d0e7b9c063283b7545d21c198d02a",
+    "successfulJobs": [
+      {
+        "id": 152915033521,
+        "name": "historical"
+      },
+      {
+        "id": 152915034202,
+        "name": "Deferred (process-containment)"
+      },
+      {
+        "id": 152915034299,
+        "name": "Deferred (dialog-harness)"
+      },
+      {
+        "id": 152915034524,
+        "name": "Deferred (crash-refusal)"
+      },
+      {
+        "id": 152915034562,
+        "name": "Deferred (uninstall-plan-ps51)"
+      },
+      {
+        "id": 152915034570,
+        "name": "Deferred (upgrade-inventory)"
+      },
+      {
+        "id": 152915034582,
+        "name": "Deferred (user-profile-pwsh)"
+      },
+      {
+        "id": 152915034665,
+        "name": "Deferred (user-profile-ps51)"
+      }
+    ],
+    "failedJobs": [
+      {
+        "id": 152915033971,
+        "name": "Deferred (native-backup)",
+        "failedSteps": [
+          "Locked dependencies for synthetic lanes"
+        ]
+      },
+      {
+        "id": 152915034425,
+        "name": "Deferred (restore-hold)",
+        "failedSteps": [
+          "Locked dependencies for synthetic lanes"
+        ]
+      },
+      {
+        "id": 152915034540,
+        "name": "Deferred (phone-privacy)",
+        "failedSteps": [
+          "Locked dependencies for synthetic lanes"
+        ]
+      },
+      {
+        "id": 152915034592,
+        "name": "Deferred (restart-batch)",
+        "failedSteps": [
+          "Locked dependencies for synthetic lanes"
+        ]
+      },
+      {
+        "id": 152915728870,
+        "name": "Deferred cumulative evidence gate (not acceptance)",
+        "failedSteps": [
+          "Check exact lane evidence without additive totals"
+        ]
+      }
+    ],
+    "cause": "R1 set LOCK but omitted ALZABT_APPROVED_LOCK_SHA256 required by unchanged stage-b-lock-admission.cjs. Four jobs stopped before npm ci or test execution; cumulative gate correctly failed.",
+    "fix": "Restore the exact approved SHA-256 environment variable from green Component R1 alongside LOCK; retain all original lane commands, assertions, guards, manifest, and parent. Revision-specific workflow filename, display name and branch only otherwise.",
+    "expectedLockSha256": "03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5"
+  }
+}
