@@ -25,8 +25,10 @@ describe("merchant memory migration 23", () => {
       migrate(db, MIGRATIONS);
       expect(schemaVersion(db)).toBe(23);
       db.prepare("UPDATE invoice_reconciliation SET status='LINKED_PRODUCT', matched_product_id='p', resolved_at='now', resolution_actor_id='synthetic' WHERE id='pending'").run();
-      expect(db.prepare("SELECT source_id FROM merchant_memory_preexisting_link ORDER BY source_id").all()).toEqual([{ source_id: "old" }]);
-      for (const name of ["merchant_memory_preexisting_link", "merchant_memory_override", "merchant_memory_change", "merchant_memory_operation"])
+      expect(db.prepare("SELECT source_id FROM merchant_memory_source WHERE origin = 'activation' ORDER BY source_id").all()).toEqual([{ source_id: "old" }]);
+      // R5: the later link is not historical; it has no record until catch-up observes it.
+      expect(db.prepare("SELECT count(*) AS n FROM merchant_memory_source WHERE source_id = 'pending'").get()).toEqual({ n: 0n });
+      for (const name of ["merchant_memory_source", "merchant_memory_override", "merchant_memory_change", "merchant_memory_operation"])
         expect(COUNTED_TABLES as readonly string[]).toContain(name);
     } finally { db.close(); }
   });
@@ -38,9 +40,9 @@ describe("merchant memory migration 23", () => {
       const broken = [...MIGRATIONS.slice(0, 22), { ...MIGRATIONS[22]!, sql: MIGRATIONS[22]!.sql + "\nSELECT * FROM no_such_table;" }];
       expect(() => migrate(db, broken)).toThrow();
       expect(schemaVersion(db)).toBe(22);
-      expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'merchant_memory_preexisting_link'").get()).toBeUndefined();
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'merchant_memory_source'").get()).toBeUndefined();
       migrate(db, MIGRATIONS);
-      expect(db.prepare("SELECT source_id FROM merchant_memory_preexisting_link").all()).toEqual([{ source_id: "old" }]);
+      expect(db.prepare("SELECT source_id FROM merchant_memory_source WHERE origin = 'activation'").all()).toEqual([{ source_id: "old" }]);
     } finally { db.close(); }
   });
 });

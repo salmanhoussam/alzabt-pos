@@ -3011,16 +3011,58 @@ BEGIN SELECT RAISE(ABORT, 'ledger: document numbers only move forward by one wit
 `,
   },
   {
+    // 🔴 NUMBER IS A LOCAL PLACEHOLDER (OD-1, 2026-12-15). The final number is allocated at
+    // cumulative integration on the selected shipping base; INV-1 also needs a migration. Do not
+    // treat "23" as reserved.
     version: 23,
-    name: "merchant_memory_activation_and_overrides",
-    // Snapshot and schema run in the migration runner's single immediate transaction. No trigger
-    // is added to the link path: a failed optional feature must not participate in a link commit.
+    name: "merchant_memory_keyed_source_and_overrides",
+    // MI-01 R5 (OD-2, OD-6). Schema and activation snapshot run in the runner's single immediate
+    // transaction. NOTHING is added to the link path: no trigger on invoice_reconciliation, so an
+    // optional feature can never fail a financial link.
+    //
+    // merchant_memory_source is the keyed projection of eligible sources AND the durable activation
+    // boundary. Activation rows (links that existed when this migration ran) are immutable and
+    // undeletable: that boundary cannot be re-derived later, so it is not a cache. Projection rows
+    // are written later, outside any link, by the service's bounded catch-up; they are never
+    // deleted, may only move eligible → ineligible, and may only be re-keyed from their OWN
+    // snapshot (never from the live row) when the normalizer version changes.
     sql: `
-CREATE TABLE merchant_memory_preexisting_link (
-  source_id TEXT PRIMARY KEY
+CREATE TABLE merchant_memory_source (
+  source_id        TEXT    PRIMARY KEY CHECK (length(source_id) BETWEEN 1 AND 128),
+  origin           TEXT    NOT NULL CHECK (origin IN ('activation', 'projection')),
+  eligible         INTEGER NOT NULL CHECK (eligible IN (0, 1)),
+  reason           TEXT    NOT NULL CHECK (reason IN
+                     ('pre-activation', 'eligible', 'undigestable', 'source-changed', 'source-unlinked')),
+  normalizer       INTEGER NOT NULL CHECK (normalizer >= 0),
+  match_key        TEXT    NOT NULL CHECK (length(match_key) <= 512),
+  first_digest     TEXT    CHECK (first_digest IS NULL OR (length(first_digest) = 64 AND first_digest NOT GLOB '*[^0-9a-f]*')),
+  snap_invoice_id  TEXT,
+  snap_line_id     TEXT,
+  snap_description TEXT,
+  snap_product_id  TEXT,
+  snap_resolved_at TEXT,
+  snap_actor_id    TEXT,
+  observed_at      TEXT    NOT NULL CHECK (length(observed_at) BETWEEN 1 AND 64),
+  CHECK ((origin = 'activation') = (reason = 'pre-activation')),
+  CHECK (eligible = (reason = 'eligible')),
+  CHECK (reason <> 'eligible' OR (first_digest IS NOT NULL AND length(match_key) > 0 AND normalizer > 0))
 ) STRICT;
-INSERT INTO merchant_memory_preexisting_link (source_id)
-  SELECT id FROM invoice_reconciliation WHERE status = 'LINKED_PRODUCT';
+CREATE INDEX merchant_memory_source_key ON merchant_memory_source (normalizer, match_key) WHERE eligible = 1;
+CREATE TRIGGER merchant_memory_source_no_delete BEFORE DELETE ON merchant_memory_source
+BEGIN SELECT RAISE(ABORT, 'merchant memory: a source record cannot be deleted'); END;
+CREATE TRIGGER merchant_memory_source_guard BEFORE UPDATE ON merchant_memory_source
+WHEN OLD.origin = 'activation'
+  OR NEW.source_id IS NOT OLD.source_id OR NEW.origin IS NOT OLD.origin
+  OR NEW.first_digest IS NOT OLD.first_digest OR NEW.observed_at IS NOT OLD.observed_at
+  OR NEW.snap_invoice_id IS NOT OLD.snap_invoice_id OR NEW.snap_line_id IS NOT OLD.snap_line_id
+  OR NEW.snap_description IS NOT OLD.snap_description OR NEW.snap_product_id IS NOT OLD.snap_product_id
+  OR NEW.snap_resolved_at IS NOT OLD.snap_resolved_at OR NEW.snap_actor_id IS NOT OLD.snap_actor_id
+  OR (OLD.eligible = 0 AND NEW.eligible = 1)
+  OR (OLD.reason <> 'eligible' AND NEW.reason IS NOT OLD.reason)
+BEGIN SELECT RAISE(ABORT, 'merchant memory: a source record only loses eligibility or is re-keyed from its own snapshot'); END;
+INSERT INTO merchant_memory_source (source_id, origin, eligible, reason, normalizer, match_key, observed_at)
+  SELECT id, 'activation', 0, 'pre-activation', 0, '', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM invoice_reconciliation WHERE status = 'LINKED_PRODUCT';
 
 CREATE TABLE merchant_memory_override (
   source_kind TEXT NOT NULL CHECK (source_kind = 'outgoing_reconciliation_link_v1'),
@@ -3029,23 +3071,35 @@ CREATE TABLE merchant_memory_override (
   revision INTEGER NOT NULL CHECK (revision > 0),
   state TEXT NOT NULL CHECK (state IN ('disabled', 'revoked', 'corrected')),
   replacement_product_id TEXT CHECK (replacement_product_id IS NULL OR length(replacement_product_id) BETWEEN 1 AND 128),
-  updated_at TEXT NOT NULL CHECK (length(updated_at) BETWEEN 1 AND 64),
-  actor_id TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
+  last_operation_id TEXT NOT NULL CHECK (length(last_operation_id) BETWEEN 1 AND 128),
   PRIMARY KEY (source_kind, source_id),
   CHECK ((state = 'corrected' AND replacement_product_id IS NOT NULL) OR
          (state IN ('disabled', 'revoked') AND replacement_product_id IS NULL))
 ) STRICT;
 
+-- The immutable change log. Separate from audit_events by decision (OD-6: that table's CHECK enums
+-- are closed and rebuilding an append-only ledger table is the riskier change). Its columns follow
+-- the audit_events conventions exactly: seq, actor id/name/tier, millisecond UTC occurred_at with
+-- the same GLOB, business_date, app_version, schema_version. ledger_session binds every change to
+-- the ledger open that authorized it.
 CREATE TABLE merchant_memory_change (
   operation_id TEXT PRIMARY KEY CHECK (length(operation_id) BETWEEN 1 AND 128),
+  seq INTEGER NOT NULL UNIQUE CHECK (seq > 0),
   source_kind TEXT NOT NULL CHECK (source_kind = 'outgoing_reconciliation_link_v1'),
   source_id TEXT NOT NULL CHECK (length(source_id) BETWEEN 1 AND 128),
   source_digest TEXT NOT NULL CHECK (length(source_digest) = 64 AND source_digest NOT GLOB '*[^0-9a-f]*'),
   revision INTEGER NOT NULL CHECK (revision > 0),
   state TEXT NOT NULL CHECK (state IN ('disabled', 'revoked', 'corrected')),
   replacement_product_id TEXT CHECK (replacement_product_id IS NULL OR length(replacement_product_id) BETWEEN 1 AND 128),
-  updated_at TEXT NOT NULL CHECK (length(updated_at) BETWEEN 1 AND 64),
-  actor_id TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
+  actor_id TEXT NOT NULL CHECK (length(actor_id) > 0),
+  actor_name TEXT NOT NULL CHECK (length(trim(actor_name)) > 0),
+  actor_tier TEXT NOT NULL CHECK (actor_tier IN ('owner', 'admin', 'cashier', 'system', 'unspecified')),
+  occurred_at TEXT NOT NULL CHECK (occurred_at GLOB
+    '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+  business_date TEXT NOT NULL CHECK (business_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  ledger_session TEXT NOT NULL CHECK (length(ledger_session) BETWEEN 16 AND 128),
+  app_version TEXT NOT NULL CHECK (length(app_version) > 0),
+  schema_version INTEGER NOT NULL CHECK (schema_version > 0),
   UNIQUE (source_kind, source_id, revision),
   CHECK ((state = 'corrected' AND replacement_product_id IS NOT NULL) OR
          (state IN ('disabled', 'revoked') AND replacement_product_id IS NULL))
@@ -3054,11 +3108,15 @@ CREATE TRIGGER merchant_memory_change_no_update BEFORE UPDATE ON merchant_memory
 BEGIN SELECT RAISE(ABORT, 'merchant memory: change is immutable'); END;
 CREATE TRIGGER merchant_memory_change_no_delete BEFORE DELETE ON merchant_memory_change
 BEGIN SELECT RAISE(ABORT, 'merchant memory: change cannot be deleted'); END;
+CREATE TRIGGER merchant_memory_change_seq BEFORE INSERT ON merchant_memory_change
+WHEN NEW.seq <> COALESCE((SELECT max(seq) FROM merchant_memory_change), 0) + 1
+BEGIN SELECT RAISE(ABORT, 'merchant memory: change seq must be the next number'); END;
 
 CREATE TABLE merchant_memory_operation (
   operation_id TEXT PRIMARY KEY CHECK (length(operation_id) BETWEEN 1 AND 128),
   request_digest TEXT NOT NULL CHECK (length(request_digest) = 64 AND request_digest NOT GLOB '*[^0-9a-f]*'),
   result_revision INTEGER NOT NULL CHECK (result_revision > 0),
+  ledger_session TEXT NOT NULL CHECK (length(ledger_session) BETWEEN 16 AND 128),
   FOREIGN KEY (operation_id) REFERENCES merchant_memory_change (operation_id)
 ) STRICT;
 CREATE TRIGGER merchant_memory_operation_no_update BEFORE UPDATE ON merchant_memory_operation

@@ -129,8 +129,9 @@ export const COUNTED_TABLES = [
   // Migration 20 G2 — the audited corrections. Without it a restore would bring back a corrected
   // advance as LIVE beside its successor: two balances for one payment.
   "advance_corrections",
-  // Migration 23: eligibility boundary and durable local knowledge decisions.
-  "merchant_memory_preexisting_link",
+  // Migration 23 (placeholder number, OD-1): keyed source + activation boundary, and durable local
+  // knowledge decisions. All four travel with the ledger file, so a restore is atomic for MI.
+  "merchant_memory_source",
   "merchant_memory_override",
   "merchant_memory_change",
   "merchant_memory_operation",

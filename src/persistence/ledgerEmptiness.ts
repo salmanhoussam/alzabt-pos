@@ -20,6 +20,9 @@ export const BUSINESS_TABLES = [
   "document_issue_order", // one row per issued document (migration 22 R2): any row is shop history
   "collection_attempts", "collection_documents", "company_profile", "customer_advances",
   "external_references", "invoice_line_batches", "invoice_lines", "invoice_reconciliation", "invoices",
+  // MI-01 R5 (migration-23 placeholder): a source record exists only for a linked reconciliation row,
+  // and overrides/changes/operations are owner decisions about that history — any row is history.
+  "merchant_memory_change", "merchant_memory_operation", "merchant_memory_override", "merchant_memory_source",
   "obligations", "parties", "party_contact_history", "receipt_attempt_lines", "receipt_attempts", "receipts",
   "sale_lines", "sale_tenders", "sales", "settlements", "voids",
 ] as const;
