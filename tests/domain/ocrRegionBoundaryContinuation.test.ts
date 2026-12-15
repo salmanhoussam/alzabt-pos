@@ -17,10 +17,10 @@ describe("conservative table region boundary", () => {
       expect(categories.get(observationId(input[3]!))).toBe("uncertain");
     }
   });
-  it("abstains with a missing header and with stacked recognized headers", () => {
+  it("abstains with a missing header and separates stacked recognized headers", () => {
     expect(reconstructPartialItems([make(["Bolt", "2", "3"], 40)])).toEqual([]);
     expect(reconstructPartialItems([make(["Description", "Qty", "Price"], 20), make(["Bolt", "2", "3"], 60),
-      make(["Description", "Qty", "Price"], 120), make(["Nut", "4", "5"], 160)])).toEqual([]);
+      make(["Description", "Qty", "Price"], 120), make(["Nut", "4", "5"], 160)]).map((p) => p.description.values)).toEqual([["Bolt"], ["Nut"]]);
   });
   it("does not invent a proposal when an unreadable numeric column could be a new header", () => {
     const rows = [make(["Description", "Qty", "Price"], 20), make(["Bolt", "2", "3"], 60),

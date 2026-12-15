@@ -80,10 +80,21 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
     identities.set(id, key);
   }
   const headers = uniqueLines.map(readHeader).filter((h): h is Header => h !== null).sort((a, b) => a.line.x0 - b.line.x0);
-  // Only clearly disjoint, same-baseline paired headers establish independent regions.
+  // Exactly two independent layouts are admitted only with a clear horizontal
+  // separation or with vertically ordered, horizontally overlapping headers.
+  // More complicated layouts stay unresolved instead of sharing column roles.
   if (headers.length === 0 || headers.length > 2) return [];
-  if (headers.length === 2 && (Math.abs(headers[0]!.line.y - headers[1]!.line.y) > Math.max(6, Math.min(headers[0]!.line.h, headers[1]!.line.h) * 0.6) || headers[0]!.line.x1 >= headers[1]!.line.x0)) return [];
-  const split = headers.length === 2 ? (headers[0]!.line.x1 + headers[1]!.line.x0) / 2 : 0;
+  let split: number | undefined;
+  let lowerHeader: Header | undefined;
+  if (headers.length === 2) {
+    const [a, b] = headers as [Header, Header];
+    const tolerance = Math.max(6, Math.min(a.line.h, b.line.h) * 0.6);
+    if (Math.abs(a.line.y - b.line.y) <= tolerance && a.line.x1 < b.line.x0) {
+      split = (a.line.x1 + b.line.x0) / 2;
+    } else if (intersects(a.line, b.line) && Math.abs(a.line.y - b.line.y) > Math.max(a.line.h, b.line.h)) {
+      lowerHeader = a.line.y > b.line.y ? a : b;
+    } else return [];
+  }
   const cell = (values: string[], numericCell: boolean, ambiguous: string[] = []): PartialCell => {
     const unique = [...new Set([...values, ...ambiguous].filter(Boolean))].sort();
     if (ambiguous.length) return { state: "ambiguous", values: unique };
@@ -93,7 +104,7 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
   };
   const proposals: Array<{ y: number; x: number; key: string; item: PartialItem }> = [];
   headers.forEach((header, region) => {
-    const inside = (line: PositionedLine) => validGeometry(line) && (headers.length === 1 || (region === 0 ? line.x1 <= split : line.x0 >= split));
+    const inside = (line: PositionedLine) => validGeometry(line) && (split === undefined || (region === 0 ? line.x1 <= split : line.x0 >= split));
     const c = header.columns, firstBoundary = (middle(c[0]!) + middle(c[1]!)) / 2, secondBoundary = (middle(c[1]!) + middle(c[2]!)) / 2;
     const roles = (w: { readonly x0: number; readonly x1: number }) => c.filter((_, i) =>
       w.x1 > (i === 0 ? -Infinity : i === 1 ? firstBoundary : secondBoundary) &&
@@ -110,8 +121,20 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
     // deliberately conservative: unreadable alphabetic cells also stop it.
     const uncertainBoundary = (l: PositionedLine) => ["quantity", "price"].some((role) =>
       columns(l, role as ColumnRole).some((w) => /\p{L}/u.test(w.text)));
-    const end = Math.min(Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
-    const anchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length));
+    const end = Math.min(lowerHeader && header !== lowerHeader ? lowerHeader.line.y : Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
+    const candidateAnchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length)).sort((a, b) => a.y - b.y || a.x0 - b.x0);
+    // A marked vertical discontinuity is evidence to stop, never evidence that
+    // a later numeric-looking region shares these columns. This deliberately
+    // permits omissions; a continuous second table is still indistinguishable.
+    const anchors: PositionedLine[] = [];
+    const first = candidateAnchors[0];
+    const spacing = first ? Math.max(first.y - header.line.y, first.h * 2.5) : 0;
+    let previousY = first?.y ?? 0;
+    for (const candidate of candidateAnchors) {
+      if (candidate.y - previousY > spacing * 1.5) break;
+      anchors.push(candidate);
+      previousY = candidate.y;
+    }
     const groups = new Map<string, PositionedLine[]>();
     for (const anchor of anchors) {
       // Same source and exact complete word geometry can be alternative readings; text never defines identity.
