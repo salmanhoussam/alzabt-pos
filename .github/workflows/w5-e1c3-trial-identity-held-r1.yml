@@ -1,0 +1,144 @@
+# E1-C3: held identity and synthetic regression only; no build, package or app launch.
+name: W5 E1-C3 held Trial identity and combined regression R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e1c3-trial-identity-held-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  C2_BASE: e0022b6eb62929c0a2bcd3b47f18f794e921fc76
+  C2_TREE: 318ab7db35f4324a3ff58e95e2020c8764082ebf
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1c3-trial-held:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact C2 parent and C3 delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1c3-trial-identity-held-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:C2_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:C2_TREE) { throw 'C2 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("M`t.github/workflows/trial-installed-windows.yml","A`t.github/workflows/w5-e1c3-trial-identity-held-r1.yml","A`tbuild/trial-w5-hold.nsh","A`tbuild/trial.electron-builder.cjs","M`tscripts/trial-build-candidate.cjs","M`tsrc/main/installer/installerIdentity.ts","M`ttests/main/installer/installerIdentityAndHolds.test.ts","M`ttests/main/trialBuildCandidate.test.cjs","A`tvalidation/integration/w5-e1c3/trial-identity-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Combined historical identity, runtime gaps and actual hold verification
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import {execFileSync,spawnSync} from 'node:child_process';
+        import {createRequire} from 'node:module';
+        import {validateInstallerIdentities,INSTALLER_FLAVOURS} from './src/main/installer/installerIdentity.ts';
+        const require=createRequire(process.cwd()+'/package.json');
+        const read=p=>fs.readFileSync(p,'utf8');
+        const git=(...a)=>execFileSync('git',a,{encoding:'utf8',maxBuffer:16*1024*1024});
+        const r=JSON.parse(read('validation/integration/w5-e1c3/trial-identity-register.json'));
+        assert.equal(r.parent,process.env.C2_BASE);
+        for(const [p,edits] of Object.entries(r.edits)){
+          let expected=git('show',r.parent+':'+p);
+          for(const [a,b,n] of edits){assert.equal(expected.split(a).length-1,n,p);expected=expected.split(a).join(b);}
+          assert.equal(read(p),expected,p);
+        }
+        const historical=r.historical;
+        assert.equal(git('rev-parse',historical.commit+':package.json').trim(),historical.packageBlob);
+        assert.equal(git('rev-parse',historical.commit+':build/trial-installer.nsh').trim(),historical.lifecycleBlob);
+        assert.equal(git('rev-parse','HEAD:build/trial-installer.nsh').trim(),historical.lifecycleBlob);
+        for(const f of historical.missingCurrentFiles){
+          assert.equal(git('rev-parse',historical.commit+':'+f.path).trim(),f.blob);
+          assert(!fs.existsSync(f.path),'Runtime recovery requires review: '+f.path);
+        }
+        assert.equal(historical.missingCurrentFiles.length,10);
+        const p=JSON.parse(git('show',historical.commit+':package.json')),b=JSON.parse(read('package.json')).build;
+        const field=(s,k)=>new RegExp(k+':\\s*[\\x27\\x22]([^\\x27\\x22]+)[\\x27\\x22]').exec(s)?.[1]??null;
+        const configs={earlyAccess:'build/early-access.electron-builder.cjs',preview:'build/preview.electron-builder.cjs',synthetic:'build/synthetic-validation.electron-builder.cjs',trial:'build/trial.electron-builder.cjs'};
+        const flavours={standard:{appId:b.appId,productName:b.productName,guid:b.nsis.guid??null,output:b.directories.output}};
+        for(const [n,f] of Object.entries(configs))flavours[n]=Object.fromEntries(['appId','productName','guid','output'].map(k=>[k,field(read(f),k)]));
+        assert.deepEqual(flavours.trial,{appId:p.build.appId,productName:p.build.productName,guid:p.build.nsis.guid,output:'release/trial-test-only'});
+        const cfg=read(configs.trial);
+        assert.equal(field(cfg,'name'),p.name);
+        assert.equal(field(cfg,'include'),'build/trial-w5-hold.nsh');
+        for(const k of ['perMachine','allowElevation','runAfterFinish','deleteAppDataOnUninstall','allowToChangeInstallationDirectory','packElevateHelper','createDesktopShortcut','createStartMenuShortcut']){
+          assert.equal(p.build.nsis[k],false,k);
+          assert(cfg.includes(k+': false'),k);
+        }
+        assert(cfg.includes('files: [...standard.files]'));
+        const identity=validateInstallerIdentities(flavours,{expected:INSTALLER_FLAVOURS});
+        assert.equal(identity.ok,false);
+        assert.deepEqual(identity.problems.map(x=>x.code+':'+x.field+':'+x.flavours.join('+')).sort(),['missing:guid:standard','not-evaluated:guid:earlyAccess+preview+standard+synthetic+trial'].sort());
+        assert.throws(()=>require('./build/trial.electron-builder.cjs'),/W5 Trial packaging is held/);
+        const child=spawnSync(process.execPath,['scripts/trial-build-candidate.cjs'],{encoding:'utf8',timeout:10000});
+        assert.ifError(child.error);assert.equal(child.signal,null);assert.equal(child.status,1);
+        assert.match(child.stderr,/W5 Trial packaging is held/);
+        assert.match(read('build/trial-w5-hold.nsh'),/^!error "W5 Trial packaging is held/m);
+        for(const f of ['tests/main/stage-b-synthetic-workflow.test.cjs','.github/workflows/stage-b-synthetic-packaging.yml','package.json','package-lock.json','src/main/main.ts','build/early-access.electron-builder.cjs','build/synthetic-validation.electron-builder.cjs'])assert.equal(read(f),git('show',r.parent+':'+f),f);
+        const report={status:'IDENTITY-AND-HOLDS / PACKAGING-HELD',configurations:5,identityFindings:identity.problems,outputOverlaps:0,historicalRuntimeModulesMissing:5,historicalRuntimeTestFilesMissing:5,configRefused:true,cliRefused:true,nsisHoldPresent:true,stageBGuardUnchanged:true,admitted:false,runtime:'NOT RUN',claims:r.claims};
+        fs.writeFileSync('evidence/trial-identity-report.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify(report));
+        '@
+        $script | node --experimental-strip-types --input-type=module | Tee-Object evidence/trial-identity-report.log
+        if ($LASTEXITCODE -ne 0) { throw 'Held identity evidence failed' }
+    - name: Install exact locked test dependencies
+      shell: pwsh
+      run: |
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Combined installer identity ABI and update-layout regression
+      shell: pwsh
+      run: |
+        npx.cmd --no-install vitest run tests/main/installer/installerIdentityAndHolds.test.ts tests/main/installer/nativeAbi.test.ts tests/main/installer/updateLayout.test.ts --reporter=default --reporter=json --outputFile.json=evidence/installer-tests.json *>&1 | Tee-Object evidence/installer-tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Focused regression failed' }
+        node -e "const a=require('node:assert/strict'),r=require('./evidence/installer-tests.json');a.equal(r.testResults.length,3);a.equal(r.numTotalTests,135);a.equal(r.numPassedTests,135);a.equal(r.numFailedTests,0);a.equal(r.numPendingTests,0);a.equal(r.numTodoTests,0);console.log('135/135 focused installer tests passed')" | Tee-Object evidence/focused-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Unexpected inventory' }
+    - name: Synthetic Trial build route and payload mutation regression
+      shell: pwsh
+      run: |
+        node --test --test-reporter=tap tests/main/trialBuildCandidate.test.cjs *>&1 | Tee-Object evidence/trial-build-tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Trial mocked-build regression failed' }
+        $lines = Get-Content evidence/trial-build-tests.log
+        foreach ($expected in @('# tests 3','# pass 3','# fail 0','# cancelled 0','# skipped 0','# todo 0')) { if ($lines -cnotcontains $expected) { throw "Unexpected Trial test inventory: $expected" } }
+        foreach ($p in @('dist','release','build/trial-payload-generated.nsh')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1c3-trial-identity-held-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

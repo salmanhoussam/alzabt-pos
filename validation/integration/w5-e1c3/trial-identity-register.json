@@ -1,0 +1,181 @@
+{
+  "status": "HELD-IDENTITY-CANDIDATE / NO RUNTIME ADMISSION",
+  "parent": "e0022b6eb62929c0a2bcd3b47f18f794e921fc76",
+  "w4": "3080c39369908b6fcd13424f716528562c5ea89c",
+  "historical": {
+    "commit": "2652d013d1f25df7e6c0b54d0443f8f83dae8f8b",
+    "packageBlob": "34a8a864e456febafd03192b6a2233f75d1890ff",
+    "lifecycleBlob": "a00ade121c697dc88e087b0e8648cdf8709cb3f0",
+    "missingCurrentFiles": [
+      {
+        "path": "src/main/trialAccountPolicy.ts",
+        "blob": "2409309a788b250cebff8c9976941e1941f26718"
+      },
+      {
+        "path": "src/main/trialBootstrap.ts",
+        "blob": "6ad452d791bb9106d56eeed9eb88bf05b0351b74"
+      },
+      {
+        "path": "src/main/trialIsolation.ts",
+        "blob": "03aeba9463c2838cab1c815dc42f2fd1a585c03c"
+      },
+      {
+        "path": "src/main/trialLocalGate.ts",
+        "blob": "e9d496831d5e49055056fde9fc95451c763e3c4d"
+      },
+      {
+        "path": "src/main/trialPhonePolicy.ts",
+        "blob": "41fcc30e55e4d496bdfff36be18ce89247f0b51b"
+      },
+      {
+        "path": "tests/main/trialAccountPolicy.test.ts",
+        "blob": "37c4878a7c27f6446c45efe508212b42a16d46b4"
+      },
+      {
+        "path": "tests/main/trialBootstrap.test.ts",
+        "blob": "5277f9a943cd2cb43d6804a91b85c58594633323"
+      },
+      {
+        "path": "tests/main/trialIsolation.test.ts",
+        "blob": "4a71f18c6875961bd8b59494e51c8cf99d27e4c4"
+      },
+      {
+        "path": "tests/main/trialLocalGate.test.ts",
+        "blob": "21462ebdf466775dbdcb36dfafb1fe4fcf08d4ae"
+      },
+      {
+        "path": "tests/main/trialPhoneLoopback.test.ts",
+        "blob": "bb9f85b1933051f49b5e4784d6d318eec98c9cb7"
+      }
+    ]
+  },
+  "c2Evidence": {
+    "run": 49574234550,
+    "artifact": 16897545807,
+    "sha256": "90c8be3d68a955b384e382f1c17b1a2908a82373860c13189f3019759baa8fb1",
+    "focused": 135
+  },
+  "claims": [
+    {
+      "id": "C3-ID",
+      "evidence": "I-REAL / I-INV: five configs, distinct app IDs/names, no output overlaps, two unresolved standard GUID findings"
+    },
+    {
+      "id": "C3-ROUTE",
+      "evidence": "trialBuildCandidate.test.cjs mocked build calls use explicit held config and isolated output; payload mutation rejected"
+    },
+    {
+      "id": "C3-HOLD",
+      "evidence": "config and CLI actual Node refusal; NSIS hold static; Stage B guard unchanged"
+    },
+    {
+      "id": "C3-GAP",
+      "evidence": "git blob checks for five historical runtime modules and five tests absent in candidate"
+    }
+  ],
+  "edits": {
+    "src/main/installer/installerIdentity.ts": [
+      [
+        " *              `build` (standard) and build/{early-access,synthetic-validation,preview}.electron-builder.cjs. The\n *              trial build (scripts/trial-build-candidate.cjs) uses the standard package.json identity with a\n *              generated include — it is a build MODE of \"standard\", not a separate identity configuration.",
+        " *              `build` (standard) and build/{early-access,synthetic-validation,preview,trial}.electron-builder.cjs.\n *              W5 E1-C3 restores Trial's historical identity as a separate HELD configuration. This is not\n *              runtime or lifecycle admission; its CLI and NSIS entry remain blocked.",
+        1
+      ],
+      [
+        "export const INSTALLER_FLAVOURS = [\"standard\", \"earlyAccess\", \"synthetic\", \"preview\"] as const;",
+        "export const INSTALLER_FLAVOURS = [\"standard\", \"earlyAccess\", \"synthetic\", \"preview\", \"trial\"] as const;",
+        1
+      ]
+    ],
+    "tests/main/installer/installerIdentityAndHolds.test.ts": [
+      [
+        "  preview: (s => ({ appId: field(s, \"appId\"), productName: field(s, \"productName\"), guid: field(s, \"guid\"), output: field(s, \"output\") }))(read(\"build/preview.electron-builder.cjs\")),",
+        "  preview: (s => ({ appId: field(s, \"appId\"), productName: field(s, \"productName\"), guid: field(s, \"guid\"), output: field(s, \"output\") }))(read(\"build/preview.electron-builder.cjs\")),\n  trial: (s => ({ appId: field(s, \"appId\"), productName: field(s, \"productName\"), guid: field(s, \"guid\"), output: field(s, \"output\") }))(read(\"build/trial.electron-builder.cjs\")),",
+        1
+      ],
+      [
+        "\"not-evaluated:guid:earlyAccess+preview+standard+synthetic\"",
+        "\"not-evaluated:guid:earlyAccess+preview+standard+synthetic+trial\"",
+        1
+      ],
+      [
+        "synthetic: \"release/synthetic-validation-20261207\" });",
+        "synthetic: \"release/synthetic-validation-20261207\", trial: \"release/trial-test-only\" });",
+        1
+      ],
+      [
+        "\"preview.electron-builder.cjs\": \"preview\" };",
+        "\"preview.electron-builder.cjs\": \"preview\", \"trial.electron-builder.cjs\": \"trial\" };",
+        1
+      ],
+      [
+        "for (const f of [\"build/early-access.electron-builder.cjs\", \"build/synthetic-validation.electron-builder.cjs\"])",
+        "for (const f of [\"build/early-access.electron-builder.cjs\", \"build/synthetic-validation.electron-builder.cjs\", \"build/trial.electron-builder.cjs\"])",
+        1
+      ],
+      [
+        "    expect(read(\"build/synthetic-validation-hold.nsh\")).toMatch(/^!error \"Synthetic validation packaging is held/m);",
+        "    expect(read(\"build/synthetic-validation-hold.nsh\")).toMatch(/^!error \"Synthetic validation packaging is held/m);\n    expect(read(\"build/trial-w5-hold.nsh\")).toMatch(/^!error \"W5 Trial packaging is held/m);",
+        1
+      ]
+    ],
+    "scripts/trial-build-candidate.cjs": [
+      [
+        "const output = path.join(project, 'release');",
+        "const output = path.join(project, 'release', 'trial-test-only');",
+        1
+      ],
+      [
+        "runBuilder(['--win', '--x64', '--dir', '--publish', 'never']);",
+        "runBuilder(['--config', 'build/trial.electron-builder.cjs', '--win', '--x64', '--dir', '--publish', 'never']);",
+        1
+      ],
+      [
+        "runBuilder(['--win', 'nsis', '--x64', '--prepackaged', payload, '--publish', 'never']);",
+        "runBuilder(['--config', 'build/trial.electron-builder.cjs', '--win', 'nsis', '--x64', '--prepackaged', payload, '--publish', 'never']);",
+        1
+      ],
+      [
+        "if (require.main === module) {\n  if (process.argv.length",
+        "if (require.main === module) {\n  const W5_TRIAL_PACKAGING_HELD = true;\n  if (W5_TRIAL_PACKAGING_HELD) throw new Error('W5 Trial packaging is held pending runtime and lifecycle review');\n  if (process.argv.length",
+        1
+      ]
+    ],
+    ".github/workflows/trial-installed-windows.yml": [
+      [
+        "release/Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe",
+        "release/trial-test-only/Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe",
+        3
+      ],
+      [
+        "release/trial-payload-manifest.json",
+        "release/trial-test-only/trial-payload-manifest.json",
+        2
+      ]
+    ],
+    "tests/main/trialBuildCandidate.test.cjs": [
+      [
+        "path.join(root, 'release', 'win-unpacked')",
+        "path.join(root, 'release', 'trial-test-only', 'win-unpacked')",
+        2
+      ],
+      [
+        "path.join(root, 'release', 'Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe')",
+        "path.join(root, 'release', 'trial-test-only', 'Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe')",
+        1
+      ],
+      [
+        "  assert.equal(calls.length, 2);\n  assert.ok(calls[0].includes('--dir'));",
+        "  assert.equal(calls.length, 2);\n  for (const args of calls) assert.deepEqual(args.slice(0, 2), ['--config', 'build/trial.electron-builder.cjs']);\n  assert.ok(calls[0].includes('--dir'));",
+        1
+      ]
+    ]
+  },
+  "decisions": [
+    "Historical Trial name/appId/GUID retained; output release/trial-test-only.",
+    "Use current standard payload exclusions for held candidate only; historical Trial included all dist. Actual payload review remains open.",
+    "No runtime code copied or enabled; no real installer; no signing claim.",
+    "New trial config and CLI refuse unconditionally. Historic trial installer include unchanged; new config references separate unconditional !error.",
+    "Historical profile/ledger/token/phone restrictions and their integration with current main, backup, restore and startup policy require separate reproof.",
+    "Stage B workflow pins are unchanged and candidate remains unadmitted."
+  ]
+}

@@ -18,9 +18,9 @@
  *              from invalid field values; with an incomplete inventory every field's uniqueness is "not-evaluated"
  *              (reason: inventory incomplete). Nothing succeeds from an empty or incomplete set.
  *              INSTALLER_FLAVOURS is the inventory of identity CONFIGURATIONS in the repository today: package.json
- *              `build` (standard) and build/{early-access,synthetic-validation,preview}.electron-builder.cjs. The
- *              trial build (scripts/trial-build-candidate.cjs) uses the standard package.json identity with a
- *              generated include — it is a build MODE of "standard", not a separate identity configuration.
+ *              `build` (standard) and build/{early-access,synthetic-validation,preview,trial}.electron-builder.cjs.
+ *              W5 E1-C3 restores Trial's historical identity as a separate HELD configuration. This is not
+ *              runtime or lifecycle admission; its CLI and NSIS entry remain blocked.
  *   W3-REV-02  the output rule now defines a GRAMMAR (below), so accepted paths are valid Windows directory names and
  *              compare unambiguously.
  *
@@ -44,7 +44,7 @@
  */
 export const IDENTITY_FIELDS = ["appId", "productName", "guid", "output"] as const;
 export type IdentityField = (typeof IDENTITY_FIELDS)[number];
-export const INSTALLER_FLAVOURS = ["standard", "earlyAccess", "synthetic", "preview"] as const;
+export const INSTALLER_FLAVOURS = ["standard", "earlyAccess", "synthetic", "preview", "trial"] as const;
 export type FlavourIdentity = Readonly<Partial<Record<IdentityField, unknown>>>;
 export type IdentityProblemCode =
   | "missing" | "invalid" | "duplicate" | "unsafe-output" | "overlapping-output" | "not-evaluated"

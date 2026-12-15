@@ -43,7 +43,7 @@ test('builds the include from final payload and invokes only the prepackaged tre
   const calls = [];
   const result = buildCandidate(root, (args) => {
     calls.push(args);
-    const payload = path.join(root, 'release', 'win-unpacked');
+    const payload = path.join(root, 'release', 'trial-test-only', 'win-unpacked');
     if (calls.length === 1) {
       fs.mkdirSync(payload, { recursive: true });
       fs.writeFileSync(path.join(payload, 'trial.exe'), 'synthetic payload');
@@ -52,10 +52,11 @@ test('builds the include from final payload and invokes only the prepackaged tre
       assert.match(fs.readFileSync(path.join(root, 'build', 'trial-payload-generated.nsh'), 'utf8'), /Delete "\$INSTDIR\\trial\.exe"/);
       const installerTemplate = fs.readFileSync(path.join(root, 'node_modules/app-builder-lib/templates/nsis/installer.nsi'), 'utf8');
       assert.match(installerTemplate, /Trial candidate: no output-path mutation/);
-      fs.writeFileSync(path.join(root, 'release', 'Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe'), 'synthetic artifact');
+      fs.writeFileSync(path.join(root, 'release', 'trial-test-only', 'Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe'), 'synthetic artifact');
     }
   });
   assert.equal(calls.length, 2);
+  for (const args of calls) assert.deepEqual(args.slice(0, 2), ['--config', 'build/trial.electron-builder.cjs']);
   assert.ok(calls[0].includes('--dir'));
   assert.equal(JSON.parse(fs.readFileSync(result.manifest, 'utf8')).files[0].path, 'trial.exe');
   assert.ok(fs.existsSync(result.installer));
@@ -64,7 +65,7 @@ test('builds the include from final payload and invokes only the prepackaged tre
 test('refuses a payload changed while the synthetic installer is built', () => fixture((root) => {
   let count = 0;
   assert.throws(() => buildCandidate(root, () => {
-    const payload = path.join(root, 'release', 'win-unpacked');
+    const payload = path.join(root, 'release', 'trial-test-only', 'win-unpacked');
     if (++count === 1) {
       fs.mkdirSync(payload, { recursive: true });
       fs.writeFileSync(path.join(payload, 'trial.exe'), 'original');

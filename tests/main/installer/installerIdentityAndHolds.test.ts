@@ -21,6 +21,7 @@ const flavours = {
   earlyAccess: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/early-access.electron-builder.cjs")),
   synthetic: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/synthetic-validation.electron-builder.cjs")),
   preview: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/preview.electron-builder.cjs")),
+  trial: (s => ({ appId: field(s, "appId"), productName: field(s, "productName"), guid: field(s, "guid"), output: field(s, "output") }))(read("build/trial.electron-builder.cjs")),
 };
 const summary = (r: ReturnType<typeof validateInstallerIdentities>) => r.problems.map((p) => `${p.code}:${p.field}:${p.flavours.join("+")}`).sort();
 describe("installer identities (real configs)", () => {
@@ -28,16 +29,16 @@ describe("installer identities (real configs)", () => {
     const r = validateInstallerIdentities(flavours, { expected: INSTALLER_FLAVOURS });
     expect(summary(r)).toEqual([
       "missing:guid:standard",
-      "not-evaluated:guid:earlyAccess+preview+standard+synthetic",
+      "not-evaluated:guid:earlyAccess+preview+standard+synthetic+trial",
     ].sort());
     expect(r.ok).toBe(false); // GUID and independent policy review remain open
-    expect(Object.fromEntries(Object.entries(flavours).map(([k,v]) => [k,v.output]))).toEqual({ standard: "release/standard", preview: "release/owner-preview", earlyAccess: "release/early-access-20261207", synthetic: "release/synthetic-validation-20261207" });
+    expect(Object.fromEntries(Object.entries(flavours).map(([k,v]) => [k,v.output]))).toEqual({ standard: "release/standard", preview: "release/owner-preview", earlyAccess: "release/early-access-20261207", synthetic: "release/synthetic-validation-20261207", trial: "release/trial-test-only" });
     expect(flavours.earlyAccess.appId).toMatch(/earlyaccess/);
   });
 });
 describe("installer identity inventory (real repository)", () => {
   it("I-INV the expected inventory equals the identity configurations that exist: package.json build + build/*.electron-builder.cjs", () => {
-    const byFile: Record<string, string> = { "early-access.electron-builder.cjs": "earlyAccess", "synthetic-validation.electron-builder.cjs": "synthetic", "preview.electron-builder.cjs": "preview" };
+    const byFile: Record<string, string> = { "early-access.electron-builder.cjs": "earlyAccess", "synthetic-validation.electron-builder.cjs": "synthetic", "preview.electron-builder.cjs": "preview", "trial.electron-builder.cjs": "trial" };
     const files = readdirSync("build").filter((f) => f.endsWith(".electron-builder.cjs")).sort();
     expect(files).toEqual(Object.keys(byFile).sort()); // a new or removed builder config fails here, forcing a deliberate inventory update
     expect(["standard", ...files.map((f) => byFile[f]!)].sort()).toEqual([...INSTALLER_FLAVOURS].sort());
@@ -85,12 +86,13 @@ describe("installer identities (synthetic negative controls)", () => {
 });
 describe("packaging holds stay effective (WP-I1 does not lift them)", () => {
   it("the Early Access and synthetic builder configs end in an unconditional throw", () => {
-    for (const f of ["build/early-access.electron-builder.cjs", "build/synthetic-validation.electron-builder.cjs"])
+    for (const f of ["build/early-access.electron-builder.cjs", "build/synthetic-validation.electron-builder.cjs", "build/trial.electron-builder.cjs"])
       expect(read(f)).toMatch(/^throw new Error\(.+held.+\);\s*$/m);
   });
   it("the Early Access and synthetic NSIS includes start with an unconditional !error", () => {
     expect(read("build/early-access-installer.nsh")).toMatch(/^!error "Early Access lifecycle held/m);
     expect(read("build/synthetic-validation-hold.nsh")).toMatch(/^!error "Synthetic validation packaging is held/m);
+    expect(read("build/trial-w5-hold.nsh")).toMatch(/^!error "W5 Trial packaging is held/m);
   });
 });
 describe("W3-REV reproductions (written BEFORE the source change; all 14 FAILED on 6d5ce9f — see logs; now regression controls)", () => {

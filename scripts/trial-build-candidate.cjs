@@ -29,13 +29,13 @@ function requireReady({ platform, env, source, head, status }) {
 // The caller supplies a builder invocation so tests can use synthetic files;
 // the CLI supplies only the locally installed, pinned electron-builder CLI.
 function buildCandidate(project, runBuilder) {
-  const output = path.join(project, 'release');
+  const output = path.join(project, 'release', 'trial-test-only');
   const payload = path.join(output, 'win-unpacked');
   const generated = path.join(project, 'build', 'trial-payload-generated.nsh');
   if (fs.existsSync(output) || fs.existsSync(generated)) throw new Error('Trial build requires fresh output and generated-include paths');
 
   // First create final unpacked bytes without compiling or executing NSIS.
-  runBuilder(['--win', '--x64', '--dir', '--publish', 'never']);
+  runBuilder(['--config', 'build/trial.electron-builder.cjs', '--win', '--x64', '--dir', '--publish', 'never']);
   const before = inventory(payload);
   const json = JSON.stringify(before);
   const include = makeInclude(before);
@@ -48,7 +48,7 @@ function buildCandidate(project, runBuilder) {
   // The default Windows builder executes an intermediate uninstaller producer
   // during the next phase; the independently reviewed authorization must name it.
   applyToLocalBuilder(project);
-  runBuilder(['--win', 'nsis', '--x64', '--prepackaged', payload, '--publish', 'never']);
+  runBuilder(['--config', 'build/trial.electron-builder.cjs', '--win', 'nsis', '--x64', '--prepackaged', payload, '--publish', 'never']);
   if (JSON.stringify(inventory(payload)) !== json) throw new Error('Prepackaged trial payload changed during installer build');
   const installer = path.join(output, 'Alzabt-POS-TRIAL-TEST-ONLY-Setup-0.1.1.exe');
   const stat = fs.lstatSync(installer);
@@ -65,6 +65,8 @@ function command(exe, args, options) {
 }
 
 if (require.main === module) {
+  const W5_TRIAL_PACKAGING_HELD = true;
+  if (W5_TRIAL_PACKAGING_HELD) throw new Error('W5 Trial packaging is held pending runtime and lifecycle review');
   if (process.argv.length !== 2) throw new Error('This candidate accepts no arguments');
   const project = process.cwd();
   const head = command('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8', windowsHide: true }).trim();
