@@ -1,3 +1,4 @@
+import { type TableDesignation, validateDesignation } from "./ocrRegion";
 import type { PositionedLine } from "./ocrLayout";
 
 export type CellState = "observed" | "unobserved" | "unreadable" | "conflicting" | "ambiguous" | "missing";
@@ -65,6 +66,62 @@ function readHeader(line: PositionedLine): Header | null {
   return { line, columns: columns as HeaderColumn[] };
 }
 
+const cell = (values: string[], numericCell: boolean, ambiguous: string[] = []): PartialCell => {
+  const unique = [...new Set([...values, ...ambiguous].filter(Boolean))].sort();
+  if (ambiguous.length) return { state: "ambiguous", values: unique };
+  if (!unique.length) return { state: "unobserved", values: [] };
+  if (unique.length > 1) return { state: "conflicting", values: unique };
+  return { state: numericCell && !numeric(unique[0]!) ? "unreadable" : "observed", values: unique };
+};
+type Proposal = { y: number; x: number; key: string; item: PartialItem };
+type ColumnWords = (line: PositionedLine, role: ColumnRole) => Array<{ readonly text: string; readonly x0: number; readonly x1: number }>;
+
+/**
+ * Shared row builder for ONE table: column assignment, alternative-reading grouping and cell states.
+ * `endOf` decides where the table stops; `skipMetadata` drops metadata-looking rows instead of
+ * letting them end the table (used only when a human designated the region).
+ */
+function proposeRows(uniqueLines: readonly PositionedLine[], c: readonly HeaderColumn[], startY: number,
+  inside: (line: PositionedLine) => boolean, endOf: (after: PositionedLine[], columns: ColumnWords) => number, skipMetadata: boolean): Proposal[] {
+  const proposals: Proposal[] = [];
+  const firstBoundary = (middle(c[0]!) + middle(c[1]!)) / 2, secondBoundary = (middle(c[1]!) + middle(c[2]!)) / 2;
+  const roles = (w: { readonly x0: number; readonly x1: number }) => c.filter((_, i) =>
+    w.x1 > (i === 0 ? -Infinity : i === 1 ? firstBoundary : secondBoundary) &&
+    w.x0 < (i === 0 ? firstBoundary : i === 1 ? secondBoundary : Infinity)).map((column) => column.role);
+  const columns: ColumnWords = (line, role) => [...(line.wordBoxes ?? [])]
+    .filter((w) => { const r = roles(w); return r.length === 1 && r[0] === role; })
+    .sort((a, b) => a.x0 - b.x0);
+  const uncertain = (line: PositionedLine, role: ColumnRole) => (line.wordBoxes ?? [])
+    .filter((w) => { const r = roles(w); return r.length > 1 && r.includes(role); }).map((w) => w.text.trim()).filter(Boolean);
+  const after = uniqueLines.filter((l) => inside(l) && l.source === "original" && l.kind === "engine" && l.y > startY && !(skipMetadata && metadataLine(l)));
+  const end = endOf(after, columns);
+  const anchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length));
+  const groups = new Map<string, PositionedLine[]>();
+  for (const anchor of anchors) {
+    // Same source and exact complete word geometry can be alternative readings; text never defines identity.
+    const boxes = (anchor.wordBoxes ?? []).map((w) => [w.x0, w.y0, w.x1, w.y1].join(",")).sort();
+    const key = JSON.stringify([anchor.x0, anchor.x1, anchor.y, anchor.h, boxes]);
+    const members = groups.get(key) ?? []; members.push(anchor); groups.set(key, members);
+  }
+  for (const [key, originalReadings] of groups) {
+    const anchor = originalReadings[0]!;
+    const match = uniqueLines.filter((l) => inside(l) && l !== anchor && l.source !== "original" && l.kind === "engine" && l.wordBoxes?.length &&
+      Math.abs(l.y - anchor.y) <= Math.max(6, Math.min(anchor.h, l.h) * 0.6) && intersects(anchor, l) &&
+      l.x1 - l.x0 <= (anchor.x1 - anchor.x0) * 2 &&
+      [...groups.values()].filter((members) => { const a = members[0]!; return Math.abs(l.y - a.y) <= Math.max(6, Math.min(a.h, l.h) * 0.6) && intersects(a, l); }).length === 1);
+    const readings = [...originalReadings, ...match];
+    const take = (role: ColumnRole, useDigits: boolean) => readings.filter((l) => useDigits || l.source !== "digits").map((l) => {
+      const words = columns(l, role);
+      if (role === "description" && words.some((w) => /[\u0600-\u06ff]/.test(w.text))) words.reverse();
+      return words.map((w) => w.text.trim()).filter(Boolean).join(" ");
+    }).filter(Boolean);
+    const uncertainFrom = (role: ColumnRole, useDigits: boolean) => readings.filter((l) => useDigits || l.source !== "digits").flatMap((l) => uncertain(l, role));
+    proposals.push({ y: anchor.y, x: anchor.x0, key, item: { description: cell(take("description", false), false, uncertainFrom("description", false)), quantity: cell(take("quantity", true), true, uncertainFrom("quantity", true)), unitPrice: cell(take("price", true), true, uncertainFrom("price", true)),
+      lineTotal: { state: "unobserved", values: [] }, evidenceIds: [...new Set(readings.map(observationId))].sort() } });
+  }
+  return proposals;
+}
+
 /**
  * A narrow, header-bound proposal, separate from arithmetic rows. No visual blankness is inferred.
  * Unrecognized layouts remain raw evidence. Values are the engine's text, not validated money.
@@ -95,57 +152,18 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
       lowerHeader = a.line.y > b.line.y ? a : b;
     } else return [];
   }
-  const cell = (values: string[], numericCell: boolean, ambiguous: string[] = []): PartialCell => {
-    const unique = [...new Set([...values, ...ambiguous].filter(Boolean))].sort();
-    if (ambiguous.length) return { state: "ambiguous", values: unique };
-    if (!unique.length) return { state: "unobserved", values: [] };
-    if (unique.length > 1) return { state: "conflicting", values: unique };
-    return { state: numericCell && !numeric(unique[0]!) ? "unreadable" : "observed", values: unique };
-  };
-  const proposals: Array<{ y: number; x: number; key: string; item: PartialItem }> = [];
+  const proposals: Proposal[] = [];
   headers.forEach((header, region) => {
     const inside = (line: PositionedLine) => validGeometry(line) && (split === undefined || (region === 0 ? line.x1 <= split : line.x0 >= split));
-    const c = header.columns, firstBoundary = (middle(c[0]!) + middle(c[1]!)) / 2, secondBoundary = (middle(c[1]!) + middle(c[2]!)) / 2;
-    const roles = (w: { readonly x0: number; readonly x1: number }) => c.filter((_, i) =>
-      w.x1 > (i === 0 ? -Infinity : i === 1 ? firstBoundary : secondBoundary) &&
-      w.x0 < (i === 0 ? firstBoundary : i === 1 ? secondBoundary : Infinity)).map((column) => column.role);
-    const columns = (line: PositionedLine, role: ColumnRole) => [...(line.wordBoxes ?? [])]
-      .filter((w) => { const r = roles(w); return r.length === 1 && r[0] === role; })
-      .sort((a, b) => a.x0 - b.x0);
-    const uncertain = (line: PositionedLine, role: ColumnRole) => (line.wordBoxes ?? [])
-      .filter((w) => { const r = roles(w); return r.length > 1 && r.includes(role); }).map((w) => w.text.trim()).filter(Boolean);
-    const after = uniqueLines.filter((l) => inside(l) && l.source === "original" && l.kind === "engine" && l.y > header.line.y + header.line.h / 2);
-    // A later row with alphabetic text in a numeric column can be a new, unknown
-    // header. Its following rows have no independently established semantics.
-    // Stop the region rather than applying the earlier header to them. This is
-    // deliberately conservative: unreadable alphabetic cells also stop it.
-    const uncertainBoundary = (l: PositionedLine) => ["quantity", "price"].some((role) =>
-      columns(l, role as ColumnRole).some((w) => /\p{L}/u.test(w.text)));
-    const end = Math.min(lowerHeader && header !== lowerHeader ? lowerHeader.line.y : Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
-    const anchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length));
-    const groups = new Map<string, PositionedLine[]>();
-    for (const anchor of anchors) {
-      // Same source and exact complete word geometry can be alternative readings; text never defines identity.
-      const boxes = (anchor.wordBoxes ?? []).map((w) => [w.x0, w.y0, w.x1, w.y1].join(",")).sort();
-      const key = JSON.stringify([anchor.x0, anchor.x1, anchor.y, anchor.h, boxes]);
-      const members = groups.get(key) ?? []; members.push(anchor); groups.set(key, members);
-    }
-    for (const [key, originalReadings] of groups) {
-      const anchor = originalReadings[0]!;
-      const match = uniqueLines.filter((l) => inside(l) && l !== anchor && l.source !== "original" && l.kind === "engine" && l.wordBoxes?.length &&
-        Math.abs(l.y - anchor.y) <= Math.max(6, Math.min(anchor.h, l.h) * 0.6) && intersects(anchor, l) &&
-        l.x1 - l.x0 <= (anchor.x1 - anchor.x0) * 2 &&
-        [...groups.values()].filter((members) => { const a = members[0]!; return Math.abs(l.y - a.y) <= Math.max(6, Math.min(a.h, l.h) * 0.6) && intersects(a, l); }).length === 1);
-      const readings = [...originalReadings, ...match];
-      const take = (role: ColumnRole, useDigits: boolean) => readings.filter((l) => useDigits || l.source !== "digits").map((l) => {
-        const words = columns(l, role);
-        if (role === "description" && words.some((w) => /[\u0600-\u06ff]/.test(w.text))) words.reverse();
-        return words.map((w) => w.text.trim()).filter(Boolean).join(" ");
-      }).filter(Boolean);
-      const uncertainFrom = (role: ColumnRole, useDigits: boolean) => readings.filter((l) => useDigits || l.source !== "digits").flatMap((l) => uncertain(l, role));
-      proposals.push({ y: anchor.y, x: anchor.x0, key, item: { description: cell(take("description", false), false, uncertainFrom("description", false)), quantity: cell(take("quantity", true), true, uncertainFrom("quantity", true)), unitPrice: cell(take("price", true), true, uncertainFrom("price", true)),
-        lineTotal: { state: "unobserved", values: [] }, evidenceIds: [...new Set(readings.map(observationId))].sort() } });
-    }
+    proposals.push(...proposeRows(uniqueLines, header.columns, header.line.y + header.line.h / 2, inside, (after, columns) => {
+      // A later row with alphabetic text in a numeric column can be a new, unknown
+      // header. Its following rows have no independently established semantics.
+      // Stop the region rather than applying the earlier header to them. This is
+      // deliberately conservative: unreadable alphabetic cells also stop it.
+      const uncertainBoundary = (l: PositionedLine) => ["quantity", "price"].some((role) =>
+        columns(l, role as ColumnRole).some((w) => /\p{L}/u.test(w.text)));
+      return Math.min(lowerHeader && header !== lowerHeader ? lowerHeader.line.y : Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
+    }, false));
   });
   return proposals.sort((a, b) => a.y - b.y || a.x - b.x || a.key.localeCompare(b.key)).map((p) => p.item);
 }
@@ -161,4 +179,70 @@ export function classifyReviewEvidence(lines: readonly PositionedLine[], items =
       metadataLine(line) ? "metadata" : itemIds.has(id) ? "item-like" : "uncertain";
     return { id, category };
   }).sort((a, b) => a.id.localeCompare(b.id) || a.category.localeCompare(b.category));
+}
+
+// ── OCR R4: reconstruction inside a human-designated table region (G-14/G-15) ───────────────────
+
+export interface DesignatedReconstruction {
+  readonly designationId: string;
+  readonly imageSha256: string;
+  readonly status: "items" | "no-header" | "multiple-headers" | "invalid";
+  readonly items: readonly PartialItem[];
+  /** Raw observations deliberately not read as rows, with why. They stay available for review. */
+  readonly excluded: ReadonlyArray<{ readonly id: string; readonly reason: "outside-region" | "crosses-region" | "heading" | "metadata" }>;
+}
+
+/**
+ * Rows of ONE table whose extent a person designated. Inside the region there are no
+ * region-termination heuristics: the person already said where the table ends. A non-numeric token
+ * in a numeric column is therefore an UNREADABLE CELL of that row, not the start of an unknown table
+ * (OCR-HU-02). Metadata-looking rows inside the region are excluded, not terminators. Lines that
+ * cross the region boundary are excluded whole (never clipped), so every evidence id stays the id
+ * of a raw observation. Nothing here invents a value: cell states are the R3 states.
+ */
+export function reconstructDesignatedItems(lines: readonly PositionedLine[], designation: TableDesignation, image: { readonly width: number; readonly height: number }): DesignatedReconstruction {
+  const base = { designationId: typeof designation?.id === "string" ? designation.id : "", imageSha256: typeof designation?.imageSha256 === "string" ? designation.imageSha256 : "" };
+  if (validateDesignation(designation, image) !== null) return { ...base, status: "invalid", items: [], excluded: [] };
+  const identities = new Map<string, string>();
+  const uniqueLines: PositionedLine[] = [];
+  for (const line of lines) {
+    const id = observationId(line), key = canonical(line), old = identities.get(id);
+    if (old !== undefined && old !== key) return { ...base, status: "invalid", items: [], excluded: [] };
+    if (old === undefined) uniqueLines.push(line);
+    identities.set(id, key);
+  }
+  const r = designation.region;
+  const excluded: Array<{ id: string; reason: "outside-region" | "crosses-region" | "heading" | "metadata" }> = [];
+  const insideRegion = new Set<PositionedLine>();
+  for (const line of uniqueLines) {
+    if (!validGeometry(line) || line.y < r.y0 || line.y > r.y1 || line.x1 <= r.x0 || line.x0 >= r.x1) { excluded.push({ id: observationId(line), reason: "outside-region" }); continue; }
+    if (line.x0 < r.x0 || line.x1 > r.x1) { excluded.push({ id: observationId(line), reason: "crosses-region" }); continue; }
+    insideRegion.add(line);
+  }
+  let columns: readonly HeaderColumn[];
+  let startY = r.y0 - 1;
+  const headers = [...insideRegion].filter((l) => l.source === "original" && l.kind === "engine").map(readHeader).filter((h): h is Header => h !== null);
+  for (const h of headers) excluded.push({ id: observationId(h.line), reason: "heading" });
+  if (designation.columns) {
+    columns = designation.columns.map((c) => ({ role: c.role, x0: c.x0, x1: c.x1 }));
+  } else {
+    if (headers.length === 0) return { ...base, status: "no-header", items: [], excluded: dedupe(excluded) };
+    if (headers.length > 1) return { ...base, status: "multiple-headers", items: [], excluded: dedupe(excluded) };
+    columns = headers[0]!.columns;
+    startY = headers[0]!.line.y + headers[0]!.line.h / 2;
+  }
+  const headingLines = new Set(headers.map((h) => h.line));
+  for (const l of insideRegion) if (!headingLines.has(l) && l.source === "original" && l.kind === "engine" && metadataLine(l)) excluded.push({ id: observationId(l), reason: "metadata" });
+  const inside = (l: PositionedLine) => insideRegion.has(l) && !headingLines.has(l);
+  const proposals = proposeRows(uniqueLines, columns, startY, inside, () => Infinity, true);
+  return {
+    ...base,
+    status: "items",
+    items: proposals.sort((a, b) => a.y - b.y || a.x - b.x || a.key.localeCompare(b.key)).map((p) => p.item),
+    excluded: dedupe(excluded),
+  };
+}
+function dedupe<T extends { id: string; reason: string }>(xs: T[]): T[] {
+  const seen = new Set<string>();
+  return xs.filter((x) => { const k = `${x.id}|${x.reason}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.id.localeCompare(b.id) || a.reason.localeCompare(b.reason));
 }

@@ -1,0 +1,85 @@
+/**
+ * OCR R4 (G-17): reread ONE human-designated region of the immutable original photo.
+ *
+ * 🔴 NOT WIRED TO IPC. The production supplier-photo refusal is unchanged; nothing here is reachable
+ * from the renderer. This module is the main-side half of Viewer V2, ready for wiring under its own
+ * authorization.
+ *
+ * The result is a SEPARATE observation set over the same pixels. It is never merged into the page
+ * reading: it carries its designation id, image hash and exact recipe, so the renderer can refuse it
+ * when it arrives late (ocrRegion.decideReread), and it is reconstructed only through the
+ * designated path.
+ */
+import type { createWorker } from "tesseract.js";
+import { engineStructure, positionedLines, type EngineLineStructure, type PositionedLine, type TesseractLikeData } from "../domain/ocrLayout";
+import { type DesignatedReconstruction, reconstructDesignatedItems } from "../domain/ocrPartialReview";
+import { type SourceRect, type TableDesignation, validateDesignation } from "../domain/ocrRegion";
+import { DomainError } from "../domain/errors";
+
+export interface RegionEngine {
+  /** Exact recipe string (engine version, language data, page-segmentation mode). */
+  readonly recipe: string;
+  /** Coordinates the engine reports: relative to the rectangle, or already absolute in the image. */
+  readonly coordinates: "absolute" | "relative";
+  recognize(rect: SourceRect): Promise<TesseractLikeData>;
+}
+
+export interface RegionReread {
+  readonly designationId: string;
+  readonly imageSha256: string;
+  readonly recipe: string;
+  readonly lines: readonly PositionedLine[];
+  readonly structure: readonly EngineLineStructure[];
+  readonly reconstruction: DesignatedReconstruction;
+}
+
+function offset(data: TesseractLikeData, dx: number, dy: number): TesseractLikeData {
+  const box = (b: { x0: number; y0: number; x1: number; y1: number }) => ({ x0: b.x0 + dx, y0: b.y0 + dy, x1: b.x1 + dx, y1: b.y1 + dy });
+  return {
+    blocks: (data.blocks ?? []).map((b) => ({
+      paragraphs: (b.paragraphs ?? []).map((p) => ({
+        lines: (p.lines ?? []).map((l) => ({ text: l.text, bbox: box(l.bbox), words: (l.words ?? []).map((w) => ({ text: w.text, bbox: box(w.bbox) })) })),
+      })),
+    })),
+  };
+}
+
+export async function rereadRegion(engine: RegionEngine, input: {
+  readonly designation: TableDesignation; readonly imageSha256: string; readonly image: { readonly width: number; readonly height: number };
+}): Promise<RegionReread> {
+  const problem = validateDesignation(input.designation, input.image);
+  if (problem !== null) throw new DomainError("INVALID_INPUT", `Region designation refused: ${problem}`);
+  if (input.designation.imageSha256 !== input.imageSha256) throw new DomainError("INVALID_INPUT", "Region designation belongs to another image");
+  const r = input.designation.region;
+  const raw = await engine.recognize(r);
+  const data = engine.coordinates === "relative" ? offset(raw, r.x0, r.y0) : raw;
+  const lines = positionedLines(data, "original");
+  return {
+    designationId: input.designation.id,
+    imageSha256: input.imageSha256,
+    recipe: engine.recipe,
+    lines,
+    structure: engineStructure(data),
+    reconstruction: reconstructDesignatedItems(lines, input.designation, input.image),
+  };
+}
+
+type Worker = Awaited<ReturnType<typeof createWorker>>;
+/**
+ * The tesseract.js adapter. Typed against the pinned tesseract.js typings (its `rectangle` option);
+ * NOT EXECUTED in this candidate — engine execution is outside the current authorization. Whether
+ * 5.1.1 reports rectangle results in absolute coordinates is declared here and must be verified on
+ * the pinned engine before wiring (see DEF.md).
+ */
+export function tesseractRegionEngine(worker: Worker, path: string, recipe: string): RegionEngine {
+  return {
+    recipe,
+    coordinates: "absolute",
+    async recognize(rect) {
+      await worker.setParameters({ preserve_interword_spaces: "1", tessedit_pageseg_mode: "6" as never });
+      const result = await worker.recognize(path, { rectangle: { left: Math.floor(rect.x0), top: Math.floor(rect.y0),
+        width: Math.ceil(rect.x1 - rect.x0), height: Math.ceil(rect.y1 - rect.y0) } }, { text: true, blocks: true });
+      return result.data as unknown as TesseractLikeData;
+    },
+  };
+}

@@ -131,3 +131,19 @@ export function positionedLines(
   }
   return out;
 }
+
+/**
+ * OCR R4 (G-16): the engine's own block/paragraph structure for each ENGINE line, keyed by the
+ * line's position in `positionedLines` output. Kept beside, not inside, PositionedLine so existing
+ * observations, their identities and every existing fixture stay byte-identical. This is weak
+ * evidence (under PSM 4 the engine assumes one column) and is scored, never trusted.
+ */
+export interface EngineLineStructure { readonly index: number; readonly block: number; readonly paragraph: number; readonly line: number }
+export function engineStructure(data: TesseractLikeData): EngineLineStructure[] {
+  const out: EngineLineStructure[] = [];
+  let index = 0;
+  (data.blocks ?? []).forEach((b, block) => (b.paragraphs ?? []).forEach((p, paragraph) => (p.lines ?? []).forEach((l, line) => {
+    if (l.text.trim()) out.push({ index: index++, block, paragraph, line });
+  })));
+  return out;
+}
