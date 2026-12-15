@@ -1,0 +1,336 @@
+# Baseline4 component reproof; evidence collection only.
+name: Baseline4 component reproof R1 - NOT ACCEPTED
+'on':
+  push:
+    branches:
+    - experiment/baseline4-component-reproof-r1-20261215
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  B4_PARENT: 9498301e92456f227d2be3e7ae4686370f5b9caa
+  B4_PARENT_TREE: ae0fea0f640327bcf3c1ca38e78e42fa0c82d92e
+  C5_BASE: c3eefa2c80d8c22364af7343dde629327beb4844
+  C5_TREE: 46954b7590993e8792cbc6eb039b4f12561f958f
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  windows-components:
+    name: Component (${{ matrix.component }})
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [generator-build-capture, early-access-recovery, payload-artifact-integrity, trial-installer-boundaries, validation-admission, worker-filesystem]
+    env:
+      COMPONENT: ${{ matrix.component }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact W4 parent and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-component-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'C5 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-component-reproof-r1.yml","A`tvalidation/integration/baseline4/component-manifest.json","A`tvalidation/integration/baseline4/component-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify original C5 test evidence without re-executing Vitest
+      if: ${{ matrix.component == 'validation-admission' }}
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/49578230676" -Headers $headers
+        if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $env:C5_BASE) { throw 'C5 run mismatch' }
+        $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/16901125476" -Headers $headers
+        $expected = 'be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68'
+        if ($meta.expired -ne $false -or $meta.digest -cne "sha256:$expected" -or [string]$meta.workflow_run.id -cne '49578230676' -or $meta.workflow_run.head_sha -cne $env:C5_BASE) { throw 'C5 artifact mismatch' }
+        $zip = Join-Path $env:RUNNER_TEMP 'w5-c5-evidence.zip'
+        $dir = Join-Path $env:RUNNER_TEMP 'w5-c5-evidence'
+        Invoke-WebRequest -Uri "$api/actions/artifacts/16901125476/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw 'C5 archive digest mismatch' }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        $v = Get-Content -Raw (Join-Path $dir 'cumulative-verdict.json') | ConvertFrom-Json
+        $id = Get-Content -Raw (Join-Path $dir 'identity.json') | ConvertFrom-Json
+        if ($id.commit -cne $env:C5_BASE -or $id.tree -cne $env:C5_TREE -or $v.counts.passed -ne 4232 -or $v.counts.skipped -ne 7 -or $v.counts.failed -ne 0 -or $v.suites -ne 321 -or $v.strict -cne 'FAIL-KNOWN-SKIPS' -or $v.packaging -cne 'HELD') { throw 'C5 result mismatch' }
+        [ordered]@{base=$env:C5_BASE;artifact=16901125476;sha256=$expected;passed=4232;skipped=7;files=321;reexecuted=$false;approval=$false} | ConvertTo-Json | Tee-Object evidence/c5-reused-evidence.json
+    - name: Record unchanged workflow guard's expected refusal (not admission)
+      if: ${{ matrix.component == 'validation-admission' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const file='tests/main/stage-b-synthetic-workflow.test.cjs';
+        const baseline=cp.execFileSync('git',['show',process.env.C5_BASE+':'+file]);
+        assert.deepEqual(fs.readFileSync(file),baseline,'Guard must remain byte-identical');
+        const r=cp.spawnSync(process.execPath,['--test','--test-reporter=tap',file],{encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});
+        const log=(r.stdout||'')+(r.stderr||'');
+        fs.writeFileSync('evidence/workflow-guard.log',log);
+        console.log(log);
+        assert.ifError(r.error);assert.equal(r.signal,null);assert.equal(r.status,1);
+        const lines=log.split(/\r?\n/).map(s=>s.trim());
+        for(const [name,n] of Object.entries({tests:7,pass:3,fail:4,cancelled:0,skipped:0,todo:0}))assert(lines.includes('# '+name+' '+n),'Unexpected TAP total '+name);
+        const outcomes=[...log.matchAll(/^(ok|not ok) (\d+) - (.+)\r?$/gm)].map(m=>({status:m[1],number:Number(m[2]),name:m[3].trim()}));
+        assert.deepEqual(outcomes.map(x=>[x.number,x.status]),[[1,'ok'],[2,'ok'],[3,'ok'],[4,'not ok'],[5,'not ok'],[6,'not ok'],[7,'not ok']]);
+        const segments=log.split(/(?=^not ok \d+ - )/m);
+        for(const [n,msg] of [[4,'Audit required for new or removed workflows'],[5,'Audit required for changed workflow: preview-installed-windows.yml'],[6,'Audit required for changed workflow: preview-installed-windows.yml'],[7,'Audit required for changed workflow: preview-installed-windows.yml']]){
+          const segment=segments.find(s=>s.startsWith('not ok '+n+' - '));
+          assert(segment&&segment.includes(msg),'Unexpected refusal reason for test '+n);
+        }
+        const verdict={status:'EXPECTED-REFUSAL / PACKAGING-HELD',guardByteIdentical:true,childExit:r.status,tests:7,passed:3,expectedRefusals:4,admitted:false,outcomes};
+        fs.writeFileSync('evidence/workflow-guard-verdict.json',JSON.stringify(verdict,null,2)+'\n');
+        console.log(JSON.stringify(verdict));
+        '@
+        $script | node | Tee-Object evidence/workflow-guard-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Expected-refusal verification failed' }
+    - name: Install locked dependencies for synthetic tests only
+      shell: pwsh
+      run: |
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock mismatch' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Collect component tests by exact source file
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $env:STAGE_B_NSIS_SOURCE = (Resolve-Path 'node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js').Path
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const r=JSON.parse(fs.readFileSync('validation/integration/baseline4/component-manifest.json'));
+        const g=r.groups.find(x=>x.id===process.env.COMPONENT);a(g);
+        const git=(...x)=>cp.execFileSync('git',x,{encoding:'utf8'}).trim();
+        const all=[...r.groups.flatMap(x=>x.files),r.guard,r.worker];
+        a.equal(all.length,29);a.equal(new Set(all.map(x=>x.path)).size,29);
+        for(const f of [...all,...r.support])a.equal(git('rev-parse','HEAD:'+f.path),f.blob,f.path);
+        const results=[];
+        function run(f){
+          const child=cp.spawnSync(process.execPath,['--experimental-sqlite','--test','--test-reporter=tap',f.path],{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,windowsHide:true});
+          const log=(child.stdout||'')+(child.stderr||'');
+          const out='evidence/component-'+String(results.length+1).padStart(2,'0')+'.log';
+          fs.writeFileSync(out,log);
+          console.log(f.path+'\n'+log);
+          a.ifError(child.error);a.equal(child.signal,null);a.equal(child.status,0,f.path);
+          const lines=log.split(/\r?\n/).map(x=>x.trim());
+          const ns=lines.filter(x=>/^# tests \d+$/.test(x));a.equal(ns.length,1,f.path);
+          const n=Number(ns[0].slice(8));a.equal(n,f.expectedTests,f.path);
+          for(const [k,v] of Object.entries({pass:n,fail:0,cancelled:0,skipped:0,todo:0}))a.deepEqual(lines.filter(x=>x.startsWith('# '+k+' ')),['# '+k+' '+v],f.path+' '+k);
+          results.push({path:f.path,blob:f.blob,tests:n,passed:n,log:out});
+          fs.writeFileSync('evidence/component-results.json',JSON.stringify(results,null,2)+'\n');
+        }
+        for(const f of g.files)run(f);
+        a.equal(results.reduce((s,x)=>s+x.passed,0),g.expectedTests);
+        fs.writeFileSync('evidence/component-results.json',JSON.stringify(results,null,2)+'\n');
+        const verdict={component:g.id,files:results.length,passed:g.expectedTests,commit:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,approval:false};
+        fs.writeFileSync('evidence/verdict.json',JSON.stringify(verdict,null,2)+'\n');console.log(JSON.stringify(verdict));
+        '@
+        $script | node | Tee-Object evidence/components.log
+        if ($LASTEXITCODE -ne 0) { throw 'Component collection failed' }
+    - name: Isolated synthetic worker boundary tests
+      if: ${{ matrix.component == 'worker-filesystem' }}
+      shell: pwsh
+      run: |
+        node --experimental-sqlite --test --test-reporter=tap tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object evidence/worker-isolated.log
+        if ($LASTEXITCODE -ne 0) { throw 'Worker fixture failed' }
+        $lines = Get-Content evidence/worker-isolated.log
+        foreach ($expected in @('# tests 3','# pass 3','# fail 0','# cancelled 0','# skipped 0','# todo 0')) { if ($lines -cnotcontains $expected) { throw "Unexpected worker inventory: $expected" } }
+    - name: Mandatory real symlink in synthetic backup fixture
+      if: ${{ matrix.component == 'worker-filesystem' }}
+      shell: pwsh
+      run: |
+        npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json --outputFile.json=evidence/symlink.json *>&1 | Tee-Object evidence/symlink.log
+        if ($LASTEXITCODE -ne 0) { throw 'Symlink test failed' }
+        node tests-privileged/assertVitestResult.mjs evidence/symlink.json
+        if ($LASTEXITCODE -ne 0) { throw 'Symlink proof missing' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Unexpected app output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-component-${{ matrix.component }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  s1-synthetic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind W4 successor and collect frozen S1 synthetic suite
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-component-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Wrong source' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $env:B4_PARENT") { throw 'Wrong parent' }
+        $delta = @(git diff --name-status $env:B4_PARENT HEAD)
+        $expected = @("A`t.github/workflows/baseline4-component-reproof-r1.yml","A`tvalidation/integration/baseline4/component-manifest.json","A`tvalidation/integration/baseline4/component-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected delta' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ((git rev-parse 'HEAD^' | ForEach-Object { git rev-parse "$_^{tree}" }).Trim() -cne $env:B4_PARENT_TREE) { throw 'Wrong parent tree' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/component-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.support) { if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw 'Support blob mismatch' } }
+        [ordered]@{commit=$head;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;platform=$env:RUNNER_OS} | ConvertTo-Json | Set-Content evidence/identity.json
+        python -B validation/integration/s1-regression/test-runner.py *>&1 | Tee-Object evidence/runner-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'S1 controls failed' }
+        python -B validation/integration/s1-regression/run-synthetic.py --evidence evidence/s1
+        if ($LASTEXITCODE -ne 0) { throw 'S1 collection failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-component-s1-${{ matrix.os }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+
+  historical-evidence:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify original C6 and W4 archives without claiming new execution
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg=Get-Content -Raw validation/integration/baseline4/component-reproof-register.json | ConvertFrom-Json
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api='https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $records=@()
+        foreach ($source in @($cfg.historicalC6,$cfg.previousW4)) {
+          $run=Invoke-RestMethod -Uri "$api/actions/runs/$($source.run)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $source.commit) { throw 'Historical run identity mismatch' }
+          foreach ($a in $source.artifacts) {
+            $meta=Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+            if ($meta.expired -ne $false -or $meta.name -cne $a.name -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$source.run -or $meta.workflow_run.head_sha -cne $source.commit) { throw 'Artifact metadata mismatch' }
+            $zip=Join-Path $env:RUNNER_TEMP "$($a.id).zip"
+            Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $a.sha256) { throw 'Artifact archive hash mismatch' }
+            $records+=@{id=$a.id;name=$a.name;sha256=$a.sha256;run=$source.run;commit=$source.commit;reexecuted=$false}
+            Remove-Item -LiteralPath $zip
+          }
+        }
+        if ($records.Count -ne 11) { throw 'Missing original archives' }
+        $records | ConvertTo-Json -Depth 5 | Set-Content evidence/historical-archives.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-component-historical
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  evidence-gate:
+    name: Component cumulative evidence gate (not acceptance)
+    needs: [windows-components, s1-synthetic, historical-evidence]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.windows-components.result == 'success' }}
+      with:
+        pattern: b4-component-*
+        path: reports
+        merge-multiple: false
+    - name: Validate component partition and execution evidence
+      shell: bash
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        mkdir -p evidence
+        python - <<'PY'
+        import json,os,pathlib
+        results={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in results.values())
+        cfg=json.load(open('validation/integration/baseline4/component-manifest.json'))
+        verdicts=[]
+        if ok:
+          for g in cfg['groups']:
+            p=pathlib.Path('reports')/('b4-component-'+g['id'])
+            v=json.loads((p/'verdict.json').read_text(encoding='utf-8-sig'))
+            assert v['component']==g['id'] and v['files']==len(g['files']) and v['passed']==g['expectedTests']
+            assert v['commit']==os.environ['GITHUB_SHA'] and v['runId']==os.environ['GITHUB_RUN_ID'] and v['attempt']==os.environ['GITHUB_RUN_ATTEMPT'] and v['approval'] is False
+            actual=json.loads((p/'component-results.json').read_text(encoding='utf-8-sig'))
+            assert [(f['path'],f['blob'],f['passed']) for f in actual]==[(f['path'],f['blob'],f['expectedTests']) for f in g['files']]
+            verdicts.append(v)
+          assert sum(v['files'] for v in verdicts)==27 and sum(v['passed'] for v in verdicts)==127
+          guard=json.loads(pathlib.Path('reports/b4-component-validation-admission/workflow-guard-verdict.json').read_text(encoding='utf-8-sig'))
+          assert guard['passed']==3 and guard['expectedRefusals']==4 and guard['admitted'] is False
+          worker=pathlib.Path('reports/b4-component-worker-filesystem/worker-isolated.log').read_text(encoding='utf-8-sig')
+          assert '# tests 3' in worker and '# pass 3' in worker
+          assert pathlib.Path('reports/b4-component-worker-filesystem/symlink.json').is_file()
+          for osname in ['windows-2022','ubuntu-24.04']:
+            x=json.loads((pathlib.Path('reports')/('b4-component-s1-'+osname)/'identity.json').read_text(encoding='utf-8-sig'))
+            assert x['commit']==os.environ['GITHUB_SHA'] and x['runId']==os.environ['GITHUB_RUN_ID'] and x['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+          historical=json.loads(pathlib.Path('reports/b4-component-historical/historical-archives.json').read_text(encoding='utf-8-sig'))
+          assert len(historical)==11 and all(x['reexecuted'] is False for x in historical)
+        report={'componentReproofPass':ok,'jobs':results,'groups':verdicts,'approval':False,'knownApplicationSkips':7,'expectedAuditRefusals':4,'scope':'collection only; no product qualification'}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        raise SystemExit(0 if ok else 1)
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-component-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

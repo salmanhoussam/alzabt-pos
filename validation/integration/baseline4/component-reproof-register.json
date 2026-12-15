@@ -1,0 +1,117 @@
+{
+  "status": "COMPONENT FRESH REPROOF / BASELINE4 CANDIDATE NOT ACCEPTED",
+  "parent": "9498301e92456f227d2be3e7ae4686370f5b9caa",
+  "parentTree": "ae0fea0f640327bcf3c1ca38e78e42fa0c82d92e",
+  "previousW4": {
+    "run": 49642641115,
+    "commit": "9498301e92456f227d2be3e7ae4686370f5b9caa",
+    "artifacts": [
+      {
+        "id": 16929095385,
+        "name": "b4-w4-timeout-1",
+        "sha256": "d1d5e16ceeed723ff42b6392f94340548a1d7ad00fb99d27879aee1009d9dd0a",
+        "expired": false
+      },
+      {
+        "id": 16929045054,
+        "name": "b4-w4-identity",
+        "sha256": "118f1eb941354162ad7ce9165d12bc9f2272df33a302dc4e869938a4d95eb389",
+        "expired": false
+      },
+      {
+        "id": 16928657136,
+        "name": "b4-w4-service-identity-audit",
+        "sha256": "107ffad01a8446214c16dc08ecbff424057e939eed067fee0ed6f30be477d138",
+        "expired": false
+      },
+      {
+        "id": 16928547467,
+        "name": "b4-w4-product-css",
+        "sha256": "253c87db1394b042c47e196ddfd3e7da98b520b11b3399179a24fb243f412677",
+        "expired": false
+      },
+      {
+        "id": 16928507694,
+        "name": "b4-w4-timeout-3",
+        "sha256": "98395b3506af393122948a467eb6d3be5ad94ca1a882c5b173f32b0bdf36019b",
+        "expired": false
+      },
+      {
+        "id": 16928378120,
+        "name": "b4-w4-gate",
+        "sha256": "61c920ff2f50ee8a2c95235f1d69ea3cfed6667d6a76e6b9f11226f8ab7e7931",
+        "expired": false
+      },
+      {
+        "id": 16928273243,
+        "name": "b4-w4-service-recovery",
+        "sha256": "02de8fa467722a02d271b3692d42595cef5a9325c99cd94e052095669690d1f1",
+        "expired": false
+      },
+      {
+        "id": 16927627838,
+        "name": "b4-w4-service-schema-series",
+        "sha256": "612ab864607e407d86ee1442ea7083e865c974b4d3c1f92d383b96c73444cb1a",
+        "expired": false
+      }
+    ]
+  },
+  "previousM5": {
+    "run": 49632182989,
+    "commit": "902c209cf54e545968f0bd998359ce08395f2c8c",
+    "register": "validation/integration/baseline4/m5-reproof-register.json"
+  },
+  "historicalC6": {
+    "run": 49589041159,
+    "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+    "artifacts": [
+      {
+        "id": 16904786526,
+        "name": "w5-c6-s1-windows-2022-r1",
+        "sha256": "ba7df57718dcea7c3a83d25bca6c3b0c53107e725b1be3ea8628aba619de5068",
+        "expired": false
+      },
+      {
+        "id": 16903181830,
+        "name": "w5-c6-s1-ubuntu-24.04-r1",
+        "sha256": "026d4faf605ac27c3d3f20fef62f45fa45ca1a21404f5a1b03e20cdaecdb98e2",
+        "expired": false
+      },
+      {
+        "id": 16903052296,
+        "name": "w5-c6-components-collection-r1",
+        "sha256": "cb04020025a73c7baaacf54683f18db7e389be641e600421933401ed5e85bbbb",
+        "expired": false
+      }
+    ]
+  },
+  "sourceC5": {
+    "run": 49578230676,
+    "artifact": 16901125476,
+    "digest": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68",
+    "vitest": {
+      "files": 321,
+      "passed": 4232,
+      "skipped": 7
+    },
+    "trialMocked": 3
+  },
+  "scope": "Evidence only. Reexecute exact historical component selection by functional group, workflow guard expected refusals, worker, real symlink and S1 on same candidate. Verify historical C6 archive hashes independently of fresh executions. No application/test changes, product installation, real Electron, signing or release.",
+  "counting": [
+    "Reuse C5 full Vitest only because this successor adds evidence workflow/register and changes no application, dependencies or existing tests.",
+    "Trial mock 3 included in component batch, not an additional unique count.",
+    "S1 Windows identities overlap Linux; platform runs are separate observations.",
+    "Workflow guard 3 passing checks and 4 expected refusals are kept distinct, not seven passed or admission.",
+    "No sum across categories is a coverage metric; retain per-file records."
+  ],
+  "deferred": [
+    "Native backup variant 26, restart variant 22, profile plan PowerShell, other evaluator/containment/phone controls and historical installed phases to collect separately.",
+    "No real Electron, packaging, install, signing, merchant data or qualification. All holds remain."
+  ],
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR Migration remediation separate",
+    "E5/F/G/H not in this collection"
+  ]
+}

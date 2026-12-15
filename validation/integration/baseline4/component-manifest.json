@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "classification": "primary-component-by-file; observations are not additive unique coverage",
+  "source": {
+    "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+    "run": 49589041159,
+    "job": 152700948425,
+    "register": "validation/integration/w5-c6/test-collection-register.json"
+  },
+  "groups": [
+    {
+      "id": "generator-build-capture",
+      "files": [
+        {
+          "path": "scripts/stage-b-generator-capture/build-candidate.test.cjs",
+          "blob": "98e7292a7a14eef7ba0c8b8a5aac4d6a89465b79",
+          "expectedTests": 3
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/capture.test.cjs",
+          "blob": "2f56162064509db1ca6162d95ad23fea6b1f802a",
+          "expectedTests": 7
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/early-access-build.test.cjs",
+          "blob": "8fe9a6e0f90f630dee5741ec68ddca658ac3faec",
+          "expectedTests": 3
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/observe.test.cjs",
+          "blob": "3b4d405f03cf9589a5718a02c946bca3982d0814",
+          "expectedTests": 8
+        }
+      ],
+      "expectedTests": 21
+    },
+    {
+      "id": "early-access-recovery",
+      "files": [
+        {
+          "path": "scripts/stage-b-generator-capture/early-access-policy.test.cjs",
+          "blob": "ddb2ba3db6de95f19b7d111a35cc936586ab651b",
+          "expectedTests": 2
+        },
+        {
+          "path": "tests/main/early-access-ambiguous-restart.test.cjs",
+          "blob": "7e441ae1e8c1d9a1686a75b861317086dc440024",
+          "expectedTests": 8
+        },
+        {
+          "path": "tests/main/early-access-backup-publication.test.cjs",
+          "blob": "31356d3e99107a37fecec101e22559e32764dbce",
+          "expectedTests": 6
+        },
+        {
+          "path": "tests/main/early-access-committed-crash.test.cjs",
+          "blob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "expectedTests": 1
+        },
+        {
+          "path": "tests/main/early-access-config.test.cjs",
+          "blob": "99de5f333d6704fd502e80a9eb87341dc9bea203",
+          "expectedTests": 1
+        },
+        {
+          "path": "tests/main/early-access-full-backup-manifest.test.cjs",
+          "blob": "20a2922aba38d23ef41e864080374429b7b556dc",
+          "expectedTests": 19
+        },
+        {
+          "path": "tests/main/early-access-restart-candidate.test.cjs",
+          "blob": "67071f7bb2e28e92cfd7aecee6b9c68323bbbe81",
+          "expectedTests": 13
+        },
+        {
+          "path": "tests/main/early-access-restore-hold.test.cjs",
+          "blob": "fbdce5921f7ba2ee838418f7875281a26ca19b8c",
+          "expectedTests": 2
+        },
+        {
+          "path": "tests/main/early-access-startup-logging.test.cjs",
+          "blob": "4032649e0f321709484880addc00ae0616a11731",
+          "expectedTests": 2
+        }
+      ],
+      "expectedTests": 54
+    },
+    {
+      "id": "payload-artifact-integrity",
+      "files": [
+        {
+          "path": "scripts/stage-b-generator-capture/payload-inventory.test.cjs",
+          "blob": "eb4a01d15024e3c1cbae3aa6e86f07d313608157",
+          "expectedTests": 3
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/verify-artifact.test.cjs",
+          "blob": "2053759e10fd5ea61e9aa59944c6f24bb8b10f64",
+          "expectedTests": 5
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/verify-chain.test.cjs",
+          "blob": "8159e157457964228a9fe1ca12972114f1d83753",
+          "expectedTests": 5
+        },
+        {
+          "path": "scripts/stage-b-generator-capture/verify-payload-archive.test.cjs",
+          "blob": "a7e5f51971b3c2edb27f1192cf58ac5767f70f27",
+          "expectedTests": 4
+        },
+        {
+          "path": "tests/main/verify-synthetic-asar.test.cjs",
+          "blob": "e0142f839cdfd0f70a60c913d39ccb083557a6f6",
+          "expectedTests": 5
+        }
+      ],
+      "expectedTests": 22
+    },
+    {
+      "id": "trial-installer-boundaries",
+      "files": [
+        {
+          "path": "tests/main/trialBuildCandidate.test.cjs",
+          "blob": "a7eb97a53699fed636db5a2d4ddff51743f49e30",
+          "expectedTests": 3
+        },
+        {
+          "path": "tests/main/trialOwnedPayload.test.cjs",
+          "blob": "1f71fff9589d4bd63f9d07b57df76080107adca9",
+          "expectedTests": 3
+        },
+        {
+          "path": "tests/main/trialSmokeEnv.test.cjs",
+          "blob": "6b9a2c14e9b9726d6450af5dc3e077f24adb719f",
+          "expectedTests": 3
+        },
+        {
+          "path": "tests/main/trialTemplateCandidate.test.cjs",
+          "blob": "0cabda8a9a5ba8e9f34ba384d988f2c4932fbc80",
+          "expectedTests": 4
+        },
+        {
+          "path": "tests/main/trialVerifyInstalled.test.cjs",
+          "blob": "c0908279d537b431ef679ca524451123881cec6e",
+          "expectedTests": 4
+        }
+      ],
+      "expectedTests": 17
+    },
+    {
+      "id": "validation-admission",
+      "files": [
+        {
+          "path": "scripts/stage-b-generator-capture/early-access-lock-drift.test.cjs",
+          "blob": "a40d9cfb75b240c8793e9dae3c92900dc22312e7",
+          "expectedTests": 6
+        },
+        {
+          "path": "tests/main/stage-b-lock-admission.test.cjs",
+          "blob": "47f9e286c9a1673f316fb9e92d2631ef618ddb69",
+          "expectedTests": 5
+        },
+        {
+          "path": "tests/main/stage-b-parent-admission.test.cjs",
+          "blob": "fc6d1b8ac4c108638909b6a2179b103a91ff5896",
+          "expectedTests": 1
+        },
+        {
+          "path": "tests/main/synthetic-validation-config.test.cjs",
+          "blob": "da82adaf97f8920908fc2f528a6cbe66eb3917b8",
+          "expectedTests": 1
+        }
+      ],
+      "expectedTests": 13
+    },
+    {
+      "id": "worker-filesystem",
+      "files": [],
+      "expectedTests": 0
+    }
+  ],
+  "guard": {
+    "path": "tests/main/stage-b-synthetic-workflow.test.cjs",
+    "blob": "27e1d96f109f1b47fc6bb7671bc23a1c708ef7e8",
+    "tests": 7,
+    "passed": 3,
+    "expectedRefusals": 4
+  },
+  "worker": {
+    "path": "tests/main/stage-b-worker-boundary.test.cjs",
+    "blob": "b2cbfeacb6c3ddb2c29795389fb55ae58a7f723e",
+    "expectedTests": 3
+  },
+  "symlink": {
+    "path": "tests-privileged/backupPackageSymlink.test.ts",
+    "blob": "e353f07cbccc9608f8682a16b122ff6f6bd1db75",
+    "scope": "mandatory real file symlink"
+  },
+  "support": [
+    {
+      "path": "tests-privileged/assertVitestResult.mjs",
+      "blob": "92d162083964300ca12cc819c40f12c61cf2a384"
+    },
+    {
+      "path": "tests-privileged/backupPackageSymlink.test.ts",
+      "blob": "e353f07cbccc9608f8682a16b122ff6f6bd1db75"
+    },
+    {
+      "path": "validation/integration/s1-regression/run-synthetic.py",
+      "blob": "52b90aaeb77cef7a4db7048bfd63653176847279"
+    },
+    {
+      "path": "validation/integration/s1-regression/source-sha256.json",
+      "blob": "112aebc3fa847b21fce3a98b192d993f3a2c6f13"
+    },
+    {
+      "path": "validation/integration/s1-regression/test-runner.py",
+      "blob": "994e3df89b0834a8b7851a99f0ec74476280ff92"
+    },
+    {
+      "path": "validation/integration/s1-regression/windows-linux-only-skips.json",
+      "blob": "f78ce7490dec83af5203813c90028bfbb01c6d0a"
+    },
+    {
+      "path": "vitest.privileged.config.mts",
+      "blob": "067de23ea765477d8f59044f58f5cda4bf0ebcee"
+    }
+  ],
+  "s1": {
+    "linux": {
+      "node": 559,
+      "python": 149
+    },
+    "windows": {
+      "node": 394,
+      "python": 130,
+      "platformSkips": 19
+    },
+    "admissionControls": 4
+  },
+  "expectedBatchTests": 127,
+  "expectedBatchFiles": 27
+}
