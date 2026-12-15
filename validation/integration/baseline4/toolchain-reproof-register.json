@@ -1,0 +1,138 @@
+{
+  "status": "TOOLCHAIN REPROOF / BASELINE4 NOT ACCEPTED",
+  "parent": "0a8c1135d71a80f8a6c565ace60d4522528b1923",
+  "parentTree": "73409c89cfd97e1c04cf46075cdde599bbc97c52",
+  "previousEvaluator": {
+    "run": 49651871377,
+    "commit": "0a8c1135d71a80f8a6c565ace60d4522528b1923",
+    "artifacts": [
+      {
+        "id": 16933575052,
+        "name": "b4-control-historical",
+        "sha256": "db65cd0e757174be8dfd7d21aa0bb7d3b6b3e951d69afd8a1023ae22e25402e5",
+        "expired": false
+      },
+      {
+        "id": 16933250543,
+        "name": "b4-control-r2d-recovery",
+        "sha256": "ab174681688205d32bafd744454014709d82173bdbd121033b4623376051fadb",
+        "expired": false
+      },
+      {
+        "id": 16933235440,
+        "name": "b4-control-service-summary",
+        "sha256": "5b336f63dfec0285d51dde3ed56e53c797a5d5e07d6f5d1370791a2bfeae8055",
+        "expired": false
+      },
+      {
+        "id": 16933185348,
+        "name": "b4-control-m5-comparator",
+        "sha256": "5266f6d7bf3c56acb4788e9946657cf592707725958bc45ca6617476a4529c08",
+        "expired": false
+      },
+      {
+        "id": 16932807215,
+        "name": "b4-control-w4-evaluator",
+        "sha256": "e5c12573e588db007eecb8a6feae12914e92c4bc22668a36fb1069f46cf6481f",
+        "expired": false
+      },
+      {
+        "id": 16932261557,
+        "name": "b4-control-report-integrity",
+        "sha256": "c435ddafe77bcf2c9f0b611761701097283cb2db0fa57a74ce0022987a7bed16",
+        "expired": false
+      },
+      {
+        "id": 16932028447,
+        "name": "b4-control-gate",
+        "sha256": "164a052d98332b4e077655fc944155a70e3d6e15a581cbee984ef65610e90d0b",
+        "expired": false
+      },
+      {
+        "id": 16931524984,
+        "name": "b4-control-baseline4-matrix",
+        "sha256": "03041099ffcb06b9b36ca4e2b9b7dd489bf37e119e24ef6067168ac40719b195",
+        "expired": false
+      },
+      {
+        "id": 16930979385,
+        "name": "b4-control-experiment-evaluator",
+        "sha256": "3c6352aef683e7c8397249456057c29164b49eec9b521171affb8e57ade7cdda",
+        "expired": false
+      }
+    ]
+  },
+  "historicalToolchain": [
+    {
+      "run": 49560951034,
+      "commit": "7aa3c2ad59aab218f34cfe610095b5a326520edc",
+      "workflow": ".github/workflows/w5-c12-toolchain-r3.yml",
+      "artifacts": [
+        {
+          "id": 16890570225,
+          "name": "w5-c2-dependencies-evidence",
+          "sha256": "f12eb1f6c197c2d36b73d7ea785e36c8ed91459f57f2b79fae69b30d0350f7ac",
+          "expired": false
+        },
+        {
+          "id": 16890556269,
+          "name": "w5-c1-environment-evidence",
+          "sha256": "49ceac29c6b1ebfa635afc0545f2e1b1a30bb8bcb7e2c6ea49a8f86427ce0af4",
+          "expired": false
+        }
+      ]
+    },
+    {
+      "run": 49564540884,
+      "commit": "db1b34802ce9e78247f0de25324cb48aacf34b1d",
+      "workflow": ".github/workflows/w5-c3-nsis-toolchain-r1.yml",
+      "artifacts": [
+        {
+          "id": 16892462819,
+          "name": "w5-c3-nsis-toolchain-evidence",
+          "sha256": "59b5aabd2d8a8ea59efb2cea83d52a96104b53d81f831b4f5f46b1c9736076d2",
+          "expired": false
+        }
+      ]
+    },
+    {
+      "run": 49592949323,
+      "commit": "de5a0a1fdab641bf2335970cde36c28c06e57660",
+      "workflow": ".github/workflows/w5-c4-toolchain-source-r1.yml",
+      "artifacts": [
+        {
+          "id": 16904818377,
+          "name": "w5-c4-toolchain-source-evidence-r1",
+          "sha256": "a50353022b08851833e16d21942ce39ff8dd99a1507f701af9bdaa4ef23df2b5",
+          "expired": false
+        }
+      ]
+    }
+  ],
+  "packageDelta": {
+    "field": "build.directories.output",
+    "historicalC1C3": "release",
+    "current": "release/standard",
+    "otherJsonFieldsUnchanged": true,
+    "disposition": "fresh probe; no historical package.json identity claim"
+  },
+  "limits": [
+    "No independent approval; no npm ci, electron-builder, NSIS, Electron, installer, signing or data access.",
+    "The npm package hashes are lock references, not independent provenance.",
+    "Embedded Electron checksum is a candidate pin; if absent report NOT AVAILABLE, not verified. No Electron binary download in this run.",
+    "Source observation is not proof of which secondary inputs the actual builder selects."
+  ],
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR remediation separate",
+    "independent extractor admission pending",
+    "actual builder selection, Electron runtime and installer not verified here"
+  ],
+  "pending": [
+    "Application build",
+    "Payload",
+    "Unified evidence matrix",
+    "E5/F/G/H"
+  ]
+}

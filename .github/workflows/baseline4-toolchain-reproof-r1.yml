@@ -1,0 +1,518 @@
+# Fresh W5 C1-C4 probes on current evidence candidate.
+name: Baseline4 toolchain reproof R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-toolchain-reproof-r1-20261215]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  B4_PARENT: 0a8c1135d71a80f8a6c565ace60d4522528b1923
+  B4_PARENT_TREE: 73409c89cfd97e1c04cf46075cdde599bbc97c52
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  c1-environment:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact candidate and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-toolchain-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-toolchain-reproof-r1.yml","A`tvalidation/integration/baseline4/toolchain-manifest.json","A`tvalidation/integration/baseline4/toolchain-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/toolchain-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Record OS Node npm and static approved lock inventory
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $node = (node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $node -cne 'v22.23.4') { throw 'Node mismatch' }
+        $npm = (npm.cmd --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or !$npm) { throw 'npm version unavailable' }
+        $os = Get-CimInstance Win32_OperatingSystem
+        [ordered]@{node=$node;npm=$npm;os=$os.Caption;osVersion=$os.Version;build=$os.BuildNumber;image=$env:ImageVersion;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Tee-Object evidence/environment.json
+        node -e "const a=require('node:assert/strict');a.equal(process.platform,'win32');a.equal(process.arch,'x64');console.log(JSON.stringify(process.versions))" | Tee-Object evidence/node-runtime.json
+        if ($LASTEXITCODE -ne 0) { throw 'Runtime mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-admission.json
+        if ($LASTEXITCODE -ne 0) { throw 'Static lock admission failed' }
+        $lock = Get-Content -Raw evidence/lock-admission.json | ConvertFrom-Json
+        if ($lock.packages -ne 402 -or @($lock.installScripts).Count -ne 4) { throw 'Unexpected lock inventory' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-c1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  c2-dependencies:
+    needs: c1-environment
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact candidate and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-toolchain-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-toolchain-reproof-r1.yml","A`tvalidation/integration/baseline4/toolchain-manifest.json","A`tvalidation/integration/baseline4/toolchain-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/toolchain-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Install exact locked dependencies
+      id: locked-deps
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4') { throw 'Node mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Post-install lock admission failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - name: Verify installed package versions and actual Node SQLite transaction
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+        const expected={'electron':'44.10.0','electron-builder':'26.15.3','app-builder-lib':'26.15.3','better-sqlite3':'13.0.3','@electron/rebuild':'4.2.0','typescript':'5.9.3','vite':'8.3.2','vitest':'5.0.3'};
+        const packages={};
+        for(const [name,version] of Object.entries(expected)){
+          const p=JSON.parse(fs.readFileSync(path.join('node_modules',name,'package.json'),'utf8'));
+          assert.equal(p.version,version,name);packages[name]=p.version;
+        }
+        assert.equal(process.platform,'win32');assert.equal(process.arch,'x64');assert.equal(process.version,'v22.23.4');
+        // v13.0.3 lib/binding.js selects prebuilds/win32-x64.node on this host.
+        // Require the default path; do not override nativeBinding or alter the loader.
+        const packageRoot=fs.realpathSync(path.resolve('node_modules/better-sqlite3'));
+        const expectedNative=fs.realpathSync(path.join(packageRoot,'prebuilds','win32-x64.node'));
+        const rel=path.relative(packageRoot,expectedNative);
+        assert.equal(rel.split(path.sep).join('/'),'prebuilds/win32-x64.node');
+        const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+        const nativeSha256=hash(expectedNative);
+        const nativeCache=()=>Object.keys(require.cache).filter(p=>p.toLowerCase().endsWith('.node')).map(p=>fs.realpathSync(p));
+        assert(!nativeCache().includes(expectedNative),'Native unexpectedly loaded before default DB open');
+        const DB=require('better-sqlite3'), db=new DB(':memory:');
+        let sqlite;
+        try{
+          db.exec('CREATE TABLE proof (id INTEGER PRIMARY KEY, minor INTEGER NOT NULL)');
+          db.transaction(()=>db.prepare('INSERT INTO proof VALUES (?,?)').run(1,500))();
+          assert.equal(db.prepare('SELECT minor FROM proof WHERE id=1').pluck().get(),500);
+          assert.throws(()=>db.transaction(()=>{db.prepare('INSERT INTO proof VALUES (?,?)').run(2,100);throw Error('synthetic rollback');})(),/synthetic rollback/);
+          assert.equal(db.prepare('SELECT count(*) FROM proof').pluck().get(),1);
+          assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
+          sqlite=db.prepare('SELECT sqlite_version()').pluck().get();
+          const cache=nativeCache();
+          const native=cache.filter(p=>{const r=path.relative(packageRoot,p);return r&&!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep);});
+          console.error('Observed native cache: '+JSON.stringify(cache));
+          assert.deepEqual(native,[expectedNative],'Default SQLite binding must be the admitted Windows x64 prebuild');
+          assert.equal(hash(expectedNative),nativeSha256,'Native bytes changed during SQL probe');
+          const reported=process.report.getReport().sharedObjects.filter(p=>p.toLowerCase().endsWith('.node'));
+          console.log(JSON.stringify({scope:'NODE runtime only; no Electron ABI claim',packages,runtime:process.versions,platform:process.platform,arch:process.arch,sqlite,nativeFile:path.relative(process.cwd(),expectedNative),nativeSha256,loadEvidence:'default DB open and actual native require cache',diagnosticReportNativeObjects:reported,transaction:'pass',rollback:'pass',integrity:'ok'},null,2));
+        }finally{db.close();}
+        '@
+        $script | node | Tee-Object evidence/native-node.json
+        if ($LASTEXITCODE -ne 0) { throw 'Native SQLite Node probe failed' }
+    - name: Mandatory real file symlink test without privilege changes
+      if: ${{ always() && steps.locked-deps.outcome == 'success' && !cancelled() }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $report = Join-Path $PWD 'evidence/symlink.json'
+        npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/symlink.log
+        if ($LASTEXITCODE -ne 0) { throw 'Real symlink test failed; no fallback or skip' }
+        node tests-privileged/assertVitestResult.mjs $report | Tee-Object evidence/symlink-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Required symlink assertion not proved' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-c2
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  c3-nsis-extractor:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact candidate and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-toolchain-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-toolchain-reproof-r1.yml","A`tvalidation/integration/baseline4/toolchain-manifest.json","A`tvalidation/integration/baseline4/toolchain-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/toolchain-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - name: Inventory hosted extractor and verify pinned historical NSIS bundle
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $toolRoot = Join-Path $env:RUNNER_TEMP 'w5-c3-nsis-toolchain'
+        if (Test-Path -LiteralPath $toolRoot) { throw 'Fresh tool directory required' }
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+        $dll = Join-Path (Split-Path -Parent $sevenZip) '7z.dll'
+        foreach ($file in @($sevenZip,$dll)) {
+          if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing hosted extractor file: $file" }
+        }
+        $exeHash = (Get-FileHash -LiteralPath $sevenZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $dllHash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+        [ordered]@{source='hosted image; observed hashes, not independently approved pins';version=(Get-Item -LiteralPath $sevenZip).VersionInfo.FileVersion;exeSha256=$exeHash;dllSha256=$dllHash;image=$env:ImageVersion} | ConvertTo-Json | Tee-Object evidence/extractor-observation.json
+        & $sevenZip i | Tee-Object evidence/extractor-info.log
+        if ($LASTEXITCODE -ne 0) { throw 'Extractor info failed' }
+        $archive = Join-Path $toolRoot 'nsis-3.0.4.1.7z'
+        $url = 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z'
+        $pin = '9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa'
+        Invoke-WebRequest -Uri $url -OutFile $archive
+        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($archiveHash -cne $pin) { throw 'Historical reviewed NSIS archive hash mismatch' }
+        & $sevenZip t $archive | Tee-Object evidence/archive-test.log
+        if ($LASTEXITCODE -ne 0) { throw 'Archive integrity test failed' }
+        $extracted = Join-Path $toolRoot 'extracted'
+        & $sevenZip x -y "-o$extracted" $archive | Tee-Object evidence/extract.log
+        if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+        if ((Get-FileHash -LiteralPath $sevenZip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $exeHash -or (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $dllHash) { throw 'Extractor changed' }
+        $makensis = Join-Path $extracted 'Bin/makensis.exe'
+        if (!(Test-Path -LiteralPath $makensis -PathType Leaf)) { throw 'Compiler missing' }
+        $compilerHash = (Get-FileHash -LiteralPath $makensis -Algorithm SHA256).Hash.ToLowerInvariant()
+        $version = (& $makensis /VERSION | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne 'v3.04') { throw "Unexpected compiler version: $version" }
+        if ((Get-FileHash -LiteralPath $makensis -Algorithm SHA256).Hash.ToLowerInvariant() -cne $compilerHash) { throw 'Compiler changed' }
+        [ordered]@{scope='historical standalone toolchain probe only';sourceCommit='31ccaecd0bc0a9cb0ab67323205055867129d975';archiveUrl=$url;archiveSha256=$archiveHash;compilerVersion=$version;compilerSha256=$compilerHash;extractorExeSha256=$exeHash;extractorDllSha256=$dllHash;electronBuilderSelectedCompiler='NOT VERIFIED';independentExtractorAdmission='PENDING';compiledInstaller=$false;ranElectron=$false} | ConvertTo-Json | Tee-Object evidence/nsis-verdict.json
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-c3
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  c4-toolchain-source:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact candidate and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-toolchain-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'C5 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-toolchain-reproof-r1.yml","A`tvalidation/integration/baseline4/toolchain-manifest.json","A`tvalidation/integration/baseline4/toolchain-reproof-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/toolchain-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify locked packaging tool archives and collect secondary input source
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-observation.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock drift check failed' }
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import crypto from 'node:crypto';
+        import {execFileSync} from 'node:child_process';
+        const r=JSON.parse(fs.readFileSync('validation/integration/baseline4/toolchain-manifest.json','utf8'));
+        const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+        assert.equal(r.base,process.env.B4_PARENT);
+        assert.equal(r.packages.length,9);
+        const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'w5-toolchain-source-'));
+        const records=[];
+        const wanted=/^package\/(?:package\.json|install\.js|checksums\.json|SHASUMS256\.txt|(?:out|dist|lib)\/(?:.*\/)?(?:NsisTarget|nsisUtil|binDownload|electronDownload|electronVersion|ElectronFramework|electronGet|artifact-utils|checksum|index|rebuild|builderExecutable|appBuilder|AppBuilder|archive|7za|7zip)\.(?:js|cjs|mjs))$/i;
+        for(const [i,p] of r.packages.entries()){
+          const l=lock.packages[p.key];
+          for(const f of ['version','resolved','integrity'])assert.equal(l[f],p[f],p.key+' '+f);
+          const url=new URL(p.resolved);
+          assert.equal(url.origin,'https://registry.npmjs.org');
+          assert.match(url.pathname,/\.tgz$/);
+          const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(90000)});
+          assert.equal(res.status,200,p.key);
+          const bytes=Buffer.from(await res.arrayBuffer());
+          assert(bytes.length>0&&bytes.length<64*1024*1024,p.key+' archive size');
+          assert.equal('sha512-'+crypto.createHash('sha512').update(bytes).digest('base64'),p.integrity,p.key+' archive integrity');
+          const id=String(i+1).padStart(2,'0'),archive=path.join(root,id+'.tgz');
+          fs.writeFileSync(archive,bytes,{flag:'wx'});
+          const list=execFileSync('tar.exe',['-tf',archive],{encoding:'utf8',maxBuffer:16*1024*1024}).split(/\r?\n/).filter(Boolean);
+          fs.writeFileSync('evidence/'+id+'-members.txt',list.join('\n')+'\n');
+          const selected=list.filter(x=>wanted.test(x));
+          assert(selected.includes('package/package.json'),p.key);
+          const sources=[];
+          for(const [j,m] of selected.entries()){
+            assert.equal(list.filter(x=>x===m).length,1,'duplicate selected member');
+            const content=execFileSync('tar.exe',['-xOf',archive,m],{maxBuffer:8*1024*1024});
+            const file='evidence/'+id+'-'+String(j+1).padStart(2,'0')+'-'+path.posix.basename(m);
+            fs.writeFileSync(file,content,{flag:'wx'});
+            sources.push({member:m,file,bytes:content.length,sha256:crypto.createHash('sha256').update(content).digest('hex')});
+            if(m==='package/package.json'){
+              const meta=JSON.parse(content.toString('utf8'));
+              assert.equal(meta.version,p.version,p.key);
+              assert.equal(meta.name,p.key.split('/node_modules/').at(-1).replace(/^node_modules\//,''),p.key);
+            }
+          }
+          records.push({...p,archiveSha256:crypto.createHash('sha256').update(bytes).digest('hex'),members:list.length,sources});
+          fs.writeFileSync('evidence/toolchain-source-inventory.json',JSON.stringify(records,null,2)+'\n');
+        }
+        assert.equal(records.length,9);
+        const by=k=>records.find(x=>x.key===k);
+        const src=(k,m)=>by(k).sources.find(x=>x.member===m);
+        assert(src('node_modules/app-builder-lib','package/out/targets/nsis/NsisTarget.js'),'NSIS selection source missing');
+        assert(src('node_modules/electron','package/install.js'),'Electron install source missing');
+        const secondary=[];
+        for(const p of records)for(const f of p.sources){
+          if(!/\.(js|cjs|mjs)$/.test(f.member))continue;
+          const lines=fs.readFileSync(f.file,'utf8').split(/\r?\n/).map((text,i)=>({line:i+1,text})).filter(x=>/downloadArtifact|downloadElectron|SHASUMS|checksums|nsis-3\.|NSIS_PATH|ELECTRON_MIRROR|ELECTRON_OVERRIDE_DIST_PATH|7zip|7za|app-builder|winCodeSign|binaryMirror|checksum|customDir/i.test(x.text));
+          if(lines.length)secondary.push({package:p.key,member:f.member,lines});
+        }
+        fs.writeFileSync('evidence/secondary-input-source-lines.json',JSON.stringify(secondary,null,2)+'\n');
+        const c=src('node_modules/electron','package/checksums.json');
+        const filename='electron-v'+by('node_modules/electron').version+'-win32-x64.zip';
+        let embedded=null;
+        if(c){const obj=JSON.parse(fs.readFileSync(c.file,'utf8'));const value=obj[filename];if(typeof value==='string'&&/^[a-f0-9]{64}$/i.test(value))embedded=value.toLowerCase();}
+        const report={status:'LOCKED-SOURCE-COLLECTED / NO ADMISSION',verifiedNpmTarballs:records.length,secondarySourceFiles:secondary.length,electronZip:{filename,embeddedSha256:embedded,downloaded:false,verified:false},actualBuilderSelection:'NOT RUN',electronRuntime:'NOT RUN',installer:'NOT BUILT',approval:false};
+        fs.writeFileSync('evidence/toolchain-verdict.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
+        '@
+        $script | node --input-type=module | Tee-Object evidence/toolchain-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Toolchain source verification failed' }
+        foreach ($p in @('dist','release','node_modules')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-c4
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  historical:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify preceding and historical archive hashes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg=Get-Content -Raw validation/integration/baseline4/toolchain-reproof-register.json | ConvertFrom-Json
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api='https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $records=@()
+        foreach ($source in (@($cfg.previousEvaluator)+@($cfg.historicalToolchain))) {
+          $run=Invoke-RestMethod -Uri "$api/actions/runs/$($source.run)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $source.commit) { throw 'Run mismatch' }
+          foreach ($a in $source.artifacts) {
+            $meta=Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+            if ($meta.expired -ne $false -or $meta.name -cne $a.name -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$source.run -or $meta.workflow_run.head_sha -cne $source.commit) { throw 'Metadata mismatch' }
+            $zip=Join-Path $env:RUNNER_TEMP "$($a.id).zip"
+            Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $a.sha256) { throw 'Archive mismatch' }
+            $records+=@{id=$a.id;name=$a.name;sha256=$a.sha256;run=$source.run;commit=$source.commit;reexecuted=$false}
+            Remove-Item -LiteralPath $zip
+          }
+        }
+        if ($records.Count -ne 13) { throw 'Archive inventory mismatch' }
+        $records | ConvertTo-Json -Depth 5 | Set-Content evidence/historical.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-historical
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  evidence-gate:
+    name: Toolchain cumulative evidence gate (not acceptance)
+    needs: [c1-environment, c2-dependencies, c3-nsis-extractor, c4-toolchain-source, historical]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.c1-environment.result == 'success' && needs.c2-dependencies.result == 'success' && needs.c3-nsis-extractor.result == 'success' && needs.c4-toolchain-source.result == 'success' && needs.historical.result == 'success' }}
+      with:
+        pattern: b4-toolchain-*
+        path: reports
+        merge-multiple: false
+    - name: Validate C1-C4 observations without extending scope
+      shell: bash
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        mkdir -p evidence
+        python - <<'PY'
+        import json,os,pathlib
+        results={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in results.values())
+        cfg=json.load(open('validation/integration/baseline4/toolchain-manifest.json'))
+        observations={}
+        def read(lane,name):
+          return json.loads((pathlib.Path('reports')/('b4-toolchain-'+lane)/name).read_text(encoding='utf-8-sig'))
+        if ok:
+          for lane in ['c1','c2','c3','c4']:
+            i=read(lane,'identity.json')
+            assert i['commit']==os.environ['GITHUB_SHA'] and i['runId']==os.environ['GITHUB_RUN_ID'] and i['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+            assert i['parent']==cfg['base'] and i['parentTree']==cfg['tree'] and i['lockSha256']=='03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+          c1=read('c1','environment.json')
+          lock=read('c1','lock-admission.json')
+          assert c1['node']=='v22.23.4' and lock['packages']==402 and len(lock['installScripts'])==4
+          c2=read('c2','native-node.json')
+          assert c2['transaction']=='pass' and c2['rollback']=='pass' and c2['integrity']=='ok' and c2['platform']=='win32' and c2['arch']=='x64'
+          assert 'Mandatory real file-symlink test executed and passed' in pathlib.Path('reports/b4-toolchain-c2/symlink-verdict.log').read_text(encoding='utf-8-sig')
+          c3=read('c3','nsis-verdict.json')
+          assert c3['archiveSha256']=='9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa' and c3['compilerVersion']=='v3.04'
+          assert c3['electronBuilderSelectedCompiler']=='NOT VERIFIED' and c3['independentExtractorAdmission']=='PENDING' and c3['compiledInstaller'] is False and c3['ranElectron'] is False
+          c4=read('c4','toolchain-verdict.json')
+          assert c4['verifiedNpmTarballs']==9 and c4['approval'] is False and c4['actualBuilderSelection']=='NOT RUN' and c4['electronRuntime']=='NOT RUN' and c4['installer']=='NOT BUILT'
+          assert c4['electronZip']['downloaded'] is False and c4['electronZip']['verified'] is False
+          hist=read('historical','historical.json')
+          assert len(hist)==13 and all(x['reexecuted'] is False for x in hist)
+          observations={'c1':c1,'lockPackages':lock['packages'],'c2':c2,'symlink':'PASS','c3':c3,'c4':c4,'historicalArchives':len(hist)}
+        report={'collectionPass':ok,'jobs':results,'observations':observations,'approval':False,'knownApplicationSkips':7,'expectedAuditRefusals':4,'pending':['Application build','Payload','Unified evidence matrix','Electron runtime and installer qualification']}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        raise SystemExit(0 if ok else 1)
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-toolchain-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
