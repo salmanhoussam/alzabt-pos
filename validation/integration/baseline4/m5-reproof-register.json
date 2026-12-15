@@ -1,0 +1,53 @@
+{
+  "status": "M5 AND DATABASE FRESH REPROOF / BASELINE4 CANDIDATE NOT ACCEPTED",
+  "parent": "c93f4b57adceb7acaa577637fe4dccedb4f12f73",
+  "parentTree": "42c62bcd36672d09da07bf145a6b9a1ecabbd27f",
+  "previousMatrix": {
+    "run": 49617778001,
+    "commit": "c93f4b57adceb7acaa577637fe4dccedb4f12f73",
+    "jobs": 26,
+    "artifacts": 26
+  },
+  "historicalM5": {
+    "run": 49547296581,
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+    "workflowBlob": "3cd0751105016b619439dd64fd5154f946b3a55f"
+  },
+  "lanes": [
+    "pure-schema",
+    "mutation",
+    "series-sqlite",
+    "collection-race",
+    "paired-baseline",
+    "scanner-evidence",
+    "database-integrity",
+    "current-regression",
+    "regression-comparison"
+  ],
+  "method": "Preserve old M5 commands, pinned input checks, expected counts, negative controls and same-run paired comparison; rerun on exact candidate with only two evidence files added. Five interchangeable M5 jobs use a matrix; scanner and database retain original distinct jobs. Current full Vitest report is fresh in this run, checked against known 4232 passed/7 skipped and exact W4 projection. No application test files modified. Distinct historical and current observations not additive unique tests.",
+  "expected": {
+    "suites": 321,
+    "passed": 4232,
+    "skipped": 7,
+    "failed": 0,
+    "pure": 146,
+    "series": 115,
+    "schema": 150,
+    "mutants": 33,
+    "database": 532
+  },
+  "open": [
+    "M5 P2-8/P2-9/P2-10 historical map not hosted; five N3-R2 source logs unavailable",
+    "Native Electron runtime and installer not qualified",
+    "Seven known skips, four prior workflow audit refusals remain",
+    "W4 dedicated reproof follows M5; E5/F/G/H pending",
+    "No approval or final baseline freeze"
+  ],
+  "revisionR2": {
+    "failedRun": 49631648614,
+    "failedJob": 152854085280,
+    "failedCommit": "f0d1c205568b6c57ef4af502f8615938b49122fb",
+    "cause": "Generated identity PowerShell inventory regex lost the end anchor and closing single quote. ParserError occurred before test execution; all M5 and database lanes skipped.",
+    "fix": "Restore exact original anchored regex \\.test\\.ts$ and closing single quote using literal replacement callback; only branch, workflow path, display revision and register differ. Preserve every M5 and database check and gate."
+  }
+}
