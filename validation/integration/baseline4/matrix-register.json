@@ -1,0 +1,111 @@
+{
+  "status": "BASELINE4 MATRIX EXPERIMENT / NOT ACCEPTED",
+  "parent": "933efccb5090e89652be8a8fb30324941bb0a756",
+  "parentTree": "5fa2ee2756bb65bfe9c51a17d429bbce82d9c3c5",
+  "refs": {
+    "run": 49608748766,
+    "commit": "933efccb5090e89652be8a8fb30324941bb0a756",
+    "regression": {
+      "id": 16914141957,
+      "sha256": "6e19cfd9ee991f241762353079cb6fc85ce633b06be63b01497be31954290b21"
+    },
+    "collection": {
+      "id": 16912372141,
+      "sha256": "2aef9739321e00628f771087eec7c56b67980f7593968c423555677fed5817f1"
+    }
+  },
+  "services": [
+    "ocr",
+    "recovery",
+    "installer-boundaries",
+    "demo-preview",
+    "mobile",
+    "schema-series",
+    "customers-ledger",
+    "catalog-inventory",
+    "sales-invoices",
+    "identity-audit",
+    "currency-reporting",
+    "shared-ui",
+    "service-journeys"
+  ],
+  "modes": [
+    "new",
+    "existing",
+    "demo"
+  ],
+  "platforms": [
+    "windows-2022",
+    "ubuntu-24.04"
+  ],
+  "historicalEvidenceLanes": {
+    "w4": [
+      16885620804,
+      16885471386,
+      16884889525,
+      16884467132,
+      16884370278,
+      16884287286,
+      16884259626,
+      16883341391,
+      16883204617,
+      16883193105,
+      16882738215,
+      16882723297,
+      16882713266,
+      16882708519,
+      16882667694,
+      16882623204,
+      16882603452,
+      16882578024,
+      16882403021,
+      16882318321,
+      16882139092,
+      16881579412
+    ],
+    "components": [
+      16904786526,
+      16903181830,
+      16903052296
+    ],
+    "toolchain": [
+      16890570225,
+      16890556269,
+      16892462819,
+      16904818377
+    ],
+    "build": [
+      16901330336,
+      16901125476,
+      16893890059,
+      16893455588,
+      16892954253,
+      16893873276,
+      16896255836,
+      16897545807,
+      16896238694,
+      16897887433
+    ],
+    "payload": [
+      16906204997,
+      16906754561,
+      16909870685,
+      16909780774,
+      16912155677
+    ]
+  },
+  "expect": {
+    "suites": 321,
+    "passed": 4232,
+    "skipped": 7,
+    "failed": 0
+  },
+  "open": [
+    "7 known application skips; strict qualification remains red",
+    "4 historical workflow-audit refusals; no admission",
+    "Independent review of Standard experimental payload",
+    "E5 VM runtime, F installer, G verification, H cumulative validation",
+    "No reproof of M5/component/Windows recovery in this run; original evidence carried as historical with explicit provenance"
+  ],
+  "newControlScope": "Matrix reporting controls only, not new application behavior tests. New W5 Trial-held suite assigned to Installer Boundaries; existing W5 package checks exposed by evidence lanes."
+}

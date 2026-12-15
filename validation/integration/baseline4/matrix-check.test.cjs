@@ -1,0 +1,13 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict');
+const {partition,identity,strictParity,equalSet}=require('./matrix-check.cjs');
+const old=require('../services/manifest-w4.json'),m=require('./service-manifest.json'),cfg=require('./matrix-register.json');
+const files=m.groups.flatMap(g=>g.files),copy=x=>JSON.parse(JSON.stringify(x));
+test('exact legacy service order and additive Trial held suite',()=>partition(m,old,files));
+test('removed suite rejected',()=>a.throws(()=>partition(m,old,files.slice(1))));
+test('duplicated mapped suite rejected',()=>a.throws(()=>equalSet([...files,files[0]],files)));
+test('service reassignment rejected',()=>{const x=copy(m);x.groups[0].files.push(x.groups[1].files.pop());a.throws(()=>partition(x,old,files));});
+test('foreign commit artifact rejected',()=>{const i={commit:'a',tree:'b',runId:'1',attempt:'1',node:'v22',service:'ocr'};a.throws(()=>identity({...i,commit:'c'},i,'ocr'));});
+test('prior attempt artifact rejected',()=>{const i={commit:'a',tree:'b',runId:'1',attempt:'1',node:'v22',service:'ocr'};a.throws(()=>identity({...i,attempt:'2'},i,'ocr'));});
+test('resolved or silently removed known skip rejected',()=>{const r={pass:true,missing:[],changed:[],newNonpassing:[],added:[],resolved:[{}],unresolved:Array(7),current:{suites:321,counts:{passed:4232,failed:0,skipped:7,pending:0,todo:0}}};a.throws(()=>strictParity(r,cfg.expect));});
+test('unchanged strict-red inventory permitted as experiment only',()=>{const r={pass:true,missing:[],changed:[],newNonpassing:[],added:[],resolved:[],unresolved:Array(7),current:{suites:321,counts:{passed:4232,failed:0,skipped:7,pending:0,todo:0}}};strictParity(r,cfg.expect);});

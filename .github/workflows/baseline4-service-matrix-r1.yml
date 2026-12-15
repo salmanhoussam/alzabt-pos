@@ -1,0 +1,364 @@
+# Candidate panel only. Existing frozen workflows and guards untouched.
+name: Baseline4 service matrix experiment R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-service-matrix-r1-20261215]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  B4_PARENT: 933efccb5090e89652be8a8fb30324941bb0a756
+  B4_PARENT_TREE: 5fa2ee2756bb65bfe9c51a17d429bbce82d9c3c5
+  NODE_VERSION: '22.23.4'
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  identity:
+    name: Identity and matrix controls
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Validate exact delta and 321-file partition
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-service-matrix-r1-20261215' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_EVENT_NAME -cne 'push') { throw 'Wrong scope' }
+        $head = (git rev-parse HEAD).Trim()
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA -or $parent -cne $env:B4_PARENT -or (git rev-parse "$parent^{tree}").Trim() -cne $env:B4_PARENT_TREE) { throw 'Source identity mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @(
+          "A`t.github/workflows/baseline4-service-matrix-r1.yml",
+          "A`tvalidation/integration/baseline4/MATRIX-PLAN.md",
+          "A`tvalidation/integration/baseline4/matrix-check.cjs",
+          "A`tvalidation/integration/baseline4/matrix-check.test.cjs",
+          "A`tvalidation/integration/baseline4/matrix-register.json",
+          "A`tvalidation/integration/baseline4/service-manifest.json"
+        )
+        if (($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected candidate delta' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        node validation/integration/baseline4/matrix-check.cjs inventory evidence/expected-files.txt | Tee-Object evidence/service-inventory.json
+        if ($LASTEXITCODE -ne 0) { throw 'Partition failed' }
+        node --test validation/integration/baseline4/matrix-check.test.cjs | Tee-Object evidence/matrix-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'Matrix controls failed' }
+        [ordered]@{commit=$head;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-identity
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  services:
+    name: Service (${{ matrix.service }})
+    needs: identity
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        service: [ocr, recovery, installer-boundaries, demo-preview, mobile, schema-series, customers-ledger, catalog-inventory, sales-invoices, identity-audit, currency-reporting, shared-ui, service-journeys]
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      SERVICE: ${{ matrix.service }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Execute service with original Vitest config
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source identity' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        $m = Get-Content -Raw validation/integration/baseline4/service-manifest.json | ConvertFrom-Json
+        $groups = @($m.groups | Where-Object id -CEQ $env:SERVICE)
+        if ($groups.Count -ne 1) { throw 'Unknown service' }
+        $files = @($groups[0].files)
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version);service=$env:SERVICE} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx.cmd --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $rc = $LASTEXITCODE
+        $rc | Set-Content evidence/exit.txt
+        if ($rc -ne 0) { throw 'Service tests failed' }
+        $script = @'
+        const fs=require('node:fs'),a=require('node:assert/strict');
+        const {summarize,markdown}=require('./validation/integration/services/summarize.cjs');
+        const m=require('./validation/integration/baseline4/service-manifest.json');
+        const g=m.groups.find(g=>g.id===process.env.SERVICE);
+        const r=summarize(JSON.parse(fs.readFileSync('evidence/full.json','utf8')),g.files.join('\n'),{...m,groups:[g]});
+        a.equal(r.counts.failed,0);a.equal(r.counts.pending,0);a.equal(r.counts.todo,0);
+        fs.writeFileSync('evidence/service-report.json',JSON.stringify(r,null,2));
+        fs.writeFileSync('evidence/service-report.md',markdown(r));fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,markdown(r));
+        '@
+        $script | node
+        if ($LASTEXITCODE -ne 0) { throw 'Service report failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-service-${{ matrix.service }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  shop-modes:
+    name: Shop mode (${{ matrix.mode }})
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [new, existing, demo]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      LANE: ${{ matrix.mode }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run selected synthetic service tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $sets = Get-Content -Raw 'validation/integration/experiment-04d2/selection.json' | ConvertFrom-Json -AsHashtable
+        $files = @($sets[$env:LANE])
+        if ($files.Count -eq 0 -or @($files | Sort-Object -Unique).Count -ne $files.Count) { throw 'Invalid test selection' }
+        foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing selected test' } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run @files --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Selected tests failed' }
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Strict selected report failed' }
+        "Experiment synthetic selection: $env:LANE; $($files.Count) files. Not installed E2E." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-mode-${{ matrix.mode }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  s1-synthetic:
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run frozen synthetic subset
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source identity' }
+        $evidence = Join-Path $env:RUNNER_TEMP 's1-synthetic'
+        python -B validation/integration/s1-regression/test-runner.py
+        if ($LASTEXITCODE -ne 0) { throw 'S1 admission controls failed' }
+        python -B validation/integration/s1-regression/run-synthetic.py --evidence $evidence
+        if ($LASTEXITCODE -ne 0) { throw 'S1 synthetic regression failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-s1-${{ matrix.os }}
+        path: ${{ runner.temp }}/s1-synthetic
+        if-no-files-found: error
+        retention-days: 90
+  historical-evidence:
+    name: Reused evidence (${{ matrix.lane }})
+    needs: identity
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        lane: [w4, components, toolchain, build, payload]
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Reverify original archives, do not execute historical tests
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg = Get-Content -Raw validation/integration/baseline4/matrix-register.json | ConvertFrom-Json -AsHashtable
+        $r = Get-Content -Raw validation/integration/baseline4/cumulative-register.json | ConvertFrom-Json
+        $ids = @($cfg.historicalEvidenceLanes[$env:LANE])
+        if ($ids.Count -eq 0) { throw 'Unknown lane' }
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $root = Join-Path $env:RUNNER_TEMP 'matrix-archive-inputs'
+        New-Item -ItemType Directory -Path $root | Out-Null
+        $z = Join-Path $root 'collection.zip'
+        $ref = $cfg.refs
+        $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/$($ref.collection.id)" -Headers $headers
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/$($ref.run)" -Headers $headers
+        if ($run.conclusion -cne 'success' -or $run.head_sha -cne $ref.commit -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$($ref.collection.sha256)" -or $meta.workflow_run.head_sha -cne $ref.commit -or $meta.workflow_run.id -ne $ref.run) { throw 'R1 collection identity mismatch' }
+        Invoke-WebRequest -Uri "$api/actions/artifacts/$($ref.collection.id)/zip" -Headers $headers -OutFile $z -MaximumRedirection 5
+        if ((Get-FileHash $z -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ref.collection.sha256) { throw 'R1 collection digest mismatch' }
+        $archive = [IO.Compression.ZipFile]::OpenRead($z)
+        $receipts = @()
+        try {
+          foreach ($id in $ids) {
+            $a = @($r.artifacts | Where-Object id -EQ $id)
+            if ($a.Count -ne 1) { throw 'Historical artifact missing' }
+            $a = $a[0]
+            if ($a.retain) {
+              $entries = @($archive.Entries | Where-Object FullName -CEQ "raw/$id.zip")
+              if ($entries.Count -ne 1) { throw "Missing historical raw $id" }
+              $stream = $entries[0].Open()
+              try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() } finally { $stream.Dispose() }
+            } else {
+              $file = Join-Path $root "$id.zip"
+              Invoke-WebRequest -Uri "$api/actions/artifacts/$id/zip" -Headers $headers -OutFile $file -MaximumRedirection 5
+              $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            if ($hash -cne $a.sha256) { throw "Historical digest mismatch $id" }
+            $receipts += [ordered]@{id=$id;run=$a.run;commit=$a.commit;sha256=$hash;executedHere=$false}
+          }
+        } finally { $archive.Dispose() }
+        [ordered]@{lane=$env:LANE;status='HISTORICAL-EVIDENCE-VERIFIED';artifacts=$receipts;approval=$false;commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID} | ConvertTo-Json -Depth 6 | Tee-Object evidence/receipt.json
+        "Historical evidence only: $env:LANE - $($receipts.Count) original archives. No new execution." >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-evidence-${{ matrix.lane }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  service-parity:
+    name: Service matrix parity and report
+    needs: services
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: b4-service-*
+        path: ${{ runner.temp }}/b4-services
+        merge-multiple: false
+    - name: Verify every service report against R1 full regression
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $cfg = Get-Content -Raw validation/integration/baseline4/matrix-register.json | ConvertFrom-Json
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/$($cfg.refs.regression.id)" -Headers $headers
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/$($cfg.refs.run)" -Headers $headers
+        if ($run.conclusion -cne 'success' -or $run.head_sha -cne $cfg.parent -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$($cfg.refs.regression.sha256)" -or $meta.workflow_run.head_sha -cne $cfg.parent -or $meta.workflow_run.id -ne $cfg.refs.run) { throw 'Full reference identity mismatch' }
+        $zip = Join-Path $env:RUNNER_TEMP 'b4-full.zip'
+        $reference = Join-Path $env:RUNNER_TEMP 'b4-full'
+        Invoke-WebRequest -Uri "$api/actions/artifacts/$($cfg.refs.regression.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $cfg.refs.regression.sha256) { throw 'Full reference digest mismatch' }
+        Expand-Archive -LiteralPath $zip -DestinationPath $reference
+        $v = Get-Content -Raw (Join-Path $reference 'cumulative-verdict.json') | ConvertFrom-Json
+        $i = Get-Content -Raw (Join-Path $reference 'identity.json') | ConvertFrom-Json
+        if ($i.commit -cne $cfg.parent -or $v.strict -cne 'FAIL-KNOWN-SKIPS' -or $v.counts.passed -ne 4232 -or $v.counts.skipped -ne 7) { throw 'Full reference report mismatch' }
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $env:B4_TREE = (git rev-parse 'HEAD^{tree}').Trim()
+        node validation/integration/baseline4/matrix-check.cjs parity evidence/expected-files.txt "$env:RUNNER_TEMP/b4-services" $reference evidence
+        if ($LASTEXITCODE -ne 0) { throw 'Grouped versus full parity failed' }
+        Get-Content -Raw evidence/service-report.md >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-service-summary
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  candidate-gate:
+    name: Candidate evidence gate (not acceptance)
+    if: ${{ always() }}
+    needs: [identity, services, shop-modes, s1-synthetic, historical-evidence, service-parity]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Keep experiment success separate from qualification
+      shell: bash
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        mkdir -p evidence
+        python - <<'PY'
+        import json,os
+        data=json.loads(os.environ['RESULTS'])
+        passed=all(v['result']=='success' for v in data.values())
+        report={'candidateEvidencePass':passed,'accepted':False,'strictQualification':'FAIL-KNOWN-SKIPS','runtime':'NOT RUN','installer':'NOT BUILT','jobs':{k:v['result'] for k,v in data.items()},'open':['7 known skips','workflow audit refusals','independent review','E5/F/G/H','fresh W4/M5/component reproof or accepted evidence reuse']}
+        open('evidence/gate.json','w').write(json.dumps(report,indent=2))
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+          f.write('## Baseline4 candidate — NOT ACCEPTED\n\n')
+          for k,v in report['jobs'].items(): f.write(f'- {k}: {v}\n')
+          f.write('\nStrict qualification remains RED. Historical evidence is not new execution.\n')
+        print(json.dumps(report));raise SystemExit(0 if passed else 1)
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-candidate-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

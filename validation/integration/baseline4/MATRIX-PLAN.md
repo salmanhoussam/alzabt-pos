@@ -1,0 +1,5 @@
+# Baseline 4 matrix candidate — NOT ACCEPTED
+
+The R1 cumulative CI is historical evidence, not a final baseline. This isolated successor exposes 13 primary functional services, 3 synthetic shop modes, 2 S1 platforms, and 5 explicitly historical evidence lanes. Each service/mode/platform executes tests on the candidate and emits its own reports; artifact parity is checked against the verified R1 full regression. W4/M5, component, toolchain/build and payload archive lanes reverify original archive digests; they do not claim new execution. A separate gate requires every lane and reports outstanding qualification failures. Eight new matrix control tests exercise the reporting/identity contract; application behavior coverage is unchanged except for the previously added two Trial hold assertions. No installation, Electron launch, signing or release. No changes to frozen workflows or guards.
+
+Future full Baseline 4 admission requires independent review, fresh W4/M5 and component reproof or accepted scope-specific evidence reuse, resolution/disposition of known skips and audit refusals, E5 through H, and owner approval. A green candidate panel is not acceptance.
