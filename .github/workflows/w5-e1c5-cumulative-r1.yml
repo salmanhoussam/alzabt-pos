@@ -1,0 +1,278 @@
+# C5 cumulative source regression and compile only. No package or Electron launch.
+name: W5 E1-C5 cumulative regression and compile R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e1c5-cumulative-r1-20261215
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  C4_BASE: 2afbae01c3805241d17e39909f4f6880827eef2b
+  C4_TREE: 0bad15efa5a9d2c1a12d20495b54cd5a1d29f62b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1c5-cumulative:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact C4 parent and C5 evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1c5-cumulative-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:C4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:C4_TREE) { throw 'C4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/w5-e1c5-cumulative-r1.yml","A`tvalidation/integration/w5-e1c5/cumulative-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify exact cumulative scope and preserved holds
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const r=JSON.parse(fs.readFileSync('validation/integration/w5-e1c5/cumulative-register.json','utf8'));
+        const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',maxBuffer:16*1024*1024}).trim();
+        a.equal(r.parent,process.env.C4_BASE);a.equal(r.w4.commit,process.env.W4_BASE);
+        a.equal(git('rev-list','--count',r.w4.commit+'..'+r.parent),'3');
+        a.deepEqual(git('diff','--name-status',r.w4.commit,r.parent).split(/\r?\n/).sort(),r.candidateDelta.map(f=>(f.status==='added'?'A':'M')+'\t'+f.path).sort());
+        for(const f of r.candidateDelta)a.equal(git('rev-parse','HEAD:'+f.path),f.blob,f.path);
+        for(const f of ['src/main/main.ts','src/main/ledgerGuard.ts','package-lock.json','tests/main/stage-b-synthetic-workflow.test.cjs','.github/workflows/stage-b-synthetic-packaging.yml'])a.equal(git('rev-parse','HEAD:'+f),git('rev-parse',r.w4.commit+':'+f),f);
+        a.throws(()=>require('./build/trial.electron-builder.cjs'),/W5 Trial packaging is held/);
+        fs.writeFileSync('evidence/cumulative-inputs.json',JSON.stringify(r,null,2)+'\n');
+        console.log('Exact candidate chain, 21 paths and unchanged main, ledger, lock and Stage B guard verified.');
+        '@
+        $script | node | Tee-Object evidence/source-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Source scope failed' }
+    - name: Retrieve exact W4 baseline regression evidence
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/49547296581" -Headers $headers
+        if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $env:W4_BASE) { throw 'W4 run mismatch' }
+        $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/16884889525" -Headers $headers
+        $expected = '0e5d2de27a99f0c57b7f9373533cec527214ff996049aadf43d8c8b3384455ec'
+        if ($meta.name -cne 'integration-regression' -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$expected" -or [string]$meta.workflow_run.id -cne '49547296581' -or $meta.workflow_run.head_sha -cne $env:W4_BASE) { throw 'W4 artifact identity mismatch' }
+        New-Item -ItemType Directory -Path w5-input -ErrorAction Stop | Out-Null
+        Invoke-WebRequest -Uri "$api/actions/artifacts/16884889525/zip" -Headers $headers -OutFile w5-input/w4.zip -MaximumRedirection 5
+        $actual = (Get-FileHash -LiteralPath w5-input/w4.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -cne $expected) { throw 'W4 archive digest mismatch' }
+        Expand-Archive -LiteralPath w5-input/w4.zip -DestinationPath w5-input/w4
+        $identity = Get-Content -Raw w5-input/w4/report-identity.json | ConvertFrom-Json
+        if ($identity.commit -cne $env:W4_BASE -or [string]$identity.runId -cne '49547296581' -or $identity.tree -cne 'f13fbe4d3bd7241acff2f2e728af43251db63c5b') { throw 'W4 report source identity mismatch' }
+        [ordered]@{artifact=16884889525;sha256=$actual;run=49547296581;commit=$identity.commit;tree=$identity.tree} | ConvertTo-Json | Tee-Object evidence/w4-artifact-verification.json
+    - name: Install locked dependencies once for full tests and compile
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or $LASTEXITCODE -ne 0) { throw 'Node mismatch' }
+        if ((npm.cmd --version).Trim() -cne '10.9.9' -or $LASTEXITCODE -ne 0) { throw 'npm mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock check failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Run full application regression once
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $files = @(git ls-files tests | Where-Object { $_ -match '\.test\.ts$' })
+        if ($LASTEXITCODE -ne 0 -or $files.Count -ne 321) { throw 'Unexpected suite inventory' }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        npx.cmd --no-install vitest run --reporter=verbose --reporter=json --outputFile.json=evidence/full.json *>&1 | Tee-Object evidence/full.log
+        if ($LASTEXITCODE -ne 0) { throw 'Application regression failed' }
+    - name: Compare every assertion and preserve strict known-skip verdict
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs');
+        const read=p=>fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'');
+        const r=JSON.parse(read('validation/integration/w5-e1c5/cumulative-register.json'));
+        const base=JSON.parse(read('w5-input/w4/full.json')),current=JSON.parse(read('evidence/full.json'));
+        const bf=read('w5-input/w4/expected-files.txt'),cf=read('evidence/expected-files.txt');
+        const {compare}=require('./validation/integration/m5/compare.cjs');
+        const {evaluate,projection}=require('./validation/integration/experiment-w4/check.cjs');
+        const {check}=require('./validation/integration/check-report.cjs');
+        const manifest=JSON.parse(read('validation/integration/services/manifest-w4.json'));
+        a.equal(evaluate(base,bf,manifest).strict,'FAIL-KNOWN-SKIPS');
+        const result=compare(base,bf,current,cf);
+        fs.writeFileSync('evidence/w4-comparison.json',JSON.stringify(result,null,2)+'\n');
+        a(result.pass);for(const k of ['missing','changed','newNonpassing','resolved'])a.equal(result[k].length,0,k);
+        a.equal(result.unresolved.length,7);
+        const sort=x=>x.map(t=>JSON.stringify(t)).sort();
+        a.deepEqual(sort(result.added),sort(r.expected.newTests));
+        a.equal(result.base.suites,320);a.equal(result.current.suites,321);
+        a.deepEqual(result.current.counts,{passed:4232,failed:0,skipped:7,pending:0,todo:0});
+        const extra=current.testResults.filter(s=>s.name.replaceAll('\\','/').endsWith('/tests/main/trialHeldEntry.test.ts'));
+        a.equal(extra.length,1);
+        a.equal(evaluate(projection(current,current.testResults.filter(s=>!extra.includes(s))),bf,manifest).strict,'FAIL-KNOWN-SKIPS');
+        a.deepEqual(check(projection(current,extra),'tests/main/trialHeldEntry.test.ts'),{suites:1,tests:2});
+        a.throws(()=>check(current,cf),/Non-passing assertions:/);
+        const verdict={status:'CUMULATIVE-REGRESSION-ONLY',qualification:'NOT-APPROVED',strict:'FAIL-KNOWN-SKIPS',counts:result.current.counts,suites:result.current.suites,added:result.added,unresolved:result.unresolved,packaging:'HELD',runtime:'NOT RUN'};
+        fs.writeFileSync('evidence/cumulative-verdict.json',JSON.stringify(verdict,null,2)+'\n');console.log(JSON.stringify(verdict));
+        '@
+        $script | node | Tee-Object evidence/cumulative-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Cumulative comparison failed' }
+    - name: Recheck three mocked Trial route tests
+      shell: pwsh
+      run: |
+        node --test --test-reporter=tap tests/main/trialBuildCandidate.test.cjs *>&1 | Tee-Object evidence/trial-build-tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Trial mocked regression failed' }
+        $lines = Get-Content evidence/trial-build-tests.log
+        foreach ($expected in @('# tests 3','# pass 3','# fail 0','# cancelled 0','# skipped 0','# todo 0')) { if ($lines -cnotcontains $expected) { throw "Unexpected trial test inventory: $expected" } }
+    - name: Full typecheck
+      shell: pwsh
+      run: |
+        npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: D1 compile Main and Preload with original TypeScript configuration
+      shell: pwsh
+      run: |
+        npm.cmd run build:main *>&1 | Tee-Object evidence/main-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Main compile failed' }
+        $main = 'dist/main/main/main.js'
+        if (!(Test-Path -LiteralPath $main -PathType Leaf) -or (Get-Item -LiteralPath $main).Length -eq 0) { throw 'Main output missing' }
+        if (!(Test-Path -LiteralPath "$main.map" -PathType Leaf)) { throw 'Main source map missing' }
+        node --check $main
+        if ($LASTEXITCODE -ne 0) { throw 'Main syntax check failed' }
+        Get-FileHash -Algorithm SHA256 $main,"$main.map" | ConvertTo-Json | Set-Content -Encoding utf8 evidence/main-entry.json
+    - name: D2 inspect compiled sandboxed Preload entries without executing them
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),crypto=require('node:crypto');
+        const paths=['dist/main/preload/preload.js','dist/main/preload/preload-demo.js'];
+        const results=[];
+        for(const file of paths){
+          const bytes=fs.readFileSync(file),text=bytes.toString('utf8');
+          a(bytes.length>0);a(fs.statSync(file+'.map').size>0);
+          const ast=ts.createSourceFile(file,text,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS);
+          a.equal(ast.parseDiagnostics.length,0);
+          const imports=[];
+          function walk(n){
+            if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&n.expression.text==='require'){
+              a.equal(n.arguments.length,1);a(ts.isStringLiteral(n.arguments[0]),'nonliteral require');
+              imports.push(n.arguments[0].text);
+            }
+            ts.forEachChild(n,walk);
+          }
+          walk(ast);a.deepEqual([...new Set(imports)].sort(),['electron']);
+          a(text.includes('exposeInMainWorld'),'bridge exposure missing');
+          results.push({file,bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),requires:imports,scope:'static emitted JS only'});
+        }
+        console.log(JSON.stringify(results,null,2));
+        '@
+        $script | node | Tee-Object evidence/preload-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Preload static inspection failed' }
+        foreach ($file in @('dist/main/preload/preload.js','dist/main/preload/preload-demo.js')) {
+          node --check $file
+          if ($LASTEXITCODE -ne 0) { throw "Preload syntax failed: $file" }
+        }
+    - name: D3 Renderer build and static local asset verification
+      shell: pwsh
+      run: |
+        npm.cmd run build:renderer *>&1 | Tee-Object evidence/renderer-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+        const html=fs.readFileSync('dist/renderer/index.html','utf8');
+        a(html.includes('Content-Security-Policy'));a(html.includes("connect-src 'none'"));
+        const refs=[...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+        a(refs.some(r=>r.endsWith('.js')));a(refs.some(r=>r.endsWith('.css')));
+        for(const r of refs){
+          a(/^\.\/assets\/[A-Za-z0-9._-]+$/.test(r),'unexpected renderer URL '+r);
+          a(fs.statSync(path.join('dist/renderer',r)).size>0);
+        }
+        console.log(JSON.stringify({html:'dist/renderer/index.html',localAssets:refs,cspPresent:true,scope:'static build; no rendered UI claim'},null,2));
+        '@
+        $script | node | Tee-Object evidence/renderer-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer asset verification failed' }
+    - name: D4 build identity and complete output manifest
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $env:ALZABT_BUILD_SHA = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $env:ALZABT_BUILD_SHA -cne $env:GITHUB_SHA) { throw 'Build identity mismatch' }
+        npm.cmd run build:info *>&1 | Tee-Object evidence/build-info.log
+        if ($LASTEXITCODE -ne 0) { throw 'Build info failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+        const info=JSON.parse(fs.readFileSync('dist/build-info.json','utf8'));
+        a.equal(info.version,require('./package.json').version);
+        a.equal(info.build,process.env.GITHUB_SHA.slice(0,7));
+        a(Number.isFinite(Date.parse(info.builtAt)));
+        const entries=[];
+        function walk(dir){
+          for(const name of fs.readdirSync(dir).sort()){
+            const p=path.join(dir,name),s=fs.lstatSync(p);
+            a(!s.isSymbolicLink(),'linked output');
+            if(s.isDirectory())walk(p);
+            else{a(s.isFile()&&s.size>0,'invalid output '+p);entries.push({path:p.split(path.sep).join('/'),size:s.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')});}
+          }
+        }
+        walk('dist');
+        a(entries.some(x=>x.path==='dist/main/main/trialHeldEntry.js'));
+        a(entries.some(x=>x.path==='dist/main/main/trialHeldEntry.js.map'));
+        a(entries.some(x=>x.path==='dist/main/main/main.js'));
+        a(entries.some(x=>x.path==='dist/main/preload/preload.js'));
+        a(entries.some(x=>x.path==='dist/renderer/index.html'));
+        a(!entries.some(x=>/\.(exe|dll|node|msi)$/i.test(x.path)),'unexpected binary output');
+        const manifest={scope:'compile-only; not a packaged application',commit:process.env.GITHUB_SHA,w4Base:process.env.W4_BASE,buildInfo:info,files:entries};
+        fs.writeFileSync('evidence/build-manifest.json',JSON.stringify(manifest,null,2)+'\n');
+        console.log(JSON.stringify({commit:manifest.commit,w4Base:manifest.w4Base,buildInfo:info,files:entries.length,bytes:entries.reduce((sum,x)=>sum+x.size,0)}));
+        '@
+        $script | node | Tee-Object evidence/build-summary.json
+        if ($LASTEXITCODE -ne 0) { throw 'Build manifest failed' }
+        if (Test-Path -LiteralPath release) { throw 'Unexpected packaging output' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-final.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed during build' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1c5-cumulative-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: w5-e1c5-compiled-dist-not-installer-r1
+        path: dist/
+        if-no-files-found: error
+        retention-days: 90

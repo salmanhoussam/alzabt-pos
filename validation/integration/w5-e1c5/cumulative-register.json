@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "status": "CUMULATIVE-EXPERIMENT-ONLY / PACKAGING-HELD",
+  "w4": {
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+    "run": 49547296581,
+    "artifact": 16884889525,
+    "digest": "0e5d2de27a99f0c57b7f9373533cec527214ff996049aadf43d8c8b3384455ec",
+    "files": 320,
+    "passed": 4230,
+    "skipped": 7
+  },
+  "parent": "2afbae01c3805241d17e39909f4f6880827eef2b",
+  "candidateDelta": [
+    {
+      "path": ".github/workflows/preview-installed-windows.yml",
+      "status": "modified",
+      "blob": "a4731c39f222dcc542e6601e9ce9e1fe8948dc49"
+    },
+    {
+      "path": ".github/workflows/trial-installed-windows.yml",
+      "status": "modified",
+      "blob": "3e9401e7ff2b38a158037bc80aade14c8a07907d"
+    },
+    {
+      "path": ".github/workflows/w5-e1c2-output-isolation-r3.yml",
+      "status": "added",
+      "blob": "8a3ea67cad082a642e472e31795e47174fff5027"
+    },
+    {
+      "path": ".github/workflows/w5-e1c3-trial-identity-held-r1.yml",
+      "status": "added",
+      "blob": "fdfea630d61f1ce86323033e56afac6f79e8209a"
+    },
+    {
+      "path": ".github/workflows/w5-e1c4-trial-entry-hold-r1.yml",
+      "status": "added",
+      "blob": "2eee7b9cda0f5ffa97de1352650ebf02d2ca1f8f"
+    },
+    {
+      "path": ".github/workflows/windows-delivery.yml",
+      "status": "modified",
+      "blob": "5b67c8c2770f2659df2ba874a2c4da5bd08b2b31"
+    },
+    {
+      "path": "build/preview.electron-builder.cjs",
+      "status": "modified",
+      "blob": "0e2b60a73a69f3485635ee696d576caeb45408a2"
+    },
+    {
+      "path": "build/trial-w5-hold.nsh",
+      "status": "added",
+      "blob": "0d1e2f5b8ca941ebbf2609c06f915ac19cb3259e"
+    },
+    {
+      "path": "build/trial.electron-builder.cjs",
+      "status": "added",
+      "blob": "38f1db860079835fe36a5ce78d6f1304689ddb30"
+    },
+    {
+      "path": "e2e/smoke.mjs",
+      "status": "modified",
+      "blob": "82e5a4a722d086ee76b503386816f4399978f7a9"
+    },
+    {
+      "path": "package.json",
+      "status": "modified",
+      "blob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6"
+    },
+    {
+      "path": "scripts/preview-build-candidate.cjs",
+      "status": "modified",
+      "blob": "1a46f22a2fe06dddb0b8882484d473e7caef40fe"
+    },
+    {
+      "path": "scripts/trial-build-candidate.cjs",
+      "status": "modified",
+      "blob": "0258870d68d3faae7aee9b93f1a40264fae87b46"
+    },
+    {
+      "path": "src/main/installer/installerIdentity.ts",
+      "status": "modified",
+      "blob": "cec3054573abdc367dd2fd002891cd4fde211eed"
+    },
+    {
+      "path": "src/main/trialHeldEntry.ts",
+      "status": "added",
+      "blob": "8b6dad540a61cb3eb8f4ff9ac111d8ab36cc041a"
+    },
+    {
+      "path": "tests/main/installer/installerIdentityAndHolds.test.ts",
+      "status": "modified",
+      "blob": "07e32a33297686f04fb432ac86a4811a951f65ef"
+    },
+    {
+      "path": "tests/main/trialBuildCandidate.test.cjs",
+      "status": "modified",
+      "blob": "a7eb97a53699fed636db5a2d4ddff51743f49e30"
+    },
+    {
+      "path": "tests/main/trialHeldEntry.test.ts",
+      "status": "added",
+      "blob": "44802b495d5f246b6935b689144f1a1c32c93230"
+    },
+    {
+      "path": "validation/integration/w5-e1c2/output-policy-register.json",
+      "status": "added",
+      "blob": "87094dd02efa0bd264793ac1bb0e566f9c99e10d"
+    },
+    {
+      "path": "validation/integration/w5-e1c3/trial-identity-register.json",
+      "status": "added",
+      "blob": "c0652e7bf5651c2ffa56cd0c04ac2599221a01b5"
+    },
+    {
+      "path": "validation/integration/w5-e1c4/trial-runtime-gap-register.json",
+      "status": "added",
+      "blob": "cd228fff6ea22f498eb0b883ff4ca557deab07b1"
+    }
+  ],
+  "priorEvidence": [
+    {
+      "id": "C1",
+      "run": 49572115746,
+      "artifact": 16896255836,
+      "claim": "locked source equality; GUID derived, registry unverified"
+    },
+    {
+      "id": "C2-R3",
+      "run": 49574234550,
+      "artifact": 16897545807,
+      "claim": "135 focused tests and expected guard refusal"
+    },
+    {
+      "id": "C3",
+      "run": 49575851492,
+      "artifact": 16896238694,
+      "claim": "138 focused and mocked tests; five held identities"
+    },
+    {
+      "id": "C4",
+      "run": 49576995809,
+      "artifact": 16897887433,
+      "claim": "133 focused tests; compiled held entry refuses in Node"
+    }
+  ],
+  "expected": {
+    "files": 321,
+    "passed": 4232,
+    "skipped": 7,
+    "newTests": [
+      [
+        "tests/main/trialHeldEntry.test.ts",
+        "the held Trial entry refuses startup before loading any dependency"
+      ],
+      [
+        "tests/main/trialHeldEntry.test.ts",
+        "Trial points only at its held entry; Standard still uses normal main"
+      ]
+    ]
+  },
+  "limits": [
+    "Earlier evidence references are not new executions or independent approval.",
+    "Strict gate remains FAIL-KNOWN-SKIPS.",
+    "No Windows Delivery, installer, Electron runtime or signing.",
+    "Workflow inventory guard unchanged; candidate not independently admitted.",
+    "Historical registry GUID and Trial runtime restoration open."
+  ]
+}
