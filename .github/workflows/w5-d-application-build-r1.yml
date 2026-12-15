@@ -1,0 +1,218 @@
+# W5 D: compile only, no Electron/installer execution or packaging.
+name: W5 D Application build R1
+'on':
+  push:
+    branches:
+    - experiment/w5-d-application-build-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: w5-d-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  d-application-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-d-application-build-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-d-application-build-r1.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: C4 carry forward prior toolchain evidence (conditional only)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $register = [ordered]@{
+          status='CONDITIONAL-COMPILE-ONLY'
+          source=$env:W4_BASE
+          w4Run='49547296581'
+          c12Run='49560951034'
+          c12Commit='7aa3c2ad59aab218f34cfe610095b5a326520edc'
+          c12Artifacts=@('16890556269','16890570225')
+          c3Run='49564540884'
+          c3Commit='db1b34802ce9e78247f0de25324cb48aacf34b1d'
+          c3Artifact='16892462819'
+          node='22.23.4'
+          npm='10.9.9'
+          sqlite='3.53.4'
+          sqliteNodeNativeSha256='e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a'
+          nsisArchiveSha256='9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa'
+          compilerSha256='e277b7378931b74392015f5ad6b1d744dcd8a347baa4480350a75ebeab8d8e3d'
+          extractorExeObservedSha256='dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76'
+          extractorDllObservedSha256='500db9eb17f3c21b729ba41dd02ecfe1823da05028c7e4ba129084cc74cc364e'
+          pending=@('independent review','extractor admission','actual electron-builder compiler selection','Electron A1/A2 native runtime','installer policy','known seven skips','legacy ownership recovery')
+          note='Historical run references, not a fresh verification of downloaded artifact bytes. No runtime or package authorization.'
+        }
+        $register | ConvertTo-Json -Depth 5 | Tee-Object evidence/c4-register.json
+    - name: Install exact locked dependencies and verify compile prerequisites
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or $LASTEXITCODE -ne 0) { throw 'Node mismatch' }
+        if ((npm.cmd --version).Trim() -cne '10.9.9' -or $LASTEXITCODE -ne 0) { throw 'npm mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+        node -e "const a=require('node:assert/strict');for(const [p,v] of Object.entries({'typescript':'5.9.3','vite':'8.3.2','electron':'44.10.0'})){a.equal(require('./node_modules/'+p+'/package.json').version,v);console.log(p+' '+v)}" | Tee-Object evidence/compile-versions.log
+        if ($LASTEXITCODE -ne 0) { throw 'Compile dependency mismatch' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Fresh output required: $p" } }
+    - name: Full typecheck
+      shell: pwsh
+      run: |
+        npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: D1 compile Main and Preload with original TypeScript configuration
+      shell: pwsh
+      run: |
+        npm.cmd run build:main *>&1 | Tee-Object evidence/main-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Main compile failed' }
+        $main = 'dist/main/main/main.js'
+        if (!(Test-Path -LiteralPath $main -PathType Leaf) -or (Get-Item -LiteralPath $main).Length -eq 0) { throw 'Main output missing' }
+        if (!(Test-Path -LiteralPath "$main.map" -PathType Leaf)) { throw 'Main source map missing' }
+        node --check $main
+        if ($LASTEXITCODE -ne 0) { throw 'Main syntax check failed' }
+        Get-FileHash -Algorithm SHA256 $main,"$main.map" | ConvertTo-Json | Set-Content -Encoding utf8 evidence/main-entry.json
+    - name: D2 inspect compiled sandboxed Preload entries without executing them
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),crypto=require('node:crypto');
+        const paths=['dist/main/preload/preload.js','dist/main/preload/preload-demo.js'];
+        const results=[];
+        for(const file of paths){
+          const bytes=fs.readFileSync(file),text=bytes.toString('utf8');
+          a(bytes.length>0);a(fs.statSync(file+'.map').size>0);
+          const ast=ts.createSourceFile(file,text,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS);
+          a.equal(ast.parseDiagnostics.length,0);
+          const imports=[];
+          function walk(n){
+            if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&n.expression.text==='require'){
+              a.equal(n.arguments.length,1);a(ts.isStringLiteral(n.arguments[0]),'nonliteral require');
+              imports.push(n.arguments[0].text);
+            }
+            ts.forEachChild(n,walk);
+          }
+          walk(ast);a.deepEqual([...new Set(imports)].sort(),['electron']);
+          a(text.includes('exposeInMainWorld'),'bridge exposure missing');
+          results.push({file,bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),requires:imports,scope:'static emitted JS only'});
+        }
+        console.log(JSON.stringify(results,null,2));
+        '@
+        $script | node | Tee-Object evidence/preload-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Preload static inspection failed' }
+        foreach ($file in @('dist/main/preload/preload.js','dist/main/preload/preload-demo.js')) {
+          node --check $file
+          if ($LASTEXITCODE -ne 0) { throw "Preload syntax failed: $file" }
+        }
+    - name: D3 Renderer build and static local asset verification
+      shell: pwsh
+      run: |
+        npm.cmd run build:renderer *>&1 | Tee-Object evidence/renderer-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+        const html=fs.readFileSync('dist/renderer/index.html','utf8');
+        a(html.includes('Content-Security-Policy'));a(html.includes("connect-src 'none'"));
+        const refs=[...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+        a(refs.some(r=>r.endsWith('.js')));a(refs.some(r=>r.endsWith('.css')));
+        for(const r of refs){
+          a(/^\.\/assets\/[A-Za-z0-9._-]+$/.test(r),'unexpected renderer URL '+r);
+          a(fs.statSync(path.join('dist/renderer',r)).size>0);
+        }
+        console.log(JSON.stringify({html:'dist/renderer/index.html',localAssets:refs,cspPresent:true,scope:'static build; no rendered UI claim'},null,2));
+        '@
+        $script | node | Tee-Object evidence/renderer-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer asset verification failed' }
+    - name: D4 build identity and complete output manifest
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $env:ALZABT_BUILD_SHA = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $env:ALZABT_BUILD_SHA -cne $env:GITHUB_SHA) { throw 'Build identity mismatch' }
+        npm.cmd run build:info *>&1 | Tee-Object evidence/build-info.log
+        if ($LASTEXITCODE -ne 0) { throw 'Build info failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+        const info=JSON.parse(fs.readFileSync('dist/build-info.json','utf8'));
+        a.equal(info.version,require('./package.json').version);
+        a.equal(info.build,process.env.GITHUB_SHA.slice(0,7));
+        a(Number.isFinite(Date.parse(info.builtAt)));
+        const entries=[];
+        function walk(dir){
+          for(const name of fs.readdirSync(dir).sort()){
+            const p=path.join(dir,name),s=fs.lstatSync(p);
+            a(!s.isSymbolicLink(),'linked output');
+            if(s.isDirectory())walk(p);
+            else{a(s.isFile()&&s.size>0,'invalid output '+p);entries.push({path:p.split(path.sep).join('/'),size:s.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')});}
+          }
+        }
+        walk('dist');
+        a(entries.some(x=>x.path==='dist/main/main/main.js'));
+        a(entries.some(x=>x.path==='dist/main/preload/preload.js'));
+        a(entries.some(x=>x.path==='dist/renderer/index.html'));
+        a(!entries.some(x=>/\.(exe|dll|node|msi)$/i.test(x.path)),'unexpected binary output');
+        const manifest={scope:'compile-only; not a packaged application',commit:process.env.GITHUB_SHA,w4Base:process.env.W4_BASE,buildInfo:info,files:entries};
+        fs.writeFileSync('evidence/build-manifest.json',JSON.stringify(manifest,null,2)+'\n');
+        console.log(JSON.stringify({commit:manifest.commit,w4Base:manifest.w4Base,buildInfo:info,files:entries.length,bytes:entries.reduce((sum,x)=>sum+x.size,0)}));
+        '@
+        $script | node | Tee-Object evidence/build-summary.json
+        if ($LASTEXITCODE -ne 0) { throw 'Build manifest failed' }
+        if (Test-Path -LiteralPath release) { throw 'Unexpected packaging output' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-final.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed during build' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-d-build-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: w5-d-compiled-dist-not-installer-r1
+        path: dist/
+        if-no-files-found: error
+        retention-days: 90
