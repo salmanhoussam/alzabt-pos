@@ -1,0 +1,97 @@
+# C3 toolchain inventory only: no Electron launch, no NSIS script compilation, no installer execution.
+name: W5 C3 NSIS and extractor toolchain R1
+'on':
+  push:
+    branches:
+    - experiment/w5-c3-nsis-toolchain-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: w5-c3-nsis-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  c3-nsis-extractor:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c3-nsis-toolchain-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-c3-nsis-toolchain-r1.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - name: Inventory hosted extractor and verify pinned historical NSIS bundle
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $toolRoot = Join-Path $env:RUNNER_TEMP 'w5-c3-nsis-toolchain'
+        if (Test-Path -LiteralPath $toolRoot) { throw 'Fresh tool directory required' }
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+        $dll = Join-Path (Split-Path -Parent $sevenZip) '7z.dll'
+        foreach ($file in @($sevenZip,$dll)) {
+          if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing hosted extractor file: $file" }
+        }
+        $exeHash = (Get-FileHash -LiteralPath $sevenZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $dllHash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+        [ordered]@{source='hosted image; observed hashes, not independently approved pins';version=(Get-Item -LiteralPath $sevenZip).VersionInfo.FileVersion;exeSha256=$exeHash;dllSha256=$dllHash;image=$env:ImageVersion} | ConvertTo-Json | Tee-Object evidence/extractor-observation.json
+        & $sevenZip i | Tee-Object evidence/extractor-info.log
+        if ($LASTEXITCODE -ne 0) { throw 'Extractor info failed' }
+        $archive = Join-Path $toolRoot 'nsis-3.0.4.1.7z'
+        $url = 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z'
+        $pin = '9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa'
+        Invoke-WebRequest -Uri $url -OutFile $archive
+        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($archiveHash -cne $pin) { throw 'Historical reviewed NSIS archive hash mismatch' }
+        & $sevenZip t $archive | Tee-Object evidence/archive-test.log
+        if ($LASTEXITCODE -ne 0) { throw 'Archive integrity test failed' }
+        $extracted = Join-Path $toolRoot 'extracted'
+        & $sevenZip x -y "-o$extracted" $archive | Tee-Object evidence/extract.log
+        if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+        if ((Get-FileHash -LiteralPath $sevenZip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $exeHash -or (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $dllHash) { throw 'Extractor changed' }
+        $makensis = Join-Path $extracted 'Bin/makensis.exe'
+        if (!(Test-Path -LiteralPath $makensis -PathType Leaf)) { throw 'Compiler missing' }
+        $compilerHash = (Get-FileHash -LiteralPath $makensis -Algorithm SHA256).Hash.ToLowerInvariant()
+        $version = (& $makensis /VERSION | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cne 'v3.04') { throw "Unexpected compiler version: $version" }
+        if ((Get-FileHash -LiteralPath $makensis -Algorithm SHA256).Hash.ToLowerInvariant() -cne $compilerHash) { throw 'Compiler changed' }
+        [ordered]@{scope='historical standalone toolchain probe only';sourceCommit='31ccaecd0bc0a9cb0ab67323205055867129d975';archiveUrl=$url;archiveSha256=$archiveHash;compilerVersion=$version;compilerSha256=$compilerHash;extractorExeSha256=$exeHash;extractorDllSha256=$dllHash;electronBuilderSelectedCompiler='NOT VERIFIED';independentExtractorAdmission='PENDING';compiledInstaller=$false;ranElectron=$false} | ConvertTo-Json | Tee-Object evidence/nsis-verdict.json
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c3-nsis-toolchain-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
