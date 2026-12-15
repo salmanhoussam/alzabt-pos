@@ -1,0 +1,96 @@
+{
+  "status": "PAYLOAD OFFLINE REPROOF / BASELINE4 NOT ACCEPTED",
+  "parent": "d7d65cb87f16bc263483c322bbd3f00fd779f696",
+  "parentTree": "b2e7b83e0aaf8fa0f95b6d04b86c276fcf1a98c0",
+  "previousBuild": {
+    "run": 49653622743,
+    "commit": "d7d65cb87f16bc263483c322bbd3f00fd779f696",
+    "artifacts": [
+      {
+        "id": 16934430479,
+        "name": "b4-build-gate",
+        "sha256": "cd0d2aa18ba216f38effc958f8c44800f971fe9caea8b37e217b4c93934db3ab",
+        "expired": false
+      },
+      {
+        "id": 16934330665,
+        "name": "b4-build-evidence",
+        "sha256": "82c387f0688d85baefc91eaa71cc420ed290baf41ae0e44cf37365a0f0eabc80",
+        "expired": false
+      },
+      {
+        "id": 16934035982,
+        "name": "b4-build-historical",
+        "sha256": "7a7af47b214ee31b9ef16963d8c2736c99badb0cc62c6132ebc10d30ec7dd92a",
+        "expired": false
+      },
+      {
+        "id": 16932912351,
+        "name": "b4-build-compiled-dist-not-installer",
+        "sha256": "9b8470908b4e842472837581c55944c78ba5fd857760e2e2290204d44b928e1c",
+        "expired": false
+      }
+    ]
+  },
+  "historicalPayload": {
+    "run": 49606823342,
+    "commit": "6c67680ac2f9af7c0228c34b1465f13cf1d4f649",
+    "artifacts": [
+      {
+        "id": 16912155677,
+        "name": "w5-e3-e4-standard-payload-evidence-r3",
+        "sha256": "a812c0fcca3ca127b41977bbf116f8120e30ddcfddc305d80321205bafb202c3",
+        "expired": false
+      }
+    ]
+  },
+  "originalPayloadInputs": [
+    {
+      "role": "e2-evidence",
+      "run": 49601618969,
+      "id": 16909870685,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "sha256": "40227b58e3a2adbb6661e7dcd0242931e40d31ebf4e17462a1fd22c49f3dc2f2"
+    },
+    {
+      "role": "e2-payload",
+      "run": 49601618969,
+      "id": 16909780774,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "sha256": "b150ced43edb371f43f74b0c87d190dfbed24c639b99ac0fc12ac8cf4cb665d1"
+    },
+    {
+      "role": "e2-inputs",
+      "run": 49597686677,
+      "id": 16906204997,
+      "commit": "d7cb72699bb691bd327fc730ab33f33c9a4d30a3",
+      "sha256": "ac0e3548952e07541b5c86ac232732f193769309506597781de9613fd27c4d4f"
+    },
+    {
+      "role": "e3e4-inputs",
+      "run": 49599279649,
+      "id": 16906754561,
+      "commit": "811d7d38ebb3692098204ddeffbcdbf9b64c84da",
+      "sha256": "a444224c4de48210febe317e6e6cd3b98e06b75a37c24ad5d66cac704bc83e69"
+    }
+  ],
+  "limits": [
+    "Exact E2 artifact; no rebuild, app launch, native module loading, installer, signing or publishing.",
+    "Inspect ASAR with standalone parser, not application code. Validate each packed/unpacked file and bounds; compare relevant input hashes and identities.",
+    "Report dependency pruning, non-target native files, extra/missing assets or byte mismatches explicitly; do not assume runtime compatibility.",
+    "No independent approval. Experimental unsigned executable retains upstream resource metadata. E5 runtime authorization remains separate.",
+    "Current build identity differs; existing historical payload still carries C5 identity. No claim that current commit has been packaged.",
+    "Retained default_app.asar and non-target native assets remain observations."
+  ],
+  "pending": [
+    "Unified evidence matrix",
+    "E5/F/G/H"
+  ],
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR remediation separate",
+    "Trial packaging held",
+    "No runtime qualification"
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "status": "OFFLINE ACTUAL STANDARD PAYLOAD VERIFICATION / NOT APPROVAL",
+  "parent": "d7d65cb87f16bc263483c322bbd3f00fd779f696",
+  "tree": "b2e7b83e0aaf8fa0f95b6d04b86c276fcf1a98c0",
+  "source": "c3eefa2c80d8c22364af7343dde629327beb4844",
+  "artifacts": [
+    {
+      "role": "e2-evidence",
+      "run": 49601618969,
+      "id": 16909870685,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "sha256": "40227b58e3a2adbb6661e7dcd0242931e40d31ebf4e17462a1fd22c49f3dc2f2"
+    },
+    {
+      "role": "e2-payload",
+      "run": 49601618969,
+      "id": 16909780774,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "sha256": "b150ced43edb371f43f74b0c87d190dfbed24c639b99ac0fc12ac8cf4cb665d1"
+    },
+    {
+      "role": "e2-inputs",
+      "run": 49597686677,
+      "id": 16906204997,
+      "commit": "d7cb72699bb691bd327fc730ab33f33c9a4d30a3",
+      "sha256": "ac0e3548952e07541b5c86ac232732f193769309506597781de9613fd27c4d4f"
+    },
+    {
+      "role": "e3e4-inputs",
+      "run": 49599279649,
+      "id": 16906754561,
+      "commit": "811d7d38ebb3692098204ddeffbcdbf9b64c84da",
+      "sha256": "a444224c4de48210febe317e6e6cd3b98e06b75a37c24ad5d66cac704bc83e69"
+    }
+  ],
+  "expected": {
+    "files": 140,
+    "bytes": 476166469,
+    "asarSha256": "f9ebc79d08e8b41e1821ab76009a6547c72e3b2522705a0ff53b5c3a51cf8558",
+    "compiled": 329,
+    "projectedStandard": 281,
+    "excluded": 48
+  },
+  "limits": [
+    "Exact E2 artifact; no rebuild, app launch, native module loading, installer, signing or publishing.",
+    "Inspect ASAR with standalone parser, not application code. Validate each packed/unpacked file and bounds; compare relevant input hashes and identities.",
+    "Report dependency pruning, non-target native files, extra/missing assets or byte mismatches explicitly; do not assume runtime compatibility.",
+    "No independent approval. Experimental unsigned executable retains upstream resource metadata. E5 runtime authorization remains separate."
+  ],
+  "revision": {
+    "failedRun": 49603000747,
+    "failedArtifact": 16909227815,
+    "sha256": "6800a53c37dc20e848acec39d5ac34f3faf1772bec29266f9246bdbbed28db36",
+    "findings": [
+      "type-fest 5.10.0 moved to top-level",
+      "LICENSE renamed with identical bytes",
+      "EXE grew 512 bytes; require exact reproduction of ASAR integrity embedding"
+    ],
+    "method": "Keep original 140-file, 569-ASAR-entry and compiled-byte checks. Verify exact relocation and locked type-fest files, exact license hash, and byte-for-byte replay of upstream Electron with locked builder integrity helper on scratch copy. No app or installer execution; fail if replay differs. Independent review remains open."
+  },
+  "revisionR3": {
+    "failedRun": 49604202150,
+    "failedJob": 152755494689,
+    "failedCommit": "13212a695f5701c1578e6f9837df19ab35a02f98",
+    "failedArtifact": 16910052346,
+    "failedArtifactSha256": "788697a53bc9457838380cf2e0cfffd22b89a2747bdbf4705b2220d9952c5f6a",
+    "observed": "R2 passed exact outer payload, ASAR checks and type-fest relocation; stopped at line 153 because computeData returned two keys rather than one; executable replay not reached",
+    "verifiedSourceExplanation": "Locked app-builder-lib ElectronFramework.js selectElectron custom ZIP returns false for full cleanup; cleanupAfterUnpack therefore retains default_app.asar and version; integrity.js enumerates all resource ASARs and sorts by name; ElectronFramework beforeCopyExtraFiles renames executable then calls addWinAsarIntegrity.",
+    "fix": "Require exact resource key set, verify retained default_app.asar byte-for-byte against upstream manifest and pinned observed digest, independently compute and match both header digests, preserve both in evidence and retain exact executable replay gate. Do not change application, upstream build, or expected payload. Retained default archive is an experimental packaging observation for review; no release approval."
+  },
+  "parentTree": "b2e7b83e0aaf8fa0f95b6d04b86c276fcf1a98c0",
+  "historicalE2Parent": "73c0a8da8d2dd20848c58288640576a25122671c",
+  "historicalE2Tree": "ce54489754115f12d07fd54083af8bd04ccccfb7",
+  "inputs": [
+    {
+      "path": "package.json",
+      "blob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6",
+      "historicalBlob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6"
+    },
+    {
+      "path": "package-lock.json",
+      "blob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660",
+      "historicalBlob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660"
+    },
+    {
+      "path": "scripts/stage-b-lock-admission.cjs",
+      "blob": "58d472142e3f6449fd3759a61325d005b79be1a1",
+      "historicalBlob": "58d472142e3f6449fd3759a61325d005b79be1a1"
+    },
+    {
+      "path": "validation/integration/w5-e3-e4/dependency-input-register.json",
+      "blob": "bb4760b034f6720c786966f1f1a655296d2ab08a",
+      "historicalBlob": "bb4760b034f6720c786966f1f1a655296d2ab08a"
+    }
+  ],
+  "collectionScope": "Fresh offline verification of exact historical Standard unpacked bytes, not a fresh unpacked build. Link current compile to historical compiled source via exact path/hash parity except build identity.",
+  "currentCompile": {
+    "commit": "d7d65cb87f16bc263483c322bbd3f00fd779f696",
+    "run": 49653622743,
+    "expectedFiles": 329,
+    "expectedIdenticalFiles": 328,
+    "expectedChanged": [
+      "dist/build-info.json"
+    ]
+  },
+  "expectedObservation": {
+    "outerFiles": 140,
+    "asarFiles": 569,
+    "packed": 503,
+    "unpacked": 66,
+    "compiledMatched": 281,
+    "excludedPresent": 0,
+    "actualPackages": 22,
+    "missingDeclared": 1,
+    "nonTargetNative": 7,
+    "findings": 0
+  }
+}
