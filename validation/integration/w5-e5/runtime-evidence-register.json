@@ -1,0 +1,52 @@
+{
+  "status": "E5 SYNTHETIC EVIDENCE COLLECTED / REAL RUNTIME NOT RUN",
+  "parent": "811d7d38ebb3692098204ddeffbcdbf9b64c84da",
+  "parentTree": "d7e586ab0b0ed85d9e19a0624965d28a9e30ad42",
+  "prior": {
+    "e2": {
+      "run": 49597686677,
+      "artifact": 16906204997,
+      "scope": "distribution and compiled inputs only"
+    },
+    "e3e4": {
+      "run": 49599279649,
+      "artifact": 16906754561,
+      "sha256": "a444224c4de48210febe317e6e6cd3b98e06b75a37c24ad5d66cac704bc83e69",
+      "packages": 22,
+      "nativeInputs": 8,
+      "wasmInputs": 7,
+      "ocrInputs": 4,
+      "actualAsar": false,
+      "actualPayload": false
+    }
+  },
+  "synthetic": {
+    "run": 49589041159,
+    "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+    "identicalSourceBlobs": 51,
+    "windows": {
+      "artifact": 16904786526,
+      "sha256": "ba7df57718dcea7c3a83d25bca6c3b0c53107e725b1be3ea8628aba619de5068",
+      "passed": 524,
+      "platformSkips": 19
+    },
+    "linux": {
+      "artifact": 16903181830,
+      "sha256": "026d4faf605ac27c3d3f20fef62f45fa45ca1a21404f5a1b03e20cdaecdb98e2",
+      "passed": 708,
+      "platformSkips": 0
+    },
+    "runtime": "NOT-RUN",
+    "counting": "Windows overlaps Linux; reused existing successful synthetic runs; no new executions."
+  },
+  "blocking": [
+    "Actual E2 unpacked build held; actual E3 ASAR and E4 payload not produced.",
+    "Stage B workflow retains unconditional hold; independent review and owner approval required to remove it.",
+    "Real S1 Win32 adapter, disposable standard-user VM and execution/evidence boundary not authorized or established.",
+    "Actual Electron version, process.versions, native addon load and runtime smoke must be recorded in a separately authorized E5 execution."
+  ],
+  "next": "Return to actual E2 build once required scoped authorization exists; then actual E3/E4, E5, F, G, H. Do not invent another synthetic replacement or claim completion.",
+  "approval": false,
+  "packagingHeld": true,
+  "realRuntimeExecuted": false
+}
