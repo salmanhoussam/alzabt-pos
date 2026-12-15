@@ -1,0 +1,144 @@
+# E1-C1 exact locked installer-source evidence. No npm install, package build, Electron or NSIS execution.
+name: W5 E1-C1 GUID source evidence and output reference inventory
+'on':
+  push:
+    branches:
+    - experiment/w5-e1c1-guid-evidence-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1c1-guid-and-reference-evidence:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1c1-guid-evidence-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-e1c1-guid-evidence-r1.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Capture exact locked installer implementation and historical continuity
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or $LASTEXITCODE -ne 0) { throw 'Node mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-admission.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import crypto from 'node:crypto';
+        import {execFileSync} from 'node:child_process';
+        const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
+        const proposal=JSON.parse(git('show','0a6f3f11e958bb4d4531f23f639c78d7d6f8af73:validation/integration/w5-e1b/installer-policy-proposal.json'));
+        assert.equal(proposal.source,process.env.W4_BASE);
+        const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+        const names=['app-builder-lib','builder-util-runtime'];
+        const keys=names.map(n=>'node_modules/'+n);
+        const current=keys.map(k=>({name:k.slice('node_modules/'.length),...Object.fromEntries(['version','resolved','integrity'].map(f=>[f,lock.packages[k][f]]))}));
+        const history=proposal.historical.map(h=>{
+          assert.equal(git('rev-parse',h.commit+':package-lock.json').trim(),h.lockBlob);
+          assert.equal(git('rev-parse',h.commit+':package.json').trim(),h.packageBlob);
+          const l=JSON.parse(git('show',h.commit+':package-lock.json'));
+          const p=JSON.parse(git('show',h.commit+':package.json'));
+          assert.equal(p.build.appId,'com.alzabt.pos');assert.equal(p.build.nsis.guid??null,null);
+          for(const k of keys)for(const f of ['version','resolved','integrity'])assert.equal(l.packages[k][f],lock.packages[k][f],h.commit+' '+k+' '+f);
+          return {commit:h.commit,appId:p.build.appId,explicitGuid:null,sameToolchainTarballs:true};
+        });
+        assert.equal(history.length,7);
+        const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'w5-guid-source-'));
+        const records=[];
+        for(const p of current){
+          const url=new URL(p.resolved);
+          assert.equal(url.origin,'https://registry.npmjs.org');
+          assert.equal(url.pathname,'/'+p.name+'/-/'+p.name+'-'+p.version+'.tgz');
+          const resp=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(60000)});
+          assert.equal(resp.status,200);
+          const bytes=Buffer.from(await resp.arrayBuffer());
+          assert.equal('sha512-'+crypto.createHash('sha512').update(bytes).digest('base64'),p.integrity,'locked tarball integrity');
+          const archive=path.join(root,p.name+'.tgz');fs.writeFileSync(archive,bytes,{flag:'wx'});
+          const members=execFileSync('tar.exe',['-tf',archive],{encoding:'utf8',maxBuffer:16*1024*1024}).split(/\r?\n/).filter(Boolean);
+          fs.writeFileSync('evidence/'+p.name+'-archive-members.txt',members.join('\n')+'\n');
+          const selected=p.name==='app-builder-lib'?members.filter(m=>/^package\/out\/targets\/nsis\/NsisTarget\.js$/.test(m)||/^package\/out\/appInfo\.js$/.test(m)):members.filter(m=>/^package\/out\/(?:uuid|index)\.js$/i.test(m));
+          assert(selected.length>=1,'No expected source members: '+p.name);
+          const sources=[];
+          for(const m of selected){
+            const content=execFileSync('tar.exe',['-xOf',archive,m],{maxBuffer:8*1024*1024});
+            const target='evidence/'+p.name+'-'+path.posix.basename(m);
+            fs.writeFileSync(target,content,{flag:'wx'});
+            sources.push({member:m,sha256:crypto.createHash('sha256').update(content).digest('hex')});
+          }
+          records.push({...p,archiveSha256:crypto.createHash('sha256').update(bytes).digest('hex'),sources});
+        }
+        const target=fs.readFileSync('evidence/app-builder-lib-NsisTarget.js','utf8');
+        const relevant=target.split(/\r?\n/).map((line,i)=>({line:i+1,text:line})).filter(x=>/UUID|uuid|guid|UNINSTALL_APP_KEY|APP_GUID/.test(x.text));
+        assert(relevant.some(x=>/guid/i.test(x.text)),'No GUID source evidence');
+        fs.writeFileSync('evidence/nsis-guid-source-lines.json',JSON.stringify(relevant,null,2)+'\n');
+        // Only derive a candidate if the exact archived code exposes the expected v5 rule and literal namespace.
+        const namespace=target.match(/(?:const|let|var)\s+ELECTRON_BUILDER_NSIS_UUID_NAMESPACE\s*=\s*["']([a-f0-9-]{36})["']/i)?.[1];
+        const rule=relevant.find(x=>/options\.guid\s*\|\|.*\.v5\(\s*appInfo\.id\s*,\s*ELECTRON_BUILDER_NSIS_UUID_NAMESPACE\s*\)/.test(x.text));
+        let derived=null;
+        if(namespace&&rule){
+          const ns=Buffer.from(namespace.replace(/-/g,''),'hex');assert.equal(ns.length,16);
+          const h=crypto.createHash('sha1').update(ns).update('com.alzabt.pos','utf8').digest().subarray(0,16);
+          h[6]=(h[6]&15)|80;h[8]=(h[8]&63)|128;
+          const x=h.toString('hex');derived=[x.slice(0,8),x.slice(8,12),x.slice(12,16),x.slice(16,20),x.slice(20)].join('-');
+        }
+        const report={status:'SOURCE-EVIDENCE-ONLY / PACKAGING-HELD',history,records,derivedGuidCandidate:derived,namespace:namespace??null,rule:rule??null,historicalInstalledRegistry:'NOT VERIFIED',policy:'Keep implicit GUID; no config changes. Independent review of extracted sources and installed evidence required.'};
+        fs.writeFileSync('evidence/guid-evidence.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify({status:report.status,historicalTarballMatches:history.length,derivedGuidCandidate:derived,sourceLines:relevant.length,historicalInstalledRegistry:report.historicalInstalledRegistry}));
+        '@
+        $script | node --input-type=module | Tee-Object evidence/guid-summary.log
+        if ($LASTEXITCODE -ne 0) { throw 'GUID source evidence failed' }
+    - name: Inventory output path references for the policy implementation
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $matches = @(git grep -n -I -i -e release $env:W4_BASE -- .github scripts build tests e2e validation src package.json)
+        if ($LASTEXITCODE -ne 0 -or $matches.Count -eq 0) { throw 'Reference inventory failed' }
+        $matches | Set-Content -Encoding utf8 evidence/output-reference-inventory.txt
+        [ordered]@{scope='all tracked text matches in listed source roots; includes non-output uses needing triage';matches=$matches.Count;source=$env:W4_BASE;changeApplied=$false} | ConvertTo-Json | Tee-Object evidence/output-reference-summary.json
+        foreach ($p in @('dist','release','node_modules')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1c1-guid-and-reference-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
