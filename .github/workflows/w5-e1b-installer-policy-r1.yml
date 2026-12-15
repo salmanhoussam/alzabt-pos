@@ -1,0 +1,126 @@
+# W5 E1-B inert proposal and static checks only. No build, package, runtime or hold changes.
+name: W5 E1-B installer policy proposal R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e1b-installer-policy-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1b-policy-proposal:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1b-installer-policy-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 2 -or $delta[0] -cne "A`t.github/workflows/w5-e1b-installer-policy-r1.yml" -or $delta[1] -cne "A`tvalidation/integration/w5-e1b/installer-policy-proposal.json") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify historical identities and evaluate inert proposal
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import {execFileSync} from 'node:child_process';
+        import {validateInstallerIdentities,INSTALLER_FLAVOURS} from './src/main/installer/installerIdentity.ts';
+        const read=p=>fs.readFileSync(p,'utf8');
+        const proposal=JSON.parse(read('validation/integration/w5-e1b/installer-policy-proposal.json'));
+        assert.equal(proposal.source,process.env.W4_BASE);
+        assert.equal(proposal.status,'PROPOSAL-ONLY / PACKAGING-HELD');
+        const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:8*1024*1024}).trim();
+        const historical=proposal.historical.map(h=>{
+          assert.equal(git('rev-parse',h.commit+':package.json'),h.packageBlob);
+          assert.equal(git('rev-parse',h.commit+':package-lock.json'),h.lockBlob);
+          const p=JSON.parse(git('show',h.commit+':package.json')),l=JSON.parse(git('show',h.commit+':package-lock.json'));
+          assert.equal(p.name,'alzabt-pos');assert.equal(p.productName,'Alzabt POS');
+          assert.equal(p.main,'dist/main/main/main.js');assert.equal(p.build.appId,'com.alzabt.pos');
+          assert.equal(p.build.productName,'Alzabt POS');assert.equal(p.build.nsis.guid??null,null);
+          assert.equal(p.build.nsis.perMachine,false);assert.equal(p.build.nsis.oneClick,false);
+          assert.equal(l.packages['node_modules/electron-builder'].version,'26.15.3');
+          assert.equal(l.packages['node_modules/app-builder-lib'].version,'26.15.3');
+          return {commit:h.commit,version:p.version,appId:p.build.appId,guid:null,builder:'26.15.3'};
+        });
+        assert.equal(historical.length,7);
+        const p=JSON.parse(read('package.json')),b=p.build;
+        assert.equal(p.name,'alzabt-pos');assert.equal(p.productName,'Alzabt POS');assert.equal(p.main,'dist/main/main/main.js');
+        assert.equal(b.appId,'com.alzabt.pos');assert.equal(b.productName,'Alzabt POS');assert.equal(b.nsis.guid??null,null);
+        assert.equal(b.nsis.perMachine,false);assert.equal(b.nsis.oneClick,false);
+        const field=(s,k)=>new RegExp(k+':\\s*[\\x27\\x22]([^\\x27\\x22]+)[\\x27\\x22]').exec(s)?.[1]??null;
+        const actual={standard:{appId:b.appId,productName:b.productName,guid:b.nsis.guid??null,output:b.directories.output}};
+        const configs={earlyAccess:'build/early-access.electron-builder.cjs',preview:'build/preview.electron-builder.cjs',synthetic:'build/synthetic-validation.electron-builder.cjs'};
+        for(const [n,f] of Object.entries(configs))actual[n]=Object.fromEntries(['appId','productName','guid','output'].map(k=>[k,field(read(f),k)]));
+        const before=validateInstallerIdentities(actual,{expected:INSTALLER_FLAVOURS});
+        assert.equal(before.ok,false);assert.equal(before.problems.length,7);
+        assert.equal(before.problems.filter(p=>p.code==='overlapping-output').length,5);
+        assert.equal(git('rev-parse',proposal.trialReference.commit+':package.json'),proposal.trialReference.packageBlob);
+        const t=JSON.parse(git('show',proposal.trialReference.commit+':package.json')),tb=t.build;
+        assert.equal(t.name,'alzabt-pos-trial');assert.equal(tb.appId,'com.alzabt.pos.trial.testonly');
+        assert.equal(tb.productName,'Alzabt POS TRIAL TEST ONLY');assert.equal(tb.nsis.guid,'d12ac5c3-1e6f-4ff5-a3e9-1fa742309a2e');
+        assert.equal(tb.nsis.perMachine,false);assert.equal(tb.nsis.allowElevation,false);
+        assert.equal(tb.nsis.runAfterFinish,false);assert.equal(tb.nsis.deleteAppDataOnUninstall,false);
+        const candidate=Object.fromEntries(Object.entries({...actual,trial:{appId:tb.appId,productName:tb.productName,guid:tb.nsis.guid,output:tb.directories.output}}).map(([n,v])=>[n,{...v,output:proposal.proposedOutput[n]}]));
+        const expected=[...INSTALLER_FLAVOURS,'trial'];
+        const after=validateInstallerIdentities(candidate,{expected});
+        assert.equal(after.ok,false,'No effective legacy GUID proof');
+        const codes=r=>r.problems.map(p=>p.code+':'+p.field+':'+p.flavours.join('+')).sort();
+        assert.deepEqual(codes(after),['missing:guid:standard','not-evaluated:guid:earlyAccess+preview+standard+synthetic+trial'].sort());
+        const overlap=structuredClone(candidate);overlap.trial.output=overlap.standard.output+'/trial';
+        assert(validateInstallerIdentities(overlap,{expected}).problems.some(p=>p.code==='overlapping-output'));
+        const collision=structuredClone(candidate);collision.trial.appId=collision.standard.appId;
+        assert(validateInstallerIdentities(collision,{expected}).problems.some(p=>p.code==='duplicate'&&p.field==='appId'));
+        for(const n of ['earlyAccess','synthetic'])assert.match(read(configs[n]),/^throw new Error\(.+held.+\);\s*$/m);
+        assert.match(read('build/early-access-installer.nsh'),/^!error "Early Access lifecycle held/m);
+        assert.match(read('build/synthetic-validation-hold.nsh'),/^!error "Synthetic validation packaging is held/m);
+        assert.match(read('.github/workflows/stage-b-synthetic-packaging.yml'),/STAGE_B_PACKAGING_HELD/);
+        const report={status:'PROPOSAL-CHECK-PASSED / PACKAGING-HELD',historical,actual,candidate,actualFindings:before.problems,proposedFindings:after.problems,controls:{nestedOutputRefused:true,appIdCollisionRefused:true,holdsPreserved:true},limits:'No actual config modification, effective GUID resolution, packaging or runtime authorization.'};
+        fs.writeFileSync('evidence/policy-review.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify({status:report.status,historical:historical.length,actualFindings:before.problems.length,proposedFindings:after.problems.length,proposedOverlaps:0,trialIdentity:'historical source recovered'}));
+        '@
+        $script | node --experimental-strip-types --input-type=module | Tee-Object evidence/policy-summary.log
+        if ($LASTEXITCODE -ne 0) { throw 'Policy proposal check failed' }
+        foreach ($p in @('dist','release','node_modules')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1b-policy-proposal-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

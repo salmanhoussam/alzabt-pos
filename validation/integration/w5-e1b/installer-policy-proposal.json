@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "status": "PROPOSAL-ONLY / PACKAGING-HELD",
+  "source": "3080c39369908b6fcd13424f716528562c5ea89c",
+  "e1": {
+    "run": 49567328372,
+    "artifact": 16892954253,
+    "digest": "f48542cacff0048de2094a11a315929f015e280b0b9401edb83964492c4b4acd"
+  },
+  "historical": [
+    {
+      "commit": "7c7edcc3ac5c5df3c3f7fea14f27b532196413d4",
+      "packageBlob": "08d648c9cf0e3ebd4a2bc1e406d87cbf565f979c",
+      "lockBlob": "a39902b0b14df6551eb03667e8ce851a9aab4249"
+    },
+    {
+      "commit": "24bdc22560e6f72e8cadc361c8a23151dc6a9681",
+      "packageBlob": "08d648c9cf0e3ebd4a2bc1e406d87cbf565f979c",
+      "lockBlob": "a39902b0b14df6551eb03667e8ce851a9aab4249"
+    },
+    {
+      "commit": "6699f97c163008d44d4644be4ef2954d1a9634c4",
+      "packageBlob": "25ea4913572c7beaa684928e1bfe6c02eb6bc633",
+      "lockBlob": "ee24db802a2fa1a86dcacf3fc369baa3ba44ab31"
+    },
+    {
+      "commit": "68fdf039a7ab29b0c44a76c6bfce6aca42cb58fc",
+      "packageBlob": "25ea4913572c7beaa684928e1bfe6c02eb6bc633",
+      "lockBlob": "ee24db802a2fa1a86dcacf3fc369baa3ba44ab31"
+    },
+    {
+      "commit": "69f1a22c91ddf041ba247b733995ffb38d82d718",
+      "packageBlob": "25ea4913572c7beaa684928e1bfe6c02eb6bc633",
+      "lockBlob": "ee24db802a2fa1a86dcacf3fc369baa3ba44ab31"
+    },
+    {
+      "commit": "6e3984fbd39cdc0cf2bded8caac90bf1b375c2c5",
+      "packageBlob": "25ea4913572c7beaa684928e1bfe6c02eb6bc633",
+      "lockBlob": "ee24db802a2fa1a86dcacf3fc369baa3ba44ab31"
+    },
+    {
+      "commit": "b18b5b4aaf0d8004f7267fb7091c7a87d87eba25",
+      "packageBlob": "b76a8e7bb47ae0ccff05b1a8bb1e647a6c4d4a1d",
+      "lockBlob": "ee24db802a2fa1a86dcacf3fc369baa3ba44ab31"
+    }
+  ],
+  "trialReference": {
+    "commit": "2652d013d1f25df7e6c0b54d0443f8f83dae8f8b",
+    "packageBlob": "34a8a864e456febafd03192b6a2233f75d1890ff"
+  },
+  "standardPolicy": "Preserve existing implicit GUID, appId, productName, package name, main entry and per-user semantics. Do not set an explicit GUID until the effective historical identity is independently verified.",
+  "proposedOutput": {
+    "standard": "release/standard",
+    "preview": "release/owner-preview",
+    "earlyAccess": "release/early-access-20261207",
+    "synthetic": "release/synthetic-validation-20261207",
+    "trial": "release/trial-test-only"
+  },
+  "trialPolicy": "Restore the exact historical trial identity as a proposal only. No merchant usage; separate fresh disposable profile, per-user, no auto launch, no elevation, no automatic data deletion. Historical installer path and data namespace require current lifecycle/runtime review. Do not reuse the current standard-mode trial script as an approved packaging entry.",
+  "signingPolicy": "No signed release claimed. Signing and intermediate producer execution require separate approval.",
+  "requiredBeforeE2": [
+    "Independent source/identity review",
+    "Effective standard GUID/registry continuity with historical installer evidence",
+    "Resolve trial config, scripts, tests, output references and isolation without lifting existing holds",
+    "Approve extractor and effective builder toolchain",
+    "Explicit package-build admission"
+  ],
+  "requiredBeforeE5": [
+    "Electron A1/A2 runtime admission"
+  ],
+  "notes": [
+    "Output paths are proposed, not applied.",
+    "Missing standard GUID and GUID uniqueness remain open. No fake GUID inserted.",
+    "Seven existing findings remain in real configs; proposal should remove only five overlap findings."
+  ]
+}
