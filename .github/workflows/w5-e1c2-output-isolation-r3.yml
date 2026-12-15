@@ -1,0 +1,144 @@
+# E1-C2 candidate source changes only. No packaging, Electron, or installed tests.
+name: W5 E1-C2 output isolation implementation candidate R3
+'on':
+  push:
+    branches:
+    - experiment/w5-e1c2-output-isolation-r3-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1c2-output-isolation:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1c2-output-isolation-r3-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("M`t.github/workflows/preview-installed-windows.yml","A`t.github/workflows/w5-e1c2-output-isolation-r3.yml","M`t.github/workflows/windows-delivery.yml","M`tbuild/preview.electron-builder.cjs","M`te2e/smoke.mjs","M`tpackage.json","M`tscripts/preview-build-candidate.cjs","M`ttests/main/installer/installerIdentityAndHolds.test.ts","A`tvalidation/integration/w5-e1c2/output-policy-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify exact source edits and historical references
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import crypto from 'node:crypto';
+        import {execFileSync} from 'node:child_process';
+        const read=p=>fs.readFileSync(p,'utf8');
+        const git=(...a)=>execFileSync('git',a,{encoding:'utf8',maxBuffer:16*1024*1024});
+        const r=JSON.parse(read('validation/integration/w5-e1c2/output-policy-register.json'));
+        assert.equal(r.base,process.env.W4_BASE);
+        for(const [p,edits] of Object.entries(r.replacements)){
+          let expected=git('show',r.base+':'+p);
+          for(const [a,b,n] of edits){assert.equal(expected.split(a).length-1,n,p);expected=expected.split(a).join(b);}
+          assert.equal(read(p),expected,'unexpected change in '+p);
+        }
+        const before=JSON.parse(git('show',r.base+':package.json')),after=JSON.parse(read('package.json'));
+        before.build.directories.output='release/standard';
+        assert.deepEqual(after,before);
+        assert.equal(after.build.nsis.guid,undefined);
+        const e=r.sourceEvidence,ns=Buffer.from(e.namespace.replace(/-/g,''),'hex');
+        const hash=crypto.createHash('sha1').update(ns).update(e.appId).digest().subarray(0,16);
+        hash[6]=(hash[6]&15)|80;hash[8]=(hash[8]&63)|128;
+        const x=hash.toString('hex'),guid=[x.slice(0,8),x.slice(8,12),x.slice(12,16),x.slice(16,20),x.slice(20)].join('-');
+        assert.equal(guid,e.derivedGuid);
+        const historical=read('.github/workflows/windows-delivery.yml').split(/\r?\n/).filter(s=>s.includes('$old = Get-ChildItem')||s.includes('$exe = Get-ChildItem release -Filter'));
+        assert.equal(historical.length,9);
+        assert.deepEqual(historical,git('show',r.base+':.github/workflows/windows-delivery.yml').split(/\r?\n/).filter(s=>s.includes('$old = Get-ChildItem')||s.includes('$exe = Get-ChildItem release -Filter')));
+        const report={status:'OUTPUT-CANDIDATE / PACKAGING-HELD',changedSourceFiles:Object.keys(r.replacements),historicalOutputReferencesUnchanged:historical.length,derivedGuid:guid,explicitGuidChanged:false,stageBGuardChanged:false,trial:'DEFERRED'};
+        fs.writeFileSync('evidence/output-policy-check.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify(report));
+        '@
+        $script | node --input-type=module | Tee-Object evidence/output-policy-check.log
+        if ($LASTEXITCODE -ne 0) { throw 'Output policy check failed' }
+    - name: Verify unreviewed candidate still refused by unchanged workflow inventory guard
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const file='tests/main/stage-b-synthetic-workflow.test.cjs';
+        const baseline=cp.execFileSync('git',['show',process.env.W4_BASE+':'+file]);
+        assert.deepEqual(fs.readFileSync(file),baseline,'Guard must remain byte-identical');
+        const r=cp.spawnSync(process.execPath,['--test','--test-reporter=tap',file],{encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});
+        const log=(r.stdout||'')+(r.stderr||'');
+        fs.writeFileSync('evidence/workflow-guard.log',log);
+        console.log(log);
+        assert.ifError(r.error);assert.equal(r.signal,null);assert.equal(r.status,1);
+        const lines=log.split(/\r?\n/).map(s=>s.trim());
+        for(const [name,n] of Object.entries({tests:7,pass:3,fail:4,cancelled:0,skipped:0,todo:0}))assert(lines.includes('# '+name+' '+n),'Unexpected TAP total '+name);
+        const outcomes=[...log.matchAll(/^(ok|not ok) (\d+) - (.+)\r?$/gm)].map(m=>({status:m[1],number:Number(m[2]),name:m[3].trim()}));
+        assert.deepEqual(outcomes.map(x=>[x.number,x.status]),[[1,'ok'],[2,'ok'],[3,'ok'],[4,'not ok'],[5,'not ok'],[6,'not ok'],[7,'not ok']]);
+        const segments=log.split(/(?=^not ok \d+ - )/m);
+        for(const [n,msg] of [[4,'Audit required for new or removed workflows'],[5,'Audit required for changed workflow: preview-installed-windows.yml'],[6,'Audit required for changed workflow: preview-installed-windows.yml'],[7,'Audit required for changed workflow: preview-installed-windows.yml']]){
+          const segment=segments.find(s=>s.startsWith('not ok '+n+' - '));
+          assert(segment&&segment.includes(msg),'Unexpected refusal reason for test '+n);
+        }
+        const verdict={status:'EXPECTED-REFUSAL / PACKAGING-HELD',guardByteIdentical:true,childExit:r.status,tests:7,passed:3,expectedRefusals:4,admitted:false,outcomes};
+        fs.writeFileSync('evidence/workflow-guard-verdict.json',JSON.stringify(verdict,null,2)+'\n');
+        console.log(JSON.stringify(verdict));
+        '@
+        $script | node | Tee-Object evidence/workflow-guard-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Expected-refusal verification failed' }
+    - name: Install locked test dependencies
+      shell: pwsh
+      run: |
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock drift' }
+    - name: Focused installer identity ABI and update-layout regression
+      shell: pwsh
+      run: |
+        npx.cmd --no-install vitest run tests/main/installer/installerIdentityAndHolds.test.ts tests/main/installer/nativeAbi.test.ts tests/main/installer/updateLayout.test.ts --reporter=default --reporter=json --outputFile.json=evidence/installer-tests.json *>&1 | Tee-Object evidence/installer-tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Focused installer regression failed' }
+        node -e "const a=require('node:assert/strict'),r=require('./evidence/installer-tests.json');a.equal(r.testResults.length,3);a.equal(r.numTotalTests,135);a.equal(r.numPassedTests,135);a.equal(r.numFailedTests,0);a.equal(r.numPendingTests,0);a.equal(r.numTodoTests,0);console.log('135/135 focused installer tests passed')" | Tee-Object evidence/focused-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Unexpected test inventory' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1c2-output-isolation-evidence-r3
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

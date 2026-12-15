@@ -72,8 +72,8 @@ jobs:
         run: |
           node scripts/preview-build-candidate.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installer = Join-Path $PWD 'release/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe'
-          $manifest = Join-Path $PWD 'release/preview-payload-manifest.json'
+          $installer = Join-Path $PWD 'release/owner-preview/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe'
+          $manifest = Join-Path $PWD 'release/owner-preview/preview-payload-manifest.json'
           $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifestHash = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
           "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
@@ -85,7 +85,7 @@ jobs:
       - name: Installed lifecycle as a disposable standard user, with sentinels
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'alzabt-preview-evidence'
-          ./scripts/preview-hosted-supervisor.ps1 -Installer (Join-Path $PWD 'release/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe') -Manifest (Join-Path $PWD 'release/preview-payload-manifest.json') -EvidenceDir $evidence
+          ./scripts/preview-hosted-supervisor.ps1 -Installer (Join-Path $PWD 'release/owner-preview/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe') -Manifest (Join-Path $PWD 'release/owner-preview/preview-payload-manifest.json') -EvidenceDir $evidence
       - name: Upload synthetic run evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -99,6 +99,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: preview-installer-owner-only
-          path: release/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe
+          path: release/owner-preview/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe
           if-no-files-found: error
           retention-days: 3

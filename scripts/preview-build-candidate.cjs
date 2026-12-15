@@ -29,7 +29,7 @@ function requireReady({ platform, env, source, head, status }) {
 // The caller supplies a builder invocation so tests can use synthetic files;
 // the CLI supplies only the locally installed, pinned electron-builder CLI.
 function buildCandidate(project, runBuilder) {
-  const output = path.join(project, 'release');
+  const output = path.join(project, 'release', 'owner-preview');
   const payload = path.join(output, 'win-unpacked');
   const generated = path.join(project, 'build', 'preview-payload-generated.nsh');
   if (fs.existsSync(output) || fs.existsSync(generated)) throw new Error('Trial build requires fresh output and generated-include paths');

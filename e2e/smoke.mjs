@@ -3,7 +3,7 @@
 //
 //   npm run e2e                      (Windows / macOS)
 //   xvfb-run -a npm run e2e          (Linux without a display)
-//   E2E_EXECUTABLE="release/win-unpacked/Alzabt POS.exe" node e2e/smoke.mjs   (a PACKAGED build)
+//   E2E_EXECUTABLE="release/standard/win-unpacked/Alzabt POS.exe" node e2e/smoke.mjs   (a PACKAGED build)
 //
 // Uses a throw-away profile directory — it never touches a real ledger. Screenshots land in
 // e2e-output/ (git-ignored).

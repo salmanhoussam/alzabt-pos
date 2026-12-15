@@ -4,10 +4,9 @@
  *
  * WP-I1-R2 (WAVE 3, I1-IDENTITY): the R1 check filtered absent values out BEFORE checking uniqueness, so it passed
  * without every field. It now uses validateInstallerIdentities (presence and validity first, then uniqueness). The
- * REAL configs currently have findings — standard has no explicit NSIS guid; preview's output equals standard's
- * ("release"); early-access and synthetic outputs are nested inside it. Changing installer configs is the INSTALLER-
- * POLICY decision (identity/signing), not this round's, so I-REAL pins EXACTLY today's findings: a new problem fails,
- * a fixed one fails too (so the pin is updated deliberately), and nothing is filtered away.
+ * W5 E1-C2 candidate: separate output directories only. Keep the historical implicit standard GUID unchanged.
+ * I-REAL pins the two remaining GUID findings; all five former output overlaps must be absent.
+ * This candidate does not constitute independent policy, packaging or runtime admission.
  * Validating identities is not evidence of a real installation, upgrade or uninstall.
  */
 import { readFileSync, readdirSync } from "node:fs";
@@ -30,13 +29,9 @@ describe("installer identities (real configs)", () => {
     expect(summary(r)).toEqual([
       "missing:guid:standard",
       "not-evaluated:guid:earlyAccess+preview+standard+synthetic",
-      "overlapping-output:output:earlyAccess+preview",
-      "overlapping-output:output:earlyAccess+standard",
-      "overlapping-output:output:preview+standard",
-      "overlapping-output:output:preview+synthetic",
-      "overlapping-output:output:standard+synthetic",
     ].sort());
-    expect(r.ok).toBe(false); // pinned findings, awaiting INSTALLER-POLICY; never reported as a pass
+    expect(r.ok).toBe(false); // GUID and independent policy review remain open
+    expect(Object.fromEntries(Object.entries(flavours).map(([k,v]) => [k,v.output]))).toEqual({ standard: "release/standard", preview: "release/owner-preview", earlyAccess: "release/early-access-20261207", synthetic: "release/synthetic-validation-20261207" });
     expect(flavours.earlyAccess.appId).toMatch(/earlyaccess/);
   });
 });
