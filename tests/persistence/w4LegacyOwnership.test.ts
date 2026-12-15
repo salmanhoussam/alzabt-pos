@@ -1,0 +1,96 @@
+// W4-B: synthetic pre-ownership ledger upgraded to v22; no installed application.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { OperatorService } from '../../src/application/operatorService';
+import { FIXTURE_TERMINAL } from '../../src/fixtures/terminal';
+import { probeEntryData, readRealEntryState } from '../../src/main/entryState';
+import { AuditRepository } from '../../src/persistence/auditRepository';
+import { openDatabase, schemaVersion, type Db } from '../../src/persistence/db';
+import { ledgerEmptiness } from '../../src/persistence/ledgerEmptiness';
+import { MIGRATIONS } from '../../src/persistence/migrations';
+import { OperatorRepository } from '../../src/persistence/operatorRepository';
+import { preLoginScreen } from '../../src/renderer/entryState';
+import { seedLegacyLedger } from '../helpers/legacyLedger';
+
+function withLegacy(check: (file: string) => void): void {
+  expect(MIGRATIONS.length).toBe(22);
+  const dir = mkdtempSync(join(tmpdir(), 'alzabt-w4-owner-'));
+  const file = join(dir, 'synthetic.sqlite');
+  try {
+    const seed = openDatabase(file, MIGRATIONS.slice(0, 2));
+    try { seedLegacyLedger(seed); expect(schemaVersion(seed)).toBe(2); }
+    finally { seed.close(); }
+    check(file);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+function facts(db: Db) {
+  return {
+    sales: db.prepare('SELECT id, receipt_number, total_minor FROM sales ORDER BY receipt_number').all(),
+    lines: db.prepare('SELECT id, sale_id, quantity_milli, line_total_minor FROM sale_lines ORDER BY id').all(),
+    voids: db.prepare('SELECT id, sale_id, reason FROM voids ORDER BY id').all(),
+    auditCount: db.prepare('SELECT count(*) FROM audit_events').pluck().get(),
+    claim: new OperatorRepository(db).terminalClaim(),
+  };
+}
+
+function assertLegacy(db: Db) {
+  expect(schemaVersion(db)).toBe(22);
+  expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+  expect(db.pragma('foreign_key_check')).toEqual([]);
+  expect(facts(db).sales).toEqual([
+    { id: 'legacy-sale-1', receipt_number: 1n, total_minor: 1700n },
+    { id: 'legacy-sale-2', receipt_number: 2n, total_minor: 2800n },
+  ]);
+  expect(facts(db).lines).toHaveLength(3);
+  expect(facts(db).voids).toEqual([{ id: 'void-legacy-sale-2', sale_id: 'legacy-sale-2', reason: 'wrong item rung up' }]);
+  expect(facts(db).claim).toBeNull();
+  expect(ledgerEmptiness(db).empty).toBe(false);
+  expect(ledgerEmptiness(db).reasons).toContain('sales has rows');
+}
+
+function entry(db: Db) {
+  const repo = new OperatorRepository(db);
+  return readRealEntryState(() => repo.terminalClaim() !== null, () => probeEntryData(db), () => ledgerEmptiness(db).empty);
+}
+
+function assertRouting(db: Db) {
+  expect(entry(db)).toEqual({ profile: 'real', terminalClaimed: false, firstRunEligible: false, demoAvailable: false });
+  expect(preLoginScreen(entry(db), null)).toBe('login');
+}
+
+describe('W4-B legacy ownership routing', () => {
+  it('W4-B-OWNER-01 routes a genuinely upgraded v2 ledger with history to login, not new-shop enrollment', () => {
+    withLegacy(file => {
+      const db = openDatabase(file, MIGRATIONS, { fileMustExist: true });
+      try { assertLegacy(db); assertRouting(db); }
+      finally { db.close(); }
+    });
+  });
+
+  it('W4-B-OWNER-02 refuses new-shop enrollment on migrated history and preserves it across reopen', () => {
+    withLegacy(file => {
+      const db = openDatabase(file, MIGRATIONS, { fileMustExist: true });
+      let before: ReturnType<typeof facts>;
+      try {
+        assertLegacy(db);
+        before = facts(db);
+        const service = new OperatorService({
+          operators: new OperatorRepository(db),
+          audit: new AuditRepository(db, { appVersion: 'test', schemaVersion: 22 }),
+          transact: fn => db.transaction(fn).immediate(),
+          terminal: FIXTURE_TERMINAL,
+          ledgerEmpty: () => ledgerEmptiness(db).empty,
+        });
+        expect(() => service.enrollOwner('Synthetic Owner', '482613')).toThrow(expect.objectContaining({ code: 'ENROLLMENT_NOT_AVAILABLE' }));
+        expect(facts(db)).toEqual(before);
+        assertRouting(db);
+      } finally { db.close(); }
+      const reopened = openDatabase(file, MIGRATIONS, { fileMustExist: true });
+      try { assertLegacy(reopened); assertRouting(reopened); expect(facts(reopened)).toEqual(before!); }
+      finally { reopened.close(); }
+    });
+  });
+});

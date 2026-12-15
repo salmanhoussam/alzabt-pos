@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "base": "f09ddf759107f9d9891f500bb5da2e36715f13ca",
+  "baseline3": "1baa3c91b004462a6168f7fc0dee2af29efac2df",
+  "status": "EXPERIMENT-ONLY / independent review pending",
+  "files": [
+    {
+      "path": "tests/persistence/w4LegacyUpgrade.test.ts",
+      "blob": "9872b18e6978e688745b061a181c6af7baf5a9c1",
+      "commit": "f2517bedd2a5fe29519172acb079eea4be4b3c6b",
+      "run": 49427477476,
+      "group": "schema-series",
+      "titles": [
+        "W4-A-DATA-01 preserves two sales, one void, receipt identity and net on upgrade",
+        "W4-A-DATA-02 preserves the same facts on independent reopen without pending migration"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4LegacyOwnership.test.ts",
+      "blob": "5a7b7a24fe1115672f981292670ba1353315462c",
+      "commit": "15543d816a74a3e05c39732c62e14f95070f13b7",
+      "run": 49428136661,
+      "group": "identity-audit",
+      "titles": [
+        "W4-B-OWNER-01 routes a genuinely upgraded v2 ledger with history to login, not new-shop enrollment",
+        "W4-B-OWNER-02 refuses new-shop enrollment on migrated history and preserves it across reopen"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4LegacyRecovery.test.ts",
+      "blob": "ad1555cbf40243bdb6c79e036690b084c5525570",
+      "commit": "5e1c61042b4c2b2877c0a880f6031b5061135cbd",
+      "run": 49428770297,
+      "group": "recovery",
+      "titles": [
+        "W4-C-RECOVERY-01 preserves the pre-migration snapshot and re-upgrades a disposable copy",
+        "W4-C-RECOVERY-02 restores a populated v2 package through startup and keeps its pre-migration snapshot"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4V17Comparison.test.ts",
+      "blob": "096afde5811eb367946a5ee6d58506f56a864eea",
+      "commit": "fe055e9c2b97e90975d63108403aabd66b1934f8",
+      "run": 49429463846,
+      "group": "schema-series",
+      "titles": [
+        "W4-V17-01 intermediate v17 does not claim populated v2 history",
+        "W4-V17-02 claimed v17 shop signs in and sells after v22 upgrade and reopen"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4UpgradeBCD.test.ts",
+      "blob": "d4f0884c0c1743375e5e73d3cdbdc02dc9b3e9cf",
+      "commit": "fbdd65a2cb4e19f405918a3090c6a4c0369dcb69",
+      "run": 49431831692,
+      "group": "schema-series",
+      "titles": [
+        "W4-UPGRADE-B preserves imported v3 catalog, import history and legacy sales",
+        "W4-UPGRADE-C preserves manual v3 product unit without inventing historical sale units",
+        "W4-UPGRADE-D preserves v4 fractional quantity, explicit sale unit and price"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4UpgradeEF.test.ts",
+      "blob": "7831b34b78ed04550f8b1445e1a36ba4c597007f",
+      "commit": "3644c804da17eea5238bc54f47346ae76333958e",
+      "run": 49433113736,
+      "group": "schema-series",
+      "titles": [
+        "W4-UPGRADE-E preserves v5 audit and sales while new invoice tables start empty",
+        "W4-UPGRADE-F preserves v6 final invoice and review without synthesizing a sale"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4UpgradeG.test.ts",
+      "blob": "a65185cf991397cd6276880dbe6164fc60a22dd0",
+      "commit": "39cb3327cde2fd621f261ffdc6d2ab617b974df2",
+      "run": 49437288219,
+      "group": "schema-series",
+      "titles": [
+        "W4-UPGRADE-G preserves v7 ledger, operator identities and invoice link without granting ownership"
+      ]
+    },
+    {
+      "path": "tests/persistence/w4Rollback.test.ts",
+      "blob": "650d6d4de7889de34083c0e5c2f9256d59bfe848",
+      "commit": "6fe3196ba7a97c1240feca2adad34e73c796433a",
+      "run": 49440192531,
+      "group": "recovery",
+      "titles": [
+        "W4-ROLLBACK-01 old schema refuses populated v22 without changing bytes or backups",
+        "W4-ROLLBACK-02 restores v7 snapshot separately and accounts for post-upgrade changes"
+      ]
+    }
+  ],
+  "css": {
+    "path": "src/renderer/styles.css",
+    "blob": "1ef6339488141ce8b8fbd097da69833c42fadbf6",
+    "commit": "a4910372e0a52e453bdfe994128b3ce34abfc3ac",
+    "run": 49429806715
+  },
+  "timeout": {
+    "commit": "f34b96e8151ba4c80b69fb039be643af07e28b66",
+    "run": 49430426579,
+    "existingTests": 80,
+    "executions": 160
+  },
+  "scope": "No installer or signed owner recovery qualification; seven known skips remain strict-red."
+}

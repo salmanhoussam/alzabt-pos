@@ -1,10 +1,10 @@
 # V2.2: cumulative application validation; pending tests remain blocking.
 # Application / synthetic Windows checks only; no installer, Electron, native helper runtime or G1 qualification.
-name: EXPERIMENT BASELINE 3 - Function-first CI - NOT release qualified
+name: EXPERIMENT BASELINE 3 - W4 cumulative Function-first CI - NOT release qualified
 'on':
   push:
     branches:
-    - experiment/baseline3-function-first-20261214
+    - experiment/baseline3-w4-cumulative-r1-20261215
 permissions:
   contents: read
   id-token: none
@@ -36,7 +36,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if ($env:EVENT_FORCED -ne 'false' -or $env:EVENT_DELETED -ne 'false') { throw 'Unexpected push event' }
-        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-function-first-20261214' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-cumulative-r1-20261215' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong repository, branch or runner' }
         $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
         git merge-base --is-ancestor $env:M5_COMBINED HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline ancestry missing' }
         $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Tree identity unavailable' }
@@ -78,7 +78,9 @@ jobs:
           'validation/integration/experiment-04d7f/EVIDENCE.md',
           'validation/integration/services/manifest.json'
         )
-        $actualD7 = @(git diff --name-only $d6 HEAD)
+        $functionFirst = 'f09ddf759107f9d9891f500bb5da2e36715f13ca'
+        git merge-base --is-ancestor $functionFirst HEAD; if ($LASTEXITCODE -ne 0) { throw 'Function First ancestry missing' }
+        $actualD7 = @(git diff --name-only $d6 $functionFirst)
         if ($LASTEXITCODE -ne 0 -or $actualD7.Count -ne $expectedD7.Count -or @($actualD7 | Where-Object { $_ -cnotin $expectedD7 }).Count -ne 0) { throw 'Unexpected D7-F source delta' }
         $pinsD7 = [ordered]@{
           'src/application/advanceService.ts' = 'bc45393a3ac89fd0af137ae147aa728aa628b679'
@@ -109,10 +111,49 @@ jobs:
         # Frozen Baseline 3: only workflow and two branch/digest guard pins may differ.
         $baseline3 = '1baa3c91b004462a6168f7fc0dee2af29efac2df'
         git merge-base --is-ancestor $baseline3 HEAD; if ($LASTEXITCODE -ne 0) { throw 'Baseline 3 ancestry missing' }
-        $delta = @(git diff --name-only $baseline3 HEAD)
+        $delta = @(git diff --name-only $baseline3 $functionFirst)
         $only = @('.github/workflows/alzabt-integration-ci.yml', 'validation/integration/experiment-04d2/check-experiment.cjs', 'tests/main/stage-b-synthetic-workflow.test.cjs')
         if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 3 -or @($delta | Where-Object { $_ -cnotin $only }).Count -ne 0) { throw 'Unexpected delta from Baseline 3' }
         $delta | Set-Content -Encoding utf8 evidence/baseline3-delta.txt
+        # Exact candidate admission relative to immutable Function First; old D7 checks above stay active.
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $functionFirst) { throw 'Unexpected W4 parent' }
+        $w4Delta = @(git diff --name-only $functionFirst HEAD)
+        $expectedW4 = @(
+          '.github/workflows/alzabt-integration-ci.yml',
+          'src/renderer/styles.css',
+          'tests/main/stage-b-synthetic-workflow.test.cjs',
+          'tests/persistence/w4LegacyOwnership.test.ts',
+          'tests/persistence/w4LegacyRecovery.test.ts',
+          'tests/persistence/w4LegacyUpgrade.test.ts',
+          'tests/persistence/w4Rollback.test.ts',
+          'tests/persistence/w4UpgradeBCD.test.ts',
+          'tests/persistence/w4UpgradeEF.test.ts',
+          'tests/persistence/w4UpgradeG.test.ts',
+          'tests/persistence/w4V17Comparison.test.ts',
+          'validation/integration/experiment-w4/check.cjs',
+          'validation/integration/experiment-w4/check.test.cjs',
+          'validation/integration/experiment-w4/inputs.json',
+          'validation/integration/services/manifest-w4.json'
+        )
+        if ($LASTEXITCODE -ne 0 -or $w4Delta.Count -ne $expectedW4.Count -or @($w4Delta | Where-Object { $_ -cnotin $expectedW4 }).Count -ne 0) { throw 'Unexpected W4 candidate delta' }
+        $w4Pins = [ordered]@{
+          'tests/persistence/w4LegacyUpgrade.test.ts' = '9872b18e6978e688745b061a181c6af7baf5a9c1'
+          'tests/persistence/w4LegacyOwnership.test.ts' = '5a7b7a24fe1115672f981292670ba1353315462c'
+          'tests/persistence/w4LegacyRecovery.test.ts' = 'ad1555cbf40243bdb6c79e036690b084c5525570'
+          'tests/persistence/w4V17Comparison.test.ts' = '096afde5811eb367946a5ee6d58506f56a864eea'
+          'tests/persistence/w4UpgradeBCD.test.ts' = 'd4f0884c0c1743375e5e73d3cdbdc02dc9b3e9cf'
+          'tests/persistence/w4UpgradeEF.test.ts' = '7831b34b78ed04550f8b1445e1a36ba4c597007f'
+          'tests/persistence/w4UpgradeG.test.ts' = 'a65185cf991397cd6276880dbe6164fc60a22dd0'
+          'tests/persistence/w4Rollback.test.ts' = '650d6d4de7889de34083c0e5c2f9256d59bfe848'
+          'src/renderer/styles.css' = '1ef6339488141ce8b8fbd097da69833c42fadbf6'
+        }
+        foreach ($file in $w4Pins.Keys) {
+          $blob = (git rev-parse "HEAD:$file").Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $w4Pins[$file]) { throw "W4 candidate blob mismatch: $file" }
+        }
+        $w4Delta | Set-Content evidence/w4-delta.txt
+        $w4Pins | ConvertTo-Json | Set-Content evidence/w4-pins.json
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:
@@ -140,19 +181,19 @@ jobs:
         const fs=require('node:fs'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
         const tracked=execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);
         const files=tracked.filter(p=>/^tests\/.*\.test\.ts$/.test(p));
-        const manifest=JSON.parse(fs.readFileSync('validation/integration/services/manifest.json','utf8'));
+        const manifest=JSON.parse(fs.readFileSync('validation/integration/services/manifest-w4.json','utf8'));
         const mapped=manifest.groups.flatMap(g=>g.files);
         assert.equal(manifest.schema,1);assert.equal(manifest.groups.length,13);
         assert.equal(new Set(manifest.groups.map(g=>g.id)).size,13);
         assert(manifest.groups.every(g=>/^[a-z0-9-]+$/.test(g.id)&&g.files.length));
-        assert.equal(files.length,312);assert.equal(mapped.length,312);
-        assert.equal(new Set(mapped).size,312);assert.deepEqual([...mapped].sort(),[...files].sort());
+        assert.equal(files.length,320);assert.equal(mapped.length,320);
+        assert.equal(new Set(mapped).size,320);assert.deepEqual([...mapped].sort(),[...files].sort());
         const outside=tracked.filter(p=>/^(tests\/|tests-privileged\/|scripts\/|e2e\/|validation\/|management\/)/.test(p)&&!files.includes(p));
         const groups=manifest.groups.map(g=>({id:g.id,files:g.files.length}));
         fs.writeFileSync('evidence/functional-inventory.json',JSON.stringify({scope:'PROVISIONAL-FILE-PARTITION',commit:process.env.GITHUB_SHA,groups,manifest,outsideApplicationInventory:outside},null,2));
         fs.writeFileSync('evidence/expected-files.txt',files.join('\n')+'\n');
         console.log(JSON.stringify({groups,files:files.length,outsideInventory:outside.length}));
-        fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Provisional functional inventory\n'+groups.map(g=>'- '+g.id+': '+g.files+' suites').join('\n')+'\n\n312 mapped application suites. Other paths retained for later review, not qualified.\n');
+        fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Provisional functional inventory\n'+groups.map(g=>'- '+g.id+': '+g.files+' suites').join('\n')+'\n\n320 mapped application suites. Other paths retained for later review, not qualified.\n');
         NODE
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
@@ -214,6 +255,7 @@ jobs:
         $ErrorActionPreference = 'Stop'
         New-Item -ItemType Directory -Path evidence | Out-Null
         $files = @(Get-Content validation/integration/database-suites.txt | Where-Object { $_.Trim() -ne '' })
+        $files += @('tests/persistence/w4LegacyUpgrade.test.ts','tests/persistence/w4LegacyOwnership.test.ts','tests/persistence/w4LegacyRecovery.test.ts','tests/persistence/w4V17Comparison.test.ts','tests/persistence/w4UpgradeBCD.test.ts','tests/persistence/w4UpgradeEF.test.ts','tests/persistence/w4UpgradeG.test.ts','tests/persistence/w4Rollback.test.ts')
         if ($files.Count -eq 0) { throw 'Empty database suite inventory' }
         $tracked = @(git ls-files tests); if ($LASTEXITCODE -ne 0) { throw 'Cannot read tracked files' }
         foreach ($f in $files) { if ($f -cnotin $tracked -or !(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing required suite: $f" } }
@@ -888,7 +930,7 @@ jobs:
         if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
         npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
         if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
-        $manifest = Get-Content -Raw validation/integration/services/manifest.json | ConvertFrom-Json
+        $manifest = Get-Content -Raw validation/integration/services/manifest-w4.json | ConvertFrom-Json
         git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
         if ($LASTEXITCODE -ne 0) { throw 'Inventory failed' }
         $failed = 0
@@ -904,6 +946,11 @@ jobs:
         }
         git diff --exit-code -- src tests package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Tracked inputs changed' }
         if ($failed -ne 0) { throw 'One or more functional groups failed; retain raw evidence' }
+    - name: Build renderer with admitted CSS
+      shell: pwsh
+      run: |
+        npm.cmd run build:renderer *>&1 | Tee-Object evidence/renderer-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
     - name: Check every group and aggregate actual reports without changing test outcomes
       shell: pwsh
       run: |
@@ -911,9 +958,9 @@ jobs:
         $script = @'
         const fs=require('node:fs'),assert=require('node:assert/strict');
         const {summarize,markdown}=require('./validation/integration/services/summarize.cjs');
-        const {evaluate}=require('./validation/integration/experiment-04d2/check-experiment.cjs');
+        const {evaluate}=require('./validation/integration/experiment-w4/check.cjs');
         const read=p=>fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'');
-        const manifest=JSON.parse(read('validation/integration/services/manifest.json'));
+        const manifest=JSON.parse(read('validation/integration/services/manifest-w4.json'));
         const inventory=read('evidence/expected-files.txt');
         const countFields=['numTotalTests','numPassedTests','numFailedTests','numPendingTests','numTodoTests'];
         const combined={success:true,testResults:[],...Object.fromEntries(countFields.map(k=>[k,0]))};
@@ -1048,7 +1095,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-function-first-20261214') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-cumulative-r1-20261215') { throw 'Wrong D3 runner or branch' }
         $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
         if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Hosted Edge missing' }
         $env:PHONE_PRIVACY_BROWSER = $edge
@@ -1070,7 +1117,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-function-first-20261214') { throw 'Wrong D3 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-cumulative-r1-20261215') { throw 'Wrong D3 runner or branch' }
         if ((Get-FileHash -LiteralPath $env:ALZABT_CI_NODE -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:ALZABT_CI_NODE_SHA256) { throw 'Node identity changed' }
         pwsh -NoProfile -NonInteractive -File tests/main/stage-b-job-containment.test.ps1 -NodeExecutable $env:ALZABT_CI_NODE -ExpectedNodeVersion $env:NODE_VERSION *>&1 | Tee-Object -FilePath evidence/d3-containment.log
         $rc = $LASTEXITCODE
@@ -1088,7 +1135,7 @@ jobs:
       timeout-minutes: 10
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-function-first-20261214') { throw 'Wrong D4 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-cumulative-r1-20261215') { throw 'Wrong D4 runner or branch' }
         $inputs = [ordered]@{
           'e2e/dialog-harness-selftest.mjs' = '0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2'
           'e2e/_dialogs.mjs' = 'e4d3fc20e0f3337e92458264ec0af62fd0966f1e'
@@ -1117,7 +1164,7 @@ jobs:
       timeout-minutes: 5
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-function-first-20261214') { throw 'Wrong D6 runner or branch' }
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-cumulative-r1-20261215') { throw 'Wrong D6 runner or branch' }
         if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Source mismatch' }
         $inputs = [ordered]@{
           'tests/helpers/crashRefusal.unit.mjs' = 'b1496debdc65162fb5feaa2f27bc735211aec61c'
@@ -1362,7 +1409,9 @@ jobs:
         if ($testExit -ne 0 -or $checkExit -ne 1) { throw 'Unexpected Vitest or strict checker result' }
         node --test validation/integration/experiment-04d2/check-experiment.test.cjs *>&1 | Tee-Object evidence/experiment-controls.log
         if ($LASTEXITCODE -ne 0) { throw 'Experiment controls failed' }
-        node validation/integration/experiment-04d2/check-experiment.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest.json evidence/experiment-result.json *>&1 | Tee-Object evidence/experiment-check.log
+        node --test validation/integration/experiment-w4/check.test.cjs *>&1 | Tee-Object evidence/w4-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'W4 controls failed' }
+        node validation/integration/experiment-w4/check.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest-w4.json evidence/experiment-result.json *>&1 | Tee-Object evidence/experiment-check.log
         if ($LASTEXITCODE -ne 0) { throw 'Experiment admission failed' }
         'EXPERIMENT PASS ONLY: strict application check FAILED on 7 known skips. Product NOT qualified.' >> $env:GITHUB_STEP_SUMMARY
     - name: Publish application results by service (reporting only)
@@ -1371,7 +1420,7 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         if (!(Test-Path -LiteralPath evidence -PathType Container)) { New-Item -ItemType Directory -Path evidence | Out-Null }
-        node validation/integration/services/summarize.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest.json evidence/service-report.json evidence/service-report.md *>&1 | Tee-Object evidence/service-report.log
+        node validation/integration/services/summarize.cjs evidence/full.json evidence/expected-files.txt validation/integration/services/manifest-w4.json evidence/service-report.json evidence/service-report.md *>&1 | Tee-Object evidence/service-report.log
         $rc = $LASTEXITCODE
         if (Test-Path -LiteralPath evidence/service-report.md -PathType Leaf) { Get-Content -LiteralPath evidence/service-report.md -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
         if ($rc -ne 0) { throw 'Service report incomplete; original regression verdict remains unchanged' }
@@ -1397,7 +1446,7 @@ jobs:
         assert(r.pass);
         for(const key of ['missing','changed','newNonpassing','added','resolved']) assert.equal(r[key].length,0,key);
         assert.equal(r.unresolved.length,7);
-        console.log('Exact grouped/full parity: 312 suites, 4221 assertions, 7 unchanged skips');
+        console.log('Exact grouped/full parity: 320 suites, 4237 assertions, 7 unchanged skips');
         fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'\nGrouped vs full: exact assertion and status parity. No new coverage counted.\n');
         '@
         $script | node; if ($LASTEXITCODE -ne 0) { throw 'Grouped/full parity failed' }
