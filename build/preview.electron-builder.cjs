@@ -32,8 +32,8 @@ module.exports = {
     alzabtFlavor: "owner-preview",
   },
   npmRebuild: false,
-  // Same folder the reviewed hosted pipeline reads (scripts/preview-build-candidate.cjs); the runner is fresh.
-  directories: { output: "release" },
+  // Proposed isolated output; the preview candidate script and workflow use the same path.
+  directories: { output: "release/owner-preview" },
   files: ["dist/**/*", "package.json"],
   asarUnpack: ["node_modules/better-sqlite3/**"],
   extraResources: [

@@ -1,0 +1,106 @@
+{
+  "status": "CANDIDATE-ONLY / PACKAGING-HELD",
+  "base": "3080c39369908b6fcd13424f716528562c5ea89c",
+  "sourceEvidence": {
+    "run": 49572115746,
+    "artifact": 16896255836,
+    "archiveSha256": "c7533f723895a4865d5eb90996526663ed272b3db1eb94596c2a981bc4c5f352",
+    "nsisSourceSha256": "43a6cb5c64b0f0f889bc9dd9d66fa351e5294cd6a7baedfa834c0067fd123372",
+    "uuidSourceSha256": "5a58134245d8e5ae587e995195d3ca33d9f9e273fc077d700e675f4c4005c029",
+    "rule": "options.guid || builder_util_runtime_1.UUID.v5(appInfo.id, ELECTRON_BUILDER_NS_UUID)",
+    "namespace": "50e065bc-3134-11e6-9bab-38c9862bdaf3",
+    "appId": "com.alzabt.pos",
+    "derivedGuid": "069d885f-7fe3-5e70-89af-9c43433003b5",
+    "limit": "Derived from exact archived source; not installed registry or historical installer evidence. The standard explicit guid remains absent."
+  },
+  "outputPaths": {
+    "standard": "release/standard",
+    "preview": "release/owner-preview",
+    "earlyAccess": "release/early-access-20261207",
+    "synthetic": "release/synthetic-validation-20261207",
+    "trial": "DEFERRED-E1-C3"
+  },
+  "replacements": {
+    "package.json": [
+      [
+        "\"output\": \"release\"",
+        "\"output\": \"release/standard\"",
+        1
+      ]
+    ],
+    "build/preview.electron-builder.cjs": [
+      [
+        "// Same folder the reviewed hosted pipeline reads (scripts/preview-build-candidate.cjs); the runner is fresh.",
+        "// Proposed isolated output; the preview candidate script and workflow use the same path.",
+        1
+      ],
+      [
+        "directories: { output: \"release\" }",
+        "directories: { output: \"release/owner-preview\" }",
+        1
+      ]
+    ],
+    "scripts/preview-build-candidate.cjs": [
+      [
+        "const output = path.join(project, 'release');",
+        "const output = path.join(project, 'release', 'owner-preview');",
+        1
+      ]
+    ],
+    ".github/workflows/preview-installed-windows.yml": [
+      [
+        "release/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe",
+        "release/owner-preview/Alzabt-POS-R5-PREVIEW-OWNER-ONLY-Setup-0.1.1.exe",
+        3
+      ],
+      [
+        "release/preview-payload-manifest.json",
+        "release/owner-preview/preview-payload-manifest.json",
+        2
+      ]
+    ],
+    ".github/workflows/windows-delivery.yml": [
+      [
+        "$installer = Get-ChildItem release -Filter \"*Setup*.exe\"",
+        "$installer = Get-ChildItem release/standard -Filter \"*Setup*.exe\"",
+        1
+      ],
+      [
+        "path: release/*Setup*.exe",
+        "path: release/standard/*Setup*.exe",
+        1
+      ]
+    ],
+    "e2e/smoke.mjs": [
+      [
+        "release/win-unpacked/Alzabt POS.exe",
+        "release/standard/win-unpacked/Alzabt POS.exe",
+        1
+      ]
+    ],
+    "tests/main/installer/installerIdentityAndHolds.test.ts": [
+      [
+        " * REAL configs currently have findings — standard has no explicit NSIS guid; preview's output equals standard's\n * (\"release\"); early-access and synthetic outputs are nested inside it. Changing installer configs is the INSTALLER-\n * POLICY decision (identity/signing), not this round's, so I-REAL pins EXACTLY today's findings: a new problem fails,\n * a fixed one fails too (so the pin is updated deliberately), and nothing is filtered away.",
+        " * W5 E1-C2 candidate: separate output directories only. Keep the historical implicit standard GUID unchanged.\n * I-REAL pins the two remaining GUID findings; all five former output overlaps must be absent.\n * This candidate does not constitute independent policy, packaging or runtime admission.",
+        1
+      ],
+      [
+        "      \"overlapping-output:output:earlyAccess+preview\",\n      \"overlapping-output:output:earlyAccess+standard\",\n      \"overlapping-output:output:preview+standard\",\n      \"overlapping-output:output:preview+synthetic\",\n      \"overlapping-output:output:standard+synthetic\",\n",
+        "",
+        1
+      ],
+      [
+        "    expect(r.ok).toBe(false); // pinned findings, awaiting INSTALLER-POLICY; never reported as a pass",
+        "    expect(r.ok).toBe(false); // GUID and independent policy review remain open\n    expect(Object.fromEntries(Object.entries(flavours).map(([k,v]) => [k,v.output]))).toEqual({ standard: \"release/standard\", preview: \"release/owner-preview\", earlyAccess: \"release/early-access-20261207\", synthetic: \"release/synthetic-validation-20261207\" });",
+        1
+      ]
+    ]
+  },
+  "holds": [
+    "Stage B holds unchanged",
+    "Trial historical script remains unadmitted on current source; no Trial run",
+    "Stage B workflow inventory guard must refuse unreviewed workflow changes; do not update its pins in C2",
+    "Electron runtime, packaging, signing and independent review remain held"
+  ],
+  "historical": "Preserve all old worktree release paths, including the previous release build loop. No frozen branch changes."
+}
