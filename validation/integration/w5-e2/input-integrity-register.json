@@ -1,0 +1,46 @@
+{
+  "status": "E2 INPUT VERIFICATION ONLY / PACKAGING HELD",
+  "parent": "de5a0a1fdab641bf2335970cde36c28c06e57660",
+  "source": {
+    "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+    "tree": "46954b7590993e8792cbc6eb039b4f12561f958f",
+    "files": 329,
+    "bytes": 6673995
+  },
+  "artifacts": [
+    {
+      "role": "c4",
+      "run": 49592949323,
+      "artifact": 16904818377,
+      "commit": "de5a0a1fdab641bf2335970cde36c28c06e57660",
+      "sha256": "a50353022b08851833e16d21942ce39ff8dd99a1507f701af9bdaa4ef23df2b5"
+    },
+    {
+      "role": "c5-evidence",
+      "run": 49578230676,
+      "artifact": 16901125476,
+      "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+      "sha256": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68"
+    },
+    {
+      "role": "c5-dist",
+      "run": 49578230676,
+      "artifact": 16901330336,
+      "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+      "sha256": "44fad51eaa386ef079365405f82ce79b2eebd8cf91e8748ddcc8b8888f9640c1"
+    }
+  ],
+  "electron": {
+    "filename": "electron-v44.10.0-win32-x64.zip",
+    "url": "https://github.com/electron/electron/releases/download/v44.10.0/electron-v44.10.0-win32-x64.zip",
+    "version": "44.10.0",
+    "sha256": "64c2d874fea1bd4c8d2e1f2df3a547497044159a6b853dee7fcdff357ff0e3cd",
+    "pinSource": "C4 archived checksum from locked electron npm tarball"
+  },
+  "limits": [
+    "Read-only archive verification; no archive member executed or installed.",
+    "No actual electron-builder --dir, effective ASAR, native ABI, runtime or NSIS proof.",
+    "No application source change, no approval and no hold removal.",
+    "W5-E2 actual unpacked build remains held until scope and prerequisites are separately authorized."
+  ]
+}
