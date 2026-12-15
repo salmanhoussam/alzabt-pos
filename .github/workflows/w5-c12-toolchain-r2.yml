@@ -1,0 +1,201 @@
+# W5 C1/C2 only. No Electron launch, installer compilation, profile access or publication.
+name: W5 C1-C2 R2 Windows environment and locked dependencies
+'on':
+  push:
+    branches:
+    - experiment/w5-c12-toolchain-r2-20261215
+permissions:
+  contents: read
+  id-token: none
+concurrency:
+  group: w5-c12-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  c1-environment:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c12-toolchain-r2-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-c12-toolchain-r2.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Record OS Node npm and static approved lock inventory
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $node = (node --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or $node -cne 'v22.23.4') { throw 'Node mismatch' }
+        $npm = (npm.cmd --version).Trim()
+        if ($LASTEXITCODE -ne 0 -or !$npm) { throw 'npm version unavailable' }
+        $os = Get-CimInstance Win32_OperatingSystem
+        [ordered]@{node=$node;npm=$npm;os=$os.Caption;osVersion=$os.Version;build=$os.BuildNumber;image=$env:ImageVersion;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Tee-Object evidence/environment.json
+        node -e "const a=require('node:assert/strict');a.equal(process.platform,'win32');a.equal(process.arch,'x64');console.log(JSON.stringify(process.versions))" | Tee-Object evidence/node-runtime.json
+        if ($LASTEXITCODE -ne 0) { throw 'Runtime mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-admission.json
+        if ($LASTEXITCODE -ne 0) { throw 'Static lock admission failed' }
+        $lock = Get-Content -Raw evidence/lock-admission.json | ConvertFrom-Json
+        if ($lock.packages -ne 402 -or @($lock.installScripts).Count -ne 4) { throw 'Unexpected lock inventory' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c1-environment-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  c2-dependencies:
+    needs: c1-environment
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c12-toolchain-r2-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-c12-toolchain-r2.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Install exact locked dependencies
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4') { throw 'Node mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Post-install lock admission failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - name: Verify installed package versions and actual Node SQLite transaction
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+        const expected={'electron':'44.10.0','electron-builder':'26.15.3','app-builder-lib':'26.15.3','better-sqlite3':'13.0.3','@electron/rebuild':'4.2.0','typescript':'5.9.3','vite':'8.3.2','vitest':'5.0.3'};
+        const packages={};
+        for(const [name,version] of Object.entries(expected)){
+          const p=JSON.parse(fs.readFileSync(path.join('node_modules',name,'package.json'),'utf8'));
+          assert.equal(p.version,version,name);packages[name]=p.version;
+        }
+        assert.equal(process.platform,'win32');assert.equal(process.arch,'x64');assert.equal(process.version,'v22.23.4');
+        // R1: require.cache was not a reliable inventory of a loaded native addon.
+        // Observe the real loader call in this disposable probe process only.
+        const originalDlopen=process.dlopen, loaded=[];
+        const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+        process.dlopen=function(...args){
+          const filename=args[1];
+          if(typeof filename!=='string'||path.basename(filename).toLowerCase()!=='better_sqlite3.node')
+            return Reflect.apply(originalDlopen,this,args);
+          const file=fs.realpathSync(filename), before=hash(file);
+          const result=Reflect.apply(originalDlopen,this,args);
+          assert.equal(hash(file),before,'Native bytes changed during load');
+          loaded.push({file,sha256:before});
+          return result;
+        };
+        let db;
+        try { const DB=require('better-sqlite3'); db=new DB(':memory:'); }
+        finally { process.dlopen=originalDlopen; }
+        let sqlite;
+        try{
+          db.exec('CREATE TABLE proof (id INTEGER PRIMARY KEY, minor INTEGER NOT NULL)');
+          db.transaction(()=>db.prepare('INSERT INTO proof VALUES (?,?)').run(1,500))();
+          assert.equal(db.prepare('SELECT minor FROM proof WHERE id=1').pluck().get(),500);
+          assert.throws(()=>db.transaction(()=>{db.prepare('INSERT INTO proof VALUES (?,?)').run(2,100);throw Error('synthetic rollback');})(),/synthetic rollback/);
+          assert.equal(db.prepare('SELECT count(*) FROM proof').pluck().get(),1);
+          assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
+          sqlite=db.prepare('SELECT sqlite_version()').pluck().get();
+          const reported=process.report.getReport().sharedObjects.filter(p=>path.basename(p).toLowerCase()==='better_sqlite3.node');
+          assert.equal(loaded.length,1,'Expected one successful SQLite native loader call');
+          const native=loaded[0];
+          const packageRoot=fs.realpathSync(path.resolve('node_modules/better-sqlite3'));
+          const rel=path.relative(packageRoot,native.file);
+          assert(rel && !path.isAbsolute(rel) && rel!=='..' && !rel.startsWith('..'+path.sep),'Loaded native outside locked package');
+          assert.equal(hash(native.file),native.sha256,'Native bytes changed after SQL probe');
+          console.log(JSON.stringify({scope:'NODE runtime only; no Electron ABI claim',packages,runtime:process.versions,platform:process.platform,arch:process.arch,sqlite,nativeFile:path.relative(process.cwd(),native.file),nativeSha256:native.sha256,loadEvidence:'successful original process.dlopen call',diagnosticReportNativeObjects:reported,transaction:'pass',rollback:'pass',integrity:'ok'},null,2));
+        }finally{db.close();}
+        '@
+        $script | node | Tee-Object evidence/native-node.json
+        if ($LASTEXITCODE -ne 0) { throw 'Native SQLite Node probe failed' }
+    - name: Mandatory real file symlink test without privilege changes
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $report = Join-Path $PWD 'evidence/symlink.json'
+        npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/symlink.log
+        if ($LASTEXITCODE -ne 0) { throw 'Real symlink test failed; no fallback or skip' }
+        node tests-privileged/assertVitestResult.mjs $report | Tee-Object evidence/symlink-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Required symlink assertion not proved' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c2-dependencies-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
