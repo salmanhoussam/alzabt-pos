@@ -122,19 +122,7 @@ export function reconstructPartialItems(lines: readonly PositionedLine[]): Parti
     const uncertainBoundary = (l: PositionedLine) => ["quantity", "price"].some((role) =>
       columns(l, role as ColumnRole).some((w) => /\p{L}/u.test(w.text)));
     const end = Math.min(lowerHeader && header !== lowerHeader ? lowerHeader.line.y : Infinity, ...after.filter((l) => metadataLine(l) || uncertainBoundary(l)).map((l) => l.y));
-    const candidateAnchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length)).sort((a, b) => a.y - b.y || a.x0 - b.x0);
-    // A marked vertical discontinuity is evidence to stop, never evidence that
-    // a later numeric-looking region shares these columns. This deliberately
-    // permits omissions; a continuous second table is still indistinguishable.
-    const anchors: PositionedLine[] = [];
-    const first = candidateAnchors[0];
-    const spacing = first ? Math.max(first.y - header.line.y, first.h * 2.5) : 0;
-    let previousY = first?.y ?? 0;
-    for (const candidate of candidateAnchors) {
-      if (candidate.y - previousY > spacing * 1.5) break;
-      anchors.push(candidate);
-      previousY = candidate.y;
-    }
+    const anchors = after.filter((l) => l.y < end && l.wordBoxes?.length && /[A-Za-z\u0600-\u06ff]/.test(columns(l, "description").map((w) => w.text).join(" ")) && (columns(l, "quantity").length || columns(l, "price").length || uncertain(l, "quantity").length || uncertain(l, "price").length));
     const groups = new Map<string, PositionedLine[]>();
     for (const anchor of anchors) {
       // Same source and exact complete word geometry can be alternative readings; text never defines identity.
