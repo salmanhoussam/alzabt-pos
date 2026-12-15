@@ -1,0 +1,172 @@
+# W5 E1 and E4 preflight only; no package creation, config execution, Electron launch or NSIS.
+name: W5 E1 policy and D artifact verification R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e1-payload-preflight-r1-20261215
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+concurrency:
+  group: w5-e1-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  W4_BASE: 3080c39369908b6fcd13424f716528562c5ea89c
+  W4_TREE: f13fbe4d3bd7241acff2f2e728af43251db63c5b
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1-policy-and-d-evidence:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact W4 source plus this workflow only
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1-payload-preflight-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:W4_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:W4_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        if ($LASTEXITCODE -ne 0 -or $delta.Count -ne 1 -or $delta[0] -cne "A`t.github/workflows/w5-e1-payload-preflight-r1.yml") { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Retrieve exact successful D run artifacts and verify archive hashes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/49566101304" -Headers $headers
+        if ($run.conclusion -cne 'success' -or $run.status -cne 'completed' -or $run.head_sha -cne 'ce2e67b8b44f128f2746b39f724e553c6c6db104') { throw 'D run identity mismatch' }
+        if (Test-Path -LiteralPath w5-e-input) { throw 'Fresh input directory required' }
+        New-Item -ItemType Directory -Path w5-e-input | Out-Null
+        $inputs = @(
+          @{id='16893890059';name='w5-d-build-evidence-r1';folder='d-evidence';sha='000acaa26c92878dd25ecdfdabf8550c4912946f8906a5a589f0bede439a4345'},
+          @{id='16893455588';name='w5-d-compiled-dist-not-installer-r1';folder='dist';sha='4acbdf598b637dab8a0186cd3b6c362c1caa103adb572f5c92f26e6a4bdb0071'}
+        )
+        $verified = @()
+        foreach ($a in $inputs) {
+          $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+          if ([string]$meta.id -cne $a.id -or $meta.name -cne $a.name -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$($a.sha)" -or [string]$meta.workflow_run.id -cne '49566101304' -or $meta.workflow_run.head_sha -cne $run.head_sha) { throw 'D artifact metadata mismatch' }
+          $zip = Join-Path $PWD "w5-e-input/$($a.folder).zip"
+          Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -cne $a.sha) { throw 'D artifact archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "w5-e-input/$($a.folder)"
+          $verified += [ordered]@{id=$a.id;name=$a.name;sha256=$actual;run=$run.id;commit=$run.head_sha}
+        }
+        $verified | ConvertTo-Json -Depth 4 | Tee-Object evidence/d-artifact-verification.json
+    - name: Verify installer policy holds and D file identities without packaging
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or $LASTEXITCODE -ne 0) { throw 'Node mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-admission.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import crypto from 'node:crypto';
+        import {createRequire} from 'node:module';
+        import {validateInstallerIdentities,INSTALLER_FLAVOURS} from './src/main/installer/installerIdentity.ts';
+        const require=createRequire(process.cwd()+'/package.json');
+        const {inventory}=require('./scripts/stage-b-generator-capture/payload-inventory.cjs');
+        const read=p=>fs.readFileSync(p,'utf8');
+        const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+        const pkg=JSON.parse(read('package.json')),standard=pkg.build;
+        const configFiles={'earlyAccess':'build/early-access.electron-builder.cjs',synthetic:'build/synthetic-validation.electron-builder.cjs',preview:'build/preview.electron-builder.cjs'};
+        assert.deepEqual(fs.readdirSync('build').filter(p=>p.endsWith('.electron-builder.cjs')).sort(),Object.values(configFiles).map(p=>path.basename(p)).sort());
+        const field=(s,k)=>new RegExp(k+':\\s*[\\x27\\x22]([^\\x27\\x22]+)[\\x27\\x22]').exec(s)?.[1]??null;
+        const flavours={standard:{appId:standard.appId,productName:standard.productName,guid:standard.nsis.guid??null,output:standard.directories.output}};
+        for(const [name,p] of Object.entries(configFiles)){
+          const s=read(p);
+          flavours[name]=Object.fromEntries(['appId','productName','guid','output'].map(k=>[k,field(s,k)]));
+        }
+        const result=validateInstallerIdentities(flavours,{expected:INSTALLER_FLAVOURS});
+        const codes=result.problems.map(p=>p.code+':'+p.field+':'+p.flavours.join('+')).sort();
+        assert.equal(result.ok,false,'Policy status changed; review required');
+        assert.deepEqual(codes,[
+          'missing:guid:standard',
+          'not-evaluated:guid:earlyAccess+preview+standard+synthetic',
+          'overlapping-output:output:earlyAccess+preview',
+          'overlapping-output:output:earlyAccess+standard',
+          'overlapping-output:output:preview+standard',
+          'overlapping-output:output:preview+synthetic',
+          'overlapping-output:output:standard+synthetic'
+        ].sort());
+        for(const name of ['earlyAccess','synthetic']) assert.match(read(configFiles[name]),/^throw new Error\(.+held.+\);\s*$/m);
+        assert.match(read('build/early-access-installer.nsh'),/^!error "Early Access lifecycle held/m);
+        assert.match(read('build/synthetic-validation-hold.nsh'),/^!error "Synthetic validation packaging is held/m);
+        assert.match(read('.github/workflows/stage-b-synthetic-packaging.yml'),/STAGE_B_PACKAGING_HELD/);
+        const trial=read('scripts/trial-build-candidate.cjs');
+        assert.match(trial,/runBuilder\(\['--win', '--x64', '--dir', '--publish', 'never'\]\)/);
+        assert.match(trial,/Alzabt-POS-TRIAL-TEST-ONLY-Setup-0\.1\.1\.exe/);
+        const policy={status:'HOLD-PENDING-INSTALLER-POLICY',flavours,findings:result.problems,trialMode:'uses standard config in current builder invocation; historical trial output name differs from current standard artifact template',standardArtifact:standard.nsis.artifactName,holdsPreserved:true,configHashes:Object.fromEntries(['package.json',...Object.values(configFiles),'build/installer.nsh','build/early-access-installer.nsh','build/synthetic-validation-hold.nsh','build/trial-installer.nsh','build/preview-installer.nsh','scripts/trial-build-candidate.cjs'].map(p=>[p,sha(p)])),pending:['effective legacy GUID continuity','distinct build output directories','trial identity and target flavor','signing policy','independent review','Electron A1/A2 runtime admission']};
+        fs.writeFileSync('evidence/installer-policy.json',JSON.stringify(policy,null,2)+'\n');
+        console.log(JSON.stringify({policy:policy.status,configurations:Object.keys(flavours).length,knownFindings:codes.length,holdsPreserved:true}));
+        const manifest=JSON.parse(read('w5-e-input/d-evidence/build-manifest.json'));
+        assert.equal(manifest.commit,'ce2e67b8b44f128f2746b39f724e553c6c6db104');
+        assert.equal(manifest.w4Base,process.env.W4_BASE);
+        assert.equal(manifest.scope,'compile-only; not a packaged application');
+        assert.equal(manifest.files.length,327);
+        const observed=(await inventory(path.resolve('w5-e-input/dist'))).entries.filter(e=>e.kind==='file').map(e=>({path:'dist/'+e.path,size:e.bytes,sha256:e.sha256}));
+        const sorted=a=>a.slice().sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+        assert.deepEqual(sorted(observed),sorted(manifest.files),'D artifact differs from D manifest');
+        assert.equal(observed.reduce((s,e)=>s+e.size,0),6673625);
+        const info=JSON.parse(read('w5-e-input/dist/build-info.json'));
+        assert.deepEqual(info,manifest.buildInfo);
+        assert.equal(info.build,'ce2e67b');assert.equal(info.version,pkg.version);
+        // Deliberately narrow projection of the explicit dist rules, NOT electron-builder's effective file matcher.
+        const rules=standard.files;
+        assert.equal(rules[0],'dist/**/*');assert.equal(rules.at(-1),'package.json');
+        const exclude=rules.slice(1,-1);
+        assert(exclude.every(r=>/^!dist\/main\/(?:main|preload)\/[A-Za-z0-9_-]+\.\*$/.test(r)));
+        const hits=exclude.map(rule=>({rule,files:observed.filter(e=>e.path.startsWith(rule.slice(1,-1))).map(e=>e.path)}));
+        const omitted=new Set(hits.flatMap(h=>h.files));
+        const included=observed.filter(e=>!omitted.has(e.path));
+        for(const p of ['dist/main/main/main.js','dist/main/preload/preload.js','dist/renderer/index.html','dist/build-info.json'])assert(included.some(e=>e.path===p),p);
+        assert(omitted.has('dist/main/preload/preload-demo.js'));
+        assert.deepEqual(standard.asarUnpack,['node_modules/better-sqlite3/**']);
+        const report={status:'VERIFIED-DIST-ONLY',packageAuthorization:'HELD',dCommit:manifest.commit,w4Base:manifest.w4Base,sourceDistFiles:observed.length,sourceDistBytes:6673625,includedDistFiles:included.length,excludedDistFiles:omitted.size,exclusionMatches:hits,projectedIncluded:included,projectedExcluded:observed.filter(e=>omitted.has(e.path)),declaredAsarUnpack:standard.asarUnpack,limits:['not effective electron-builder file selection','no ASAR','no dependency payload','no unpacked Electron','no installer','no runtime execution']};
+        fs.writeFileSync('evidence/dist-projection.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify({status:report.status,sourceDistFiles:report.sourceDistFiles,sourceDistBytes:report.sourceDistBytes,includedDistFiles:report.includedDistFiles,excludedDistFiles:report.excludedDistFiles,packageAuthorization:report.packageAuthorization}));
+        '@
+        $script | node --experimental-strip-types --input-type=module | Tee-Object evidence/e1-preflight.log
+        if ($LASTEXITCODE -ne 0) { throw 'E1 static preflight failed' }
+        foreach ($p in @('dist','release','node_modules')) { if (Test-Path -LiteralPath $p) { throw "Unexpected build/package output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1-policy-preflight-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
