@@ -1,0 +1,363 @@
+{
+  "status": "E3/E4 INPUT EVIDENCE ONLY / ACTUAL PACKAGE HELD",
+  "parent": "d7cb72699bb691bd327fc730ab33f33c9a4d30a3",
+  "tree": "8672dacd9cd43c2331e46ac1b4ea1d5013e0da9b",
+  "c5": "c3eefa2c80d8c22364af7343dde629327beb4844",
+  "e2": {
+    "run": 49597686677,
+    "artifact": 16906204997,
+    "digest": "ac0e3548952e07541b5c86ac232732f193769309506597781de9613fd27c4d4f",
+    "electronFiles": 73,
+    "compiledFiles": 329
+  },
+  "lockBlob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660",
+  "packages": [
+    {
+      "key": "node_modules/@tesseract.js-data/ara",
+      "version": "1.0.0",
+      "resolved": "https://registry.npmjs.org/@tesseract.js-data/ara/-/ara-1.0.0.tgz",
+      "integrity": "sha512-bB60Av6dsv9LRUrlaM6SgnAwjUpdbanw9Jf3mbhDCZAhX7Cp8u7YjI8EWfCvMhH3R2QJT/2EA8cijqPANOhwaA==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/@tesseract.js-data/eng",
+      "version": "1.0.0",
+      "resolved": "https://registry.npmjs.org/@tesseract.js-data/eng/-/eng-1.0.0.tgz",
+      "integrity": "sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/@types/emscripten",
+      "version": "1.41.6",
+      "resolved": "https://registry.npmjs.org/@types/emscripten/-/emscripten-1.41.6.tgz",
+      "integrity": "sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/better-sqlite3",
+      "version": "13.0.3",
+      "resolved": "https://registry.npmjs.org/better-sqlite3/-/better-sqlite3-13.0.3.tgz",
+      "integrity": "sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/bmp-js",
+      "version": "0.1.0",
+      "resolved": "https://registry.npmjs.org/bmp-js/-/bmp-js-0.1.0.tgz",
+      "integrity": "sha512-vHdS19CnY3hwiNdkaqk93DvjVLfbEcI8mys4UjuWrlX1haDmroo8o4xCzh4wD6DGV6HxRCyauwhHRqMTfERtjw==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/idb-keyval",
+      "version": "6.3.0",
+      "resolved": "https://registry.npmjs.org/idb-keyval/-/idb-keyval-6.3.0.tgz",
+      "integrity": "sha512-um+2dgAWmYsu615EXpWVwSmapJhON0G43t3Ka/EVaohzPQXSMqKEqeDK/oIW3Ow+BXaF2PvSc+oBTFp793A5Ow==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/is-electron",
+      "version": "2.2.2",
+      "resolved": "https://registry.npmjs.org/is-electron/-/is-electron-2.2.2.tgz",
+      "integrity": "sha512-FO/Rhvz5tuw4MCWkpMzHFKWD2LsfHzIb7i6MdPYZ/KW7AlxawyLkqdy+jPZP1WubqEADE3O4FUENlJHDfQASRg==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/is-url",
+      "version": "1.2.4",
+      "resolved": "https://registry.npmjs.org/is-url/-/is-url-1.2.4.tgz",
+      "integrity": "sha512-ITvGim8FhRiYe4IQ5uHSkj7pVaPDrCTkNd3yq3cV7iZAcJdHTUMPMEHcqSOy9xZ9qFenQCvi+2wjH9a1nXqHww==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/node-addon-api",
+      "version": "8.9.2",
+      "resolved": "https://registry.npmjs.org/node-addon-api/-/node-addon-api-8.9.2.tgz",
+      "integrity": "sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/node-fetch",
+      "version": "2.7.0",
+      "resolved": "https://registry.npmjs.org/node-fetch/-/node-fetch-2.7.0.tgz",
+      "integrity": "sha512-c4FRfUm/dbcWZ7U+1Wq0AwCyFL+3nt2bEw05wfxSz+DWpWsitgmSgYmy2dQdWyKC1694ELPqMs/YzUSNozLt8A==",
+      "peerDependencies": {
+        "encoding": "^0.1.0"
+      },
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/opencollective-postinstall",
+      "version": "2.0.3",
+      "resolved": "https://registry.npmjs.org/opencollective-postinstall/-/opencollective-postinstall-2.0.3.tgz",
+      "integrity": "sha512-8AV/sCtuzUeTo8gQK5qDZzARrulB3egtLzFgteqB2tcT4Mw7B8Kt7JcDHmltjz6FOAHsvTevk70gZEbhM4ZS9Q==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/regenerator-runtime",
+      "version": "0.13.11",
+      "resolved": "https://registry.npmjs.org/regenerator-runtime/-/regenerator-runtime-0.13.11.tgz",
+      "integrity": "sha512-kY1AZVr2Ra+t+piVaJ4gxaFaReZVH40AKNo7UCX6W+dEwBo/2oZJzqfuN1qLq1oL45o56cPaTXELwrTh8Fpggg==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/tagged-tag",
+      "version": "1.0.0",
+      "resolved": "https://registry.npmjs.org/tagged-tag/-/tagged-tag-1.0.0.tgz",
+      "integrity": "sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/tesseract.js",
+      "version": "5.1.1",
+      "resolved": "https://registry.npmjs.org/tesseract.js/-/tesseract.js-5.1.1.tgz",
+      "integrity": "sha512-lzVl/Ar3P3zhpUT31NjqeCo1f+D5+YfpZ5J62eo2S14QNVOmHBTtbchHm/YAbOOOzCegFnKf4B3Qih9LuldcYQ==",
+      "peerDependencies": {},
+      "hasInstallScript": true
+    },
+    {
+      "key": "node_modules/tesseract.js-core",
+      "version": "5.1.1",
+      "resolved": "https://registry.npmjs.org/tesseract.js-core/-/tesseract.js-core-5.1.1.tgz",
+      "integrity": "sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/tr46",
+      "version": "0.0.3",
+      "resolved": "https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz",
+      "integrity": "sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/wasm-feature-detect",
+      "version": "1.6.1",
+      "resolved": "https://registry.npmjs.org/wasm-feature-detect/-/wasm-feature-detect-1.6.1.tgz",
+      "integrity": "sha512-R1i9ED8UlLu/foILNB1ck9XS63vdtqU/tP1MCugVekETp/ySCrBZRk5I/zI67cI1wlQYeSonNm1PLjDHZDNg6g==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/webidl-conversions",
+      "version": "3.0.1",
+      "resolved": "https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-3.0.1.tgz",
+      "integrity": "sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/whatwg-url",
+      "version": "5.0.0",
+      "resolved": "https://registry.npmjs.org/whatwg-url/-/whatwg-url-5.0.0.tgz",
+      "integrity": "sha512-saE57nupxk6v3HY35+jzBwYa0rKSy0XR8JSxZPwgLr7ys0IBzhGviA1/TUGJLmSVqs8pb9AnvICXEuOHLprYTw==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/zlibjs",
+      "version": "0.3.1",
+      "resolved": "https://registry.npmjs.org/zlibjs/-/zlibjs-0.3.1.tgz",
+      "integrity": "sha512-+J9RrgTKOmlxFSDHo0pI1xM6BLVUv+o0ZT9ANtCxGkjIVCCUdx9alUF8Gm+dGLKbkkkidWIHFDZHDMpfITt4+w==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/zxing-wasm",
+      "version": "3.1.5",
+      "resolved": "https://registry.npmjs.org/zxing-wasm/-/zxing-wasm-3.1.5.tgz",
+      "integrity": "sha512-jmxXvTCR/qZxMz2XwR6V+nL2BlDTD1aux7ZWSH9BV77TG9u4k0VyHba/NCCHBHJ60Wg6VV0QL/SMlJczKhJI4w==",
+      "peerDependencies": {
+        "@types/emscripten": ">=1.39.6"
+      },
+      "hasInstallScript": false
+    },
+    {
+      "key": "node_modules/zxing-wasm/node_modules/type-fest",
+      "version": "5.10.0",
+      "resolved": "https://registry.npmjs.org/type-fest/-/type-fest-5.10.0.tgz",
+      "integrity": "sha512-NoSdpq/WEiAg5sjmBkmV/hfxv6HJH4NqPNrqjtSO5CwRmpsDfaf4begxW34KdJykH/l1yHtwBWQkCRdoXO8mPA==",
+      "peerDependencies": {},
+      "hasInstallScript": false
+    }
+  ],
+  "edges": [
+    {
+      "from": "",
+      "name": "@tesseract.js-data/ara",
+      "request": "1.0.0",
+      "target": "node_modules/@tesseract.js-data/ara",
+      "optional": false
+    },
+    {
+      "from": "",
+      "name": "@tesseract.js-data/eng",
+      "request": "1.0.0",
+      "target": "node_modules/@tesseract.js-data/eng",
+      "optional": false
+    },
+    {
+      "from": "",
+      "name": "better-sqlite3",
+      "request": "^13.0.3",
+      "target": "node_modules/better-sqlite3",
+      "optional": false
+    },
+    {
+      "from": "node_modules/better-sqlite3",
+      "name": "node-addon-api",
+      "request": "^8.0.0",
+      "target": "node_modules/node-addon-api",
+      "optional": false
+    },
+    {
+      "from": "",
+      "name": "tesseract.js",
+      "request": "5.1.1",
+      "target": "node_modules/tesseract.js",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "bmp-js",
+      "request": "^0.1.0",
+      "target": "node_modules/bmp-js",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "idb-keyval",
+      "request": "^6.2.0",
+      "target": "node_modules/idb-keyval",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "is-electron",
+      "request": "^2.2.2",
+      "target": "node_modules/is-electron",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "is-url",
+      "request": "^1.2.4",
+      "target": "node_modules/is-url",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "node-fetch",
+      "request": "^2.6.9",
+      "target": "node_modules/node-fetch",
+      "optional": false
+    },
+    {
+      "from": "node_modules/node-fetch",
+      "name": "whatwg-url",
+      "request": "^5.0.0",
+      "target": "node_modules/whatwg-url",
+      "optional": false
+    },
+    {
+      "from": "node_modules/whatwg-url",
+      "name": "tr46",
+      "request": "~0.0.3",
+      "target": "node_modules/tr46",
+      "optional": false
+    },
+    {
+      "from": "node_modules/whatwg-url",
+      "name": "webidl-conversions",
+      "request": "^3.0.0",
+      "target": "node_modules/webidl-conversions",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "opencollective-postinstall",
+      "request": "^2.0.3",
+      "target": "node_modules/opencollective-postinstall",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "regenerator-runtime",
+      "request": "^0.13.3",
+      "target": "node_modules/regenerator-runtime",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "tesseract.js-core",
+      "request": "^5.1.1",
+      "target": "node_modules/tesseract.js-core",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "wasm-feature-detect",
+      "request": "^1.2.11",
+      "target": "node_modules/wasm-feature-detect",
+      "optional": false
+    },
+    {
+      "from": "node_modules/tesseract.js",
+      "name": "zlibjs",
+      "request": "^0.3.1",
+      "target": "node_modules/zlibjs",
+      "optional": false
+    },
+    {
+      "from": "",
+      "name": "zxing-wasm",
+      "request": "3.1.5",
+      "target": "node_modules/zxing-wasm",
+      "optional": false
+    },
+    {
+      "from": "node_modules/zxing-wasm",
+      "name": "@types/emscripten",
+      "request": "^1.41.6",
+      "target": "node_modules/@types/emscripten",
+      "optional": false
+    },
+    {
+      "from": "node_modules/zxing-wasm",
+      "name": "type-fest",
+      "request": "^5.10.0",
+      "target": "node_modules/zxing-wasm/node_modules/type-fest",
+      "optional": false
+    },
+    {
+      "from": "node_modules/zxing-wasm/node_modules/type-fest",
+      "name": "tagged-tag",
+      "request": "^1.0.0",
+      "target": "node_modules/tagged-tag",
+      "optional": false
+    }
+  ],
+  "expectedNative": {
+    "path": "package/prebuilds/win32-x64.node",
+    "sha256": "e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a",
+    "source": "observed C2 Node load, run 49560951034"
+  },
+  "limits": [
+    "Declared production dependency traversal only; no peer resolver or actual builder pruning.",
+    "Archive integrity and file bytes only; no native addon or application executed.",
+    "No actual ASAR, unpacked application or installer built. No approval or hold change.",
+    "Actual builder output, dependency layout and payload byte matching remain pending."
+  ]
+}
