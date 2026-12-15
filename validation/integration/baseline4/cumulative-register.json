@@ -1,0 +1,357 @@
+{
+  "status": "BASELINE4 CUMULATIVE CANDIDATE / NOT FROZEN OR APPROVED",
+  "parent": "6c67680ac2f9af7c0228c34b1465f13cf1d4f649",
+  "parentTree": "21d856a465b9c12665831a5a3d54a9a27ebb5225",
+  "c5": "c3eefa2c80d8c22364af7343dde629327beb4844",
+  "w4": {
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+    "tree": "f13fbe4d3bd7241acff2f2e728af43251db63c5b"
+  },
+  "expected": {
+    "files": 321,
+    "passed": 4232,
+    "skipped": 7,
+    "newTests": [
+      [
+        "tests/main/trialHeldEntry.test.ts",
+        "the held Trial entry refuses startup before loading any dependency"
+      ],
+      [
+        "tests/main/trialHeldEntry.test.ts",
+        "Trial points only at its held entry; Standard still uses normal main"
+      ]
+    ]
+  },
+  "applicationDeltaAfterC5": [
+    ".github/workflows/w5-c4-toolchain-source-r1.yml",
+    ".github/workflows/w5-e2-input-integrity-r1.yml",
+    ".github/workflows/w5-e2-standard-unpacked-r1.yml",
+    ".github/workflows/w5-e3-e4-dependency-inputs-r2.yml",
+    ".github/workflows/w5-e3-e4-standard-payload-r3.yml",
+    "validation/integration/w5-c4/toolchain-source-register.json",
+    "validation/integration/w5-e2/input-integrity-register.json",
+    "validation/integration/w5-e2/standard-unpacked-experiment-register.json",
+    "validation/integration/w5-e3-e4/dependency-input-register.json",
+    "validation/integration/w5-e3-e4/standard-payload-verification.json",
+    "validation/integration/w5-e5/runtime-evidence-register.json"
+  ],
+  "artifacts": [
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16885620804,
+      "sha256": "12a89793b809a5f43202518320d97b5f0738ca20d684128c9ae7b82462999a92",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16885471386,
+      "sha256": "9d9e8fbcac71e70af8025e1679dc269beeeb55b7acd1629cd1dbeff1540da330",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16884889525,
+      "sha256": "0e5d2de27a99f0c57b7f9373533cec527214ff996049aadf43d8c8b3384455ec",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16884467132,
+      "sha256": "8d30f88e35168a2d526522f726f52e2c77a635ea2a72e662cd297d724e533611",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16884370278,
+      "sha256": "bbbc020084c3c6be66be4a6d073e3bded6b054c068d1fc73e27462d56c1a18e1",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16884287286,
+      "sha256": "a676682dadd729eb917fa5f36f144e525cd15e2e6924398eaada11349c8a7600",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16884259626,
+      "sha256": "26553431e2915ca245152ecc37d69ecf84581c352d357d466b97ce400b0a10be",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16883341391,
+      "sha256": "8cf3c94d6ab308572a390ce16b465ae634ad2f1033f97a67997031dbcb7b35ec",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16883204617,
+      "sha256": "973974f6d74113111166181d4b544858bd85db22b0df11f18d6c17883d6e121b",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16883193105,
+      "sha256": "a666591d67ef22e3c7a5b7d74f1e410140a10899a2363c3077bbd8b67e98dbbb",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882738215,
+      "sha256": "8d6886be5dba5830ba6e6b7871ee4127acddd5f097f3f606edf98432b43661a4",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882723297,
+      "sha256": "576aeee0eeff363678039e42f0ce82718e3c1211e6c11a11888c8201230dcaf9",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882713266,
+      "sha256": "71247916363ac6dc4698bbbf0091313b5e04dab3a6aa5463abdc1aea444dc9ab",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882708519,
+      "sha256": "7ef72d6bb79d90a4270b01776712ba187729984b5bb1dd5606d6fed1dee0dd42",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882667694,
+      "sha256": "0a62a4ce155a3156643ba9810b8d0c2b3af7cfe5445aceeae02bd73516c48a0e",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882623204,
+      "sha256": "ac063025ad18a6a8ad02e74344f1e76c0686cec0a222be607749299447341757",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882603452,
+      "sha256": "63e0b45dc41ba1aba42c2f73691b038e8783bd37397b72e3bb5abe6c9587e4a7",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882578024,
+      "sha256": "a65bfdd1bd10863ffa8d531fc04cb0c6e3d930ffd06299510cffcbe64bd51afe",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882403021,
+      "sha256": "92f3d81974e830262f22a2f03d738d86a04c0446b479171c2b11db2c36a88b57",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882318321,
+      "sha256": "98f0d98af805ac55cddc24d018bda8f1a1647691909acc7ef22de35d96e6763c",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16882139092,
+      "sha256": "8d648f27807b2f125ff4d2ddab7e957036cff91881814ad6249c3fe8d40be6da",
+      "retain": true
+    },
+    {
+      "run": 49547296581,
+      "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+      "id": 16881579412,
+      "sha256": "35ba958a093b0d04f90af2cddcb838bfdcc92fb6c1a79be40ac0ff9f013f69c5",
+      "retain": true
+    },
+    {
+      "run": 49589041159,
+      "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+      "id": 16904786526,
+      "sha256": "ba7df57718dcea7c3a83d25bca6c3b0c53107e725b1be3ea8628aba619de5068",
+      "retain": true
+    },
+    {
+      "run": 49589041159,
+      "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+      "id": 16903181830,
+      "sha256": "026d4faf605ac27c3d3f20fef62f45fa45ca1a21404f5a1b03e20cdaecdb98e2",
+      "retain": true
+    },
+    {
+      "run": 49589041159,
+      "commit": "9720f4235be38e461639e0cfa14e7004f0fa401e",
+      "id": 16903052296,
+      "sha256": "cb04020025a73c7baaacf54683f18db7e389be641e600421933401ed5e85bbbb",
+      "retain": true
+    },
+    {
+      "run": 49578230676,
+      "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+      "id": 16901330336,
+      "sha256": "44fad51eaa386ef079365405f82ce79b2eebd8cf91e8748ddcc8b8888f9640c1",
+      "retain": true
+    },
+    {
+      "run": 49578230676,
+      "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+      "id": 16901125476,
+      "sha256": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68",
+      "retain": true
+    },
+    {
+      "run": 49560951034,
+      "commit": "7aa3c2ad59aab218f34cfe610095b5a326520edc",
+      "id": 16890570225,
+      "sha256": "f12eb1f6c197c2d36b73d7ea785e36c8ed91459f57f2b79fae69b30d0350f7ac",
+      "retain": true
+    },
+    {
+      "run": 49560951034,
+      "commit": "7aa3c2ad59aab218f34cfe610095b5a326520edc",
+      "id": 16890556269,
+      "sha256": "49ceac29c6b1ebfa635afc0545f2e1b1a30bb8bcb7e2c6ea49a8f86427ce0af4",
+      "retain": true
+    },
+    {
+      "run": 49564540884,
+      "commit": "db1b34802ce9e78247f0de25324cb48aacf34b1d",
+      "id": 16892462819,
+      "sha256": "59b5aabd2d8a8ea59efb2cea83d52a96104b53d81f831b4f5f46b1c9736076d2",
+      "retain": true
+    },
+    {
+      "run": 49566101304,
+      "commit": "ce2e67b8b44f128f2746b39f724e553c6c6db104",
+      "id": 16893890059,
+      "sha256": "000acaa26c92878dd25ecdfdabf8550c4912946f8906a5a589f0bede439a4345",
+      "retain": true
+    },
+    {
+      "run": 49566101304,
+      "commit": "ce2e67b8b44f128f2746b39f724e553c6c6db104",
+      "id": 16893455588,
+      "sha256": "4acbdf598b637dab8a0186cd3b6c362c1caa103adb572f5c92f26e6a4bdb0071",
+      "retain": true
+    },
+    {
+      "run": 49567328372,
+      "commit": "8c02d04694b41841b9182b00279311dae1df0f38",
+      "id": 16892954253,
+      "sha256": "f48542cacff0048de2094a11a315929f015e280b0b9401edb83964492c4b4acd",
+      "retain": true
+    },
+    {
+      "run": 49570946647,
+      "commit": "0a6f3f11e958bb4d4531f23f639c78d7d6f8af73",
+      "id": 16893873276,
+      "sha256": "ab83585b54801fbee7ce65078d7954818984487b37a21b1ff03c29c32c693889",
+      "retain": true
+    },
+    {
+      "run": 49572115746,
+      "commit": "a01da8f6270e0807d8a9c3888e6edcd30b62df9d",
+      "id": 16896255836,
+      "sha256": "c7533f723895a4865d5eb90996526663ed272b3db1eb94596c2a981bc4c5f352",
+      "retain": true
+    },
+    {
+      "run": 49574234550,
+      "commit": "e0022b6eb62929c0a2bcd3b47f18f794e921fc76",
+      "id": 16897545807,
+      "sha256": "90c8be3d68a955b384e382f1c17b1a2908a82373860c13189f3019759baa8fb1",
+      "retain": true
+    },
+    {
+      "run": 49575851492,
+      "commit": "5e47f16256da73e447bdf2346f109fca6821d590",
+      "id": 16896238694,
+      "sha256": "422656cf4387f698b476baaea1ca936b742983f467599e283957e44c1ebabdae",
+      "retain": true
+    },
+    {
+      "run": 49576995809,
+      "commit": "2afbae01c3805241d17e39909f4f6880827eef2b",
+      "id": 16897887433,
+      "sha256": "bf285be19c4498fe16324939bcda5aaef32074314e2ff72b91284f42c3239abb",
+      "retain": true
+    },
+    {
+      "run": 49592949323,
+      "commit": "de5a0a1fdab641bf2335970cde36c28c06e57660",
+      "id": 16904818377,
+      "sha256": "a50353022b08851833e16d21942ce39ff8dd99a1507f701af9bdaa4ef23df2b5",
+      "retain": true
+    },
+    {
+      "run": 49597686677,
+      "commit": "d7cb72699bb691bd327fc730ab33f33c9a4d30a3",
+      "id": 16906204997,
+      "sha256": "ac0e3548952e07541b5c86ac232732f193769309506597781de9613fd27c4d4f",
+      "retain": true
+    },
+    {
+      "run": 49599279649,
+      "commit": "811d7d38ebb3692098204ddeffbcdbf9b64c84da",
+      "id": 16906754561,
+      "sha256": "a444224c4de48210febe317e6e6cd3b98e06b75a37c24ad5d66cac704bc83e69",
+      "retain": true
+    },
+    {
+      "run": 49601618969,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "id": 16909870685,
+      "sha256": "40227b58e3a2adbb6661e7dcd0242931e40d31ebf4e17462a1fd22c49f3dc2f2",
+      "retain": true
+    },
+    {
+      "run": 49601618969,
+      "commit": "73c0a8da8d2dd20848c58288640576a25122671c",
+      "id": 16909780774,
+      "sha256": "b150ced43edb371f43f74b0c87d190dfbed24c639b99ac0fc12ac8cf4cb665d1",
+      "retain": false
+    },
+    {
+      "run": 49606823342,
+      "commit": "6c67680ac2f9af7c0228c34b1465f13cf1d4f649",
+      "id": 16912155677,
+      "sha256": "a812c0fcca3ca127b41977bbf116f8120e30ddcfddc305d80321205bafb202c3",
+      "retain": true
+    }
+  ],
+  "scope": "Collect successful original evidence and re-run current full regression and typecheck. No new package, runtime or installer. No double counting. Historical evidence is not a new execution on this commit.",
+  "open": [
+    "7 known Vitest skips",
+    "4 existing workflow audit refusals",
+    "E5 real VM runtime pending",
+    "F/G/H and final W5 integration acceptance pending",
+    "Trial, Early Access and Synthetic holds preserved",
+    "Standard unsigned experimental output retains default_app.asar and 7 non-target native inputs; review pending"
+  ]
+}
