@@ -1,0 +1,101 @@
+{
+  "status": "APPLICATION BUILD REPROOF / BASELINE4 NOT ACCEPTED",
+  "parent": "b4a5b21d099b129ce0b7ae8f057083fcfbf92bc4",
+  "parentTree": "3e59a9639a3577ab183f5913ccf42c43d1d51038",
+  "previousToolchain": {
+    "run": 49652807042,
+    "commit": "b4a5b21d099b129ce0b7ae8f057083fcfbf92bc4",
+    "artifacts": [
+      {
+        "id": 16934110120,
+        "name": "b4-toolchain-c4",
+        "sha256": "58871b062ccfb08956165bf274076ca3092bdda3133d4b588f07cd475d5b8074",
+        "expired": false
+      },
+      {
+        "id": 16933915495,
+        "name": "b4-toolchain-historical",
+        "sha256": "3bd558fca53c4f36837e88e33727a0a850b17bf42deadcbf0f1c4e6f827b8b47",
+        "expired": false
+      },
+      {
+        "id": 16933111185,
+        "name": "b4-toolchain-c3",
+        "sha256": "a4cb21fa2a76b88b862a155ced8e497f9cc8b4c7bcef8fb59b2e9665f6431d3c",
+        "expired": false
+      },
+      {
+        "id": 16933018186,
+        "name": "b4-toolchain-c2",
+        "sha256": "83267e3d8ad1ac8792d6d5d124462e7f18016252e519389bc86b99f993b40d49",
+        "expired": false
+      },
+      {
+        "id": 16932017311,
+        "name": "b4-toolchain-c1",
+        "sha256": "86114942da783867415c05cd5219bdf3726ebe3ff8eaf278ba6ec381de6f2fb1",
+        "expired": false
+      },
+      {
+        "id": 16931479362,
+        "name": "b4-toolchain-gate",
+        "sha256": "1b9f1ed19a30fced6b0112ef789aa5e6e91e7b99073eb64ba8b79d43096f0b08",
+        "expired": false
+      }
+    ]
+  },
+  "historicalBuild": [
+    {
+      "run": 49566101304,
+      "commit": "ce2e67b8b44f128f2746b39f724e553c6c6db104",
+      "artifacts": [
+        {
+          "id": 16893890059,
+          "name": "w5-d-build-evidence-r1",
+          "sha256": "000acaa26c92878dd25ecdfdabf8550c4912946f8906a5a589f0bede439a4345",
+          "expired": false
+        },
+        {
+          "id": 16893455588,
+          "name": "w5-d-compiled-dist-not-installer-r1",
+          "sha256": "4acbdf598b637dab8a0186cd3b6c362c1caa103adb572f5c92f26e6a4bdb0071",
+          "expired": false
+        }
+      ]
+    },
+    {
+      "run": 49578230676,
+      "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+      "artifacts": [
+        {
+          "id": 16901330336,
+          "name": "w5-e1c5-compiled-dist-not-installer-r1",
+          "sha256": "44fad51eaa386ef079365405f82ce79b2eebd8cf91e8748ddcc8b8888f9640c1",
+          "expired": false
+        },
+        {
+          "id": 16901125476,
+          "name": "w5-e1c5-cumulative-evidence-r1",
+          "sha256": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68",
+          "expired": false
+        }
+      ]
+    }
+  ],
+  "historicalC5Build": {
+    "files": 329,
+    "bytes": 6673995
+  },
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR fixes separate",
+    "Trial packaging held",
+    "Electron ABI and runtime not established"
+  ],
+  "pending": [
+    "Payload integrity",
+    "Unified evidence matrix",
+    "E5/F/G/H"
+  ]
+}

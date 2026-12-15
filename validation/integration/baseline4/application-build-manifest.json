@@ -1,0 +1,1301 @@
+{
+  "schema": 1,
+  "scope": "Fresh compile only, not an installer or packaged app",
+  "base": "b4a5b21d099b129ce0b7ae8f057083fcfbf92bc4",
+  "tree": "3e59a9639a3577ab183f5913ccf42c43d1d51038",
+  "c5Reference": "c3eefa2c80d8c22364af7343dde629327beb4844",
+  "inputs": [
+    {
+      "path": "build/early-access-installer.nsh",
+      "blob": "5c5af9d641bf45551241af074eaba887b85701d4",
+      "c5Blob": "5c5af9d641bf45551241af074eaba887b85701d4"
+    },
+    {
+      "path": "build/early-access.electron-builder.cjs",
+      "blob": "75f3ec91de0bb00dce02febd7c62d61bdd64c7e8",
+      "c5Blob": "75f3ec91de0bb00dce02febd7c62d61bdd64c7e8"
+    },
+    {
+      "path": "build/installer.nsh",
+      "blob": "0a2d42a805bd8393d7b00da344a0b6c14f7fb5ec",
+      "c5Blob": "0a2d42a805bd8393d7b00da344a0b6c14f7fb5ec"
+    },
+    {
+      "path": "build/preview-installer.nsh",
+      "blob": "fb219270f3f71be3354102af3def4ae0f8edbe3d",
+      "c5Blob": "fb219270f3f71be3354102af3def4ae0f8edbe3d"
+    },
+    {
+      "path": "build/preview.electron-builder.cjs",
+      "blob": "0e2b60a73a69f3485635ee696d576caeb45408a2",
+      "c5Blob": "0e2b60a73a69f3485635ee696d576caeb45408a2"
+    },
+    {
+      "path": "build/synthetic-validation-hold.nsh",
+      "blob": "2f1d3b0611aade2d6a4b70f70cb396ae205b624b",
+      "c5Blob": "2f1d3b0611aade2d6a4b70f70cb396ae205b624b"
+    },
+    {
+      "path": "build/synthetic-validation.electron-builder.cjs",
+      "blob": "80ca5a2c479f82d4e33be258ed6bf7e21c5494c7",
+      "c5Blob": "80ca5a2c479f82d4e33be258ed6bf7e21c5494c7"
+    },
+    {
+      "path": "build/trial-installer.nsh",
+      "blob": "a00ade121c697dc88e087b0e8648cdf8709cb3f0",
+      "c5Blob": "a00ade121c697dc88e087b0e8648cdf8709cb3f0"
+    },
+    {
+      "path": "build/trial-w5-hold.nsh",
+      "blob": "0d1e2f5b8ca941ebbf2609c06f915ac19cb3259e",
+      "c5Blob": "0d1e2f5b8ca941ebbf2609c06f915ac19cb3259e"
+    },
+    {
+      "path": "build/trial.electron-builder.cjs",
+      "blob": "38f1db860079835fe36a5ce78d6f1304689ddb30",
+      "c5Blob": "38f1db860079835fe36a5ce78d6f1304689ddb30"
+    },
+    {
+      "path": "package-lock.json",
+      "blob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660",
+      "c5Blob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660"
+    },
+    {
+      "path": "package.json",
+      "blob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6",
+      "c5Blob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6"
+    },
+    {
+      "path": "scripts/write-build-info.mjs",
+      "blob": "3be70970b93f24f8cb5a3fd4a4c6bb2425bbf3b2",
+      "c5Blob": "3be70970b93f24f8cb5a3fd4a4c6bb2425bbf3b2"
+    },
+    {
+      "path": "src/application/advanceService.ts",
+      "blob": "bc45393a3ac89fd0af137ae147aa728aa628b679",
+      "c5Blob": "bc45393a3ac89fd0af137ae147aa728aa628b679"
+    },
+    {
+      "path": "src/application/cashierAuth.ts",
+      "blob": "aa2f4a0bb8c9fa714ddf6898ff2b33615f8c74d6",
+      "c5Blob": "aa2f4a0bb8c9fa714ddf6898ff2b33615f8c74d6"
+    },
+    {
+      "path": "src/application/dailyMoneyService.ts",
+      "blob": "8ba8008699e94ae7ca894690b3fcf5f90c2307b2",
+      "c5Blob": "8ba8008699e94ae7ca894690b3fcf5f90c2307b2"
+    },
+    {
+      "path": "src/application/invoiceCreditPort.ts",
+      "blob": "8373ff48aa8d9ccb849d0c92a76554c1a07f51fc",
+      "c5Blob": "8373ff48aa8d9ccb849d0c92a76554c1a07f51fc"
+    },
+    {
+      "path": "src/application/invoiceService.ts",
+      "blob": "7279be60ea02ce9878bf13f0a0796a88bac91a71",
+      "c5Blob": "7279be60ea02ce9878bf13f0a0796a88bac91a71"
+    },
+    {
+      "path": "src/application/ledgerService.ts",
+      "blob": "0017edeb5e21b06ea6a242883b04a5b1b189a49f",
+      "c5Blob": "0017edeb5e21b06ea6a242883b04a5b1b189a49f"
+    },
+    {
+      "path": "src/application/operatorService.ts",
+      "blob": "e76276cd61672c2c66ee225dbf9d44dc2f2e0646",
+      "c5Blob": "e76276cd61672c2c66ee225dbf9d44dc2f2e0646"
+    },
+    {
+      "path": "src/application/partyService.ts",
+      "blob": "888038c879ac045fe0648b6493ce404c8bc26840",
+      "c5Blob": "888038c879ac045fe0648b6493ce404c8bc26840"
+    },
+    {
+      "path": "src/application/posService.ts",
+      "blob": "e45b1e74006e7a7d0d437103edba500a857c0a33",
+      "c5Blob": "e45b1e74006e7a7d0d437103edba500a857c0a33"
+    },
+    {
+      "path": "src/application/saleReceiptService.ts",
+      "blob": "7f1c5688612c41977eb63172ac3e4443c12da471",
+      "c5Blob": "7f1c5688612c41977eb63172ac3e4443c12da471"
+    },
+    {
+      "path": "src/application/seedActor.ts",
+      "blob": "8a7c68120710766d0909c7647c5648833c63d165",
+      "c5Blob": "8a7c68120710766d0909c7647c5648833c63d165"
+    },
+    {
+      "path": "src/domain/acceptedPayments.ts",
+      "blob": "ed519bf934d6939f90b6fc666cc86de887ee83bf",
+      "c5Blob": "ed519bf934d6939f90b6fc666cc86de887ee83bf"
+    },
+    {
+      "path": "src/domain/amountInWords.ts",
+      "blob": "a4d2121310f0336e7f90288fd2dc6d7124102d65",
+      "c5Blob": "a4d2121310f0336e7f90288fd2dc6d7124102d65"
+    },
+    {
+      "path": "src/domain/arabic.ts",
+      "blob": "d0598ead52df995c9ad3a640ac54a5f594e4ed8f",
+      "c5Blob": "d0598ead52df995c9ad3a640ac54a5f594e4ed8f"
+    },
+    {
+      "path": "src/domain/audit.ts",
+      "blob": "374711950414e446ce33ca4a62f4bf25fd93559b",
+      "c5Blob": "374711950414e446ce33ca4a62f4bf25fd93559b"
+    },
+    {
+      "path": "src/domain/barcode.ts",
+      "blob": "c0ed3ea5b393901f6783f914dd063e65ae0d25af",
+      "c5Blob": "c0ed3ea5b393901f6783f914dd063e65ae0d25af"
+    },
+    {
+      "path": "src/domain/businessDay.ts",
+      "blob": "3df0e0bedf9a97b94b99dc2e21c812705c45574f",
+      "c5Blob": "3df0e0bedf9a97b94b99dc2e21c812705c45574f"
+    },
+    {
+      "path": "src/domain/cart.ts",
+      "blob": "8accd7afd54a32981d92155423d47a633eb11c59",
+      "c5Blob": "8accd7afd54a32981d92155423d47a633eb11c59"
+    },
+    {
+      "path": "src/domain/catalog.ts",
+      "blob": "99d3375f83c2c62b3e22194724d6936340bda644",
+      "c5Blob": "99d3375f83c2c62b3e22194724d6936340bda644"
+    },
+    {
+      "path": "src/domain/catalogImport.ts",
+      "blob": "aef37b456b7eaa998465b3cde965c147bdae360c",
+      "c5Blob": "aef37b456b7eaa998465b3cde965c147bdae360c"
+    },
+    {
+      "path": "src/domain/category.ts",
+      "blob": "7488c8fb48e8753dbeb9439ac26f204289658839",
+      "c5Blob": "7488c8fb48e8753dbeb9439ac26f204289658839"
+    },
+    {
+      "path": "src/domain/dailyMoney.ts",
+      "blob": "460a686500ee9d1dcde910b27b8b526e323efa67",
+      "c5Blob": "460a686500ee9d1dcde910b27b8b526e323efa67"
+    },
+    {
+      "path": "src/domain/documentNumber.ts",
+      "blob": "d48d76bca360ffe00701b1a5bf586af3085b7d30",
+      "c5Blob": "d48d76bca360ffe00701b1a5bf586af3085b7d30"
+    },
+    {
+      "path": "src/domain/errors.ts",
+      "blob": "9071b964b0125dd574358e7a2ccac2aa4853e300",
+      "c5Blob": "9071b964b0125dd574358e7a2ccac2aa4853e300"
+    },
+    {
+      "path": "src/domain/invoice.ts",
+      "blob": "0e94b67aa37e9b6ff24114b7331d7519fcb54984",
+      "c5Blob": "0e94b67aa37e9b6ff24114b7331d7519fcb54984"
+    },
+    {
+      "path": "src/domain/invoiceMatching.ts",
+      "blob": "1ff8f9b477d9dff480621b04077871ab0f936bfa",
+      "c5Blob": "1ff8f9b477d9dff480621b04077871ab0f936bfa"
+    },
+    {
+      "path": "src/domain/invoiceOcrRows.ts",
+      "blob": "162008ae641619ba1edfa633a2f5fe00e3c9d7bb",
+      "c5Blob": "162008ae641619ba1edfa633a2f5fe00e3c9d7bb"
+    },
+    {
+      "path": "src/domain/invoiceUnits.ts",
+      "blob": "a815009a1ed78f901bd039247808330b76874e35",
+      "c5Blob": "a815009a1ed78f901bd039247808330b76874e35"
+    },
+    {
+      "path": "src/domain/lbpDisplay.ts",
+      "blob": "2c65bbcb8a1c9b70dacbf1dd7a95640f5cb86a72",
+      "c5Blob": "2c65bbcb8a1c9b70dacbf1dd7a95640f5cb86a72"
+    },
+    {
+      "path": "src/domain/ledger.ts",
+      "blob": "f205f00e3f9f43fa1bfbbbcf2dbb969011c519f7",
+      "c5Blob": "f205f00e3f9f43fa1bfbbbcf2dbb969011c519f7"
+    },
+    {
+      "path": "src/domain/money.ts",
+      "blob": "91bde0086e3548a1bc14471d0d8b5d341950f1bf",
+      "c5Blob": "91bde0086e3548a1bc14471d0d8b5d341950f1bf"
+    },
+    {
+      "path": "src/domain/ocrLayout.ts",
+      "blob": "2efcccc3f76fbdc64c024a75d5d731d8d19e61a4",
+      "c5Blob": "2efcccc3f76fbdc64c024a75d5d731d8d19e61a4"
+    },
+    {
+      "path": "src/domain/onlineCatalog.ts",
+      "blob": "084affaf196189bd966c30e22f03f3d6429cc738",
+      "c5Blob": "084affaf196189bd966c30e22f03f3d6429cc738"
+    },
+    {
+      "path": "src/domain/party.ts",
+      "blob": "e4f2dbbd76e3e4ea07c4f75ca02fe9baa4666b19",
+      "c5Blob": "e4f2dbbd76e3e4ea07c4f75ca02fe9baa4666b19"
+    },
+    {
+      "path": "src/domain/phoneInvoiceBatch.ts",
+      "blob": "81c003dc5cac99b973289002adb1df769e113438",
+      "c5Blob": "81c003dc5cac99b973289002adb1df769e113438"
+    },
+    {
+      "path": "src/domain/phoneSession.ts",
+      "blob": "02e9dd76adca9917bae4ea2173f388982e6db68d",
+      "c5Blob": "02e9dd76adca9917bae4ea2173f388982e6db68d"
+    },
+    {
+      "path": "src/domain/phoneSubmission.ts",
+      "blob": "534185b67d1efa6f9bf3dba0a87f7e9c4d422826",
+      "c5Blob": "534185b67d1efa6f9bf3dba0a87f7e9c4d422826"
+    },
+    {
+      "path": "src/domain/photoInvoiceReview.ts",
+      "blob": "227360aa54b9c0da14119cae674038df7e48236c",
+      "c5Blob": "227360aa54b9c0da14119cae674038df7e48236c"
+    },
+    {
+      "path": "src/domain/pinLockout.ts",
+      "blob": "3f63a94a4f16fda44382e9aa0fa61636d33c4da4",
+      "c5Blob": "3f63a94a4f16fda44382e9aa0fa61636d33c4da4"
+    },
+    {
+      "path": "src/domain/pinRule.ts",
+      "blob": "fed484d3a7e0b47e30ea87daeb797037dfb9acd4",
+      "c5Blob": "fed484d3a7e0b47e30ea87daeb797037dfb9acd4"
+    },
+    {
+      "path": "src/domain/productDraft.ts",
+      "blob": "79292a8c7cfc8e69893499022b2a63543936c916",
+      "c5Blob": "79292a8c7cfc8e69893499022b2a63543936c916"
+    },
+    {
+      "path": "src/domain/productImage.ts",
+      "blob": "0e63770a46443084814dcd5da81e0388943cc838",
+      "c5Blob": "0e63770a46443084814dcd5da81e0388943cc838"
+    },
+    {
+      "path": "src/domain/quantity.ts",
+      "blob": "66c6b87dac050d5615bf0829085f4d6b08ac39ee",
+      "c5Blob": "66c6b87dac050d5615bf0829085f4d6b08ac39ee"
+    },
+    {
+      "path": "src/domain/report.ts",
+      "blob": "0c54ed268ab06ed257c512787191dc097ac63128",
+      "c5Blob": "0c54ed268ab06ed257c512787191dc097ac63128"
+    },
+    {
+      "path": "src/domain/sale.ts",
+      "blob": "6d9efe3835dc6fbdc267b1897c26028af9213920",
+      "c5Blob": "6d9efe3835dc6fbdc267b1897c26028af9213920"
+    },
+    {
+      "path": "src/fixtures/cashiers.ts",
+      "blob": "7048f5a31ae27c95feab3a930945475f8aa0a5ff",
+      "c5Blob": "7048f5a31ae27c95feab3a930945475f8aa0a5ff"
+    },
+    {
+      "path": "src/fixtures/catalog.ts",
+      "blob": "32125a941cdfb4f85a8f3e7b93b2147c51a2b354",
+      "c5Blob": "32125a941cdfb4f85a8f3e7b93b2147c51a2b354"
+    },
+    {
+      "path": "src/fixtures/terminal.ts",
+      "blob": "83467cddeb602bb4b0059cd0cdb2622f5c6a5899",
+      "c5Blob": "83467cddeb602bb4b0059cd0cdb2622f5c6a5899"
+    },
+    {
+      "path": "src/main/advanceDocument.ts",
+      "blob": "acd53a6fb7241636aa4ff4372a0ecb859557c10d",
+      "c5Blob": "acd53a6fb7241636aa4ff4372a0ecb859557c10d"
+    },
+    {
+      "path": "src/main/autoStart.ts",
+      "blob": "5e8d2137f56aadec524ed3851e2cc46020b8c877",
+      "c5Blob": "5e8d2137f56aadec524ed3851e2cc46020b8c877"
+    },
+    {
+      "path": "src/main/backupRestore.ts",
+      "blob": "29d279714fce6dd6529c949196cd7bce64e2cabe",
+      "c5Blob": "29d279714fce6dd6529c949196cd7bce64e2cabe"
+    },
+    {
+      "path": "src/main/buildInfo.ts",
+      "blob": "a12598fce8a4c08ae0f53ad020adf8d4008d38a3",
+      "c5Blob": "a12598fce8a4c08ae0f53ad020adf8d4008d38a3"
+    },
+    {
+      "path": "src/main/channelPolicy.ts",
+      "blob": "0beb2f5a907cbdbeba43b900b3566f3dd66a04b8",
+      "c5Blob": "0beb2f5a907cbdbeba43b900b3566f3dd66a04b8"
+    },
+    {
+      "path": "src/main/collectionDocument.ts",
+      "blob": "e23238f2d108b1a18458dd4919b04f9375051325",
+      "c5Blob": "e23238f2d108b1a18458dd4919b04f9375051325"
+    },
+    {
+      "path": "src/main/demoAssets.ts",
+      "blob": "f350c227bb46ead439cde2edbb5543cfafb681e9",
+      "c5Blob": "f350c227bb46ead439cde2edbb5543cfafb681e9"
+    },
+    {
+      "path": "src/main/demoCatalog.ts",
+      "blob": "14986fba9deb6f9f762a2e24f48bb208fd80ba46",
+      "c5Blob": "14986fba9deb6f9f762a2e24f48bb208fd80ba46"
+    },
+    {
+      "path": "src/main/demoConstants.ts",
+      "blob": "7c74ceab298dcc7be7f9c2146565704a46d62c8e",
+      "c5Blob": "7c74ceab298dcc7be7f9c2146565704a46d62c8e"
+    },
+    {
+      "path": "src/main/demoDevEntry.ts",
+      "blob": "964bd5d1b8c89d47a3c24b0e7f46c89026f54188",
+      "c5Blob": "964bd5d1b8c89d47a3c24b0e7f46c89026f54188"
+    },
+    {
+      "path": "src/main/demoDevGate.ts",
+      "blob": "3bbdc292f2234f708da457786f1aaa8efe5515a0",
+      "c5Blob": "3bbdc292f2234f708da457786f1aaa8efe5515a0"
+    },
+    {
+      "path": "src/main/demoDevMain.ts",
+      "blob": "c4936dad5789cb2d452a2ca0dcb28a74df32bfc2",
+      "c5Blob": "c4936dad5789cb2d452a2ca0dcb28a74df32bfc2"
+    },
+    {
+      "path": "src/main/demoHandoverStartup.ts",
+      "blob": "a1c2bf82a22fad37d96ee56760497a9230baa662",
+      "c5Blob": "a1c2bf82a22fad37d96ee56760497a9230baa662"
+    },
+    {
+      "path": "src/main/demoJourneyProbe.ts",
+      "blob": "30e1f929ec8698296c3ee5cafec3fad8485aa7b5",
+      "c5Blob": "30e1f929ec8698296c3ee5cafec3fad8485aa7b5"
+    },
+    {
+      "path": "src/main/demoLaunchRecords.ts",
+      "blob": "74decad23259b907d3d26f39cd39ae3f410b82a8",
+      "c5Blob": "74decad23259b907d3d26f39cd39ae3f410b82a8"
+    },
+    {
+      "path": "src/main/demoLifecycle.ts",
+      "blob": "4bd80358fb38e94debc6a1ede721a4f57286244d",
+      "c5Blob": "4bd80358fb38e94debc6a1ede721a4f57286244d"
+    },
+    {
+      "path": "src/main/demoLogoVault.ts",
+      "blob": "4b9e3e5abec4bed2b7b38c8c8f026131fe14e017",
+      "c5Blob": "4b9e3e5abec4bed2b7b38c8c8f026131fe14e017"
+    },
+    {
+      "path": "src/main/demoPolicy.ts",
+      "blob": "bbdb34b458798df766330cf2f9873046d2b22056",
+      "c5Blob": "bbdb34b458798df766330cf2f9873046d2b22056"
+    },
+    {
+      "path": "src/main/demoPreview.ts",
+      "blob": "04800b31960ab80cbb69866ba0d12e445d66dd08",
+      "c5Blob": "04800b31960ab80cbb69866ba0d12e445d66dd08"
+    },
+    {
+      "path": "src/main/demoPreviewPorts.ts",
+      "blob": "4dfb3f184efcdbdd921fbe49ef521a5a242be90b",
+      "c5Blob": "4dfb3f184efcdbdd921fbe49ef521a5a242be90b"
+    },
+    {
+      "path": "src/main/demoPrint.ts",
+      "blob": "7861857149648e207fbed761fe73d88702f1e319",
+      "c5Blob": "7861857149648e207fbed761fe73d88702f1e319"
+    },
+    {
+      "path": "src/main/demoProfile.ts",
+      "blob": "a9e33d9a76d99ea7b20721d05d7e1f1ff1dbb725",
+      "c5Blob": "a9e33d9a76d99ea7b20721d05d7e1f1ff1dbb725"
+    },
+    {
+      "path": "src/main/demoRendererPolicy.ts",
+      "blob": "a0f380b6e0b748652accd5e0f735bc19172bb70a",
+      "c5Blob": "a0f380b6e0b748652accd5e0f735bc19172bb70a"
+    },
+    {
+      "path": "src/main/demoRuntime.ts",
+      "blob": "c54944ab991897269e7f632be458f4b6b6c7fd68",
+      "c5Blob": "c54944ab991897269e7f632be458f4b6b6c7fd68"
+    },
+    {
+      "path": "src/main/demoSeed.ts",
+      "blob": "229e94c50680187ff78f1403355ed0591de87ba2",
+      "c5Blob": "229e94c50680187ff78f1403355ed0591de87ba2"
+    },
+    {
+      "path": "src/main/demoSeedAccounts.ts",
+      "blob": "b58f0ff10f80729e20f5c04c86322ee1005d54bf",
+      "c5Blob": "b58f0ff10f80729e20f5c04c86322ee1005d54bf"
+    },
+    {
+      "path": "src/main/demoSeedAssembly.ts",
+      "blob": "3d3e93a5d9fc077a08cfad6a8b9f05184348b5f3",
+      "c5Blob": "3d3e93a5d9fc077a08cfad6a8b9f05184348b5f3"
+    },
+    {
+      "path": "src/main/demoSeedBootstrap.ts",
+      "blob": "7fca72dc244b8454469a5a3c0f8310192e3ddf48",
+      "c5Blob": "7fca72dc244b8454469a5a3c0f8310192e3ddf48"
+    },
+    {
+      "path": "src/main/demoSeedIdentity.ts",
+      "blob": "b2c7061fd4a00fe8900041d4f27f4262a5809754",
+      "c5Blob": "b2c7061fd4a00fe8900041d4f27f4262a5809754"
+    },
+    {
+      "path": "src/main/demoSeedMedia.ts",
+      "blob": "9307b8d10d09e6c82e6d0b8a6f73f66fb0b6ae40",
+      "c5Blob": "9307b8d10d09e6c82e6d0b8a6f73f66fb0b6ae40"
+    },
+    {
+      "path": "src/main/demoSeedReadback.ts",
+      "blob": "37a4c76b84c4afcb531098f70e8ac5261d69836a",
+      "c5Blob": "37a4c76b84c4afcb531098f70e8ac5261d69836a"
+    },
+    {
+      "path": "src/main/demoSyntheticStartup.ts",
+      "blob": "71911e91c49d385ffd93d623b6fb8586e8dac728",
+      "c5Blob": "71911e91c49d385ffd93d623b6fb8586e8dac728"
+    },
+    {
+      "path": "src/main/diagnostics.ts",
+      "blob": "a267abea718244285735acbf54e102eb0929300e",
+      "c5Blob": "a267abea718244285735acbf54e102eb0929300e"
+    },
+    {
+      "path": "src/main/earlyAccessEntry.ts",
+      "blob": "46c2f825c62e218045a293876207b67bc4e62030",
+      "c5Blob": "46c2f825c62e218045a293876207b67bc4e62030"
+    },
+    {
+      "path": "src/main/earlyAccessEntryState.ts",
+      "blob": "44d3940e87314314b59b567535ed9c1eb2ca28bf",
+      "c5Blob": "44d3940e87314314b59b567535ed9c1eb2ca28bf"
+    },
+    {
+      "path": "src/main/earlyAccessLedgerIdentity.ts",
+      "blob": "8283b069617bb429998fa6c633ff7f0c7e620a44",
+      "c5Blob": "8283b069617bb429998fa6c633ff7f0c7e620a44"
+    },
+    {
+      "path": "src/main/earlyAccessLedgerPreflight.ts",
+      "blob": "9430e484a98f59f0e79afff8da9abe729f85405f",
+      "c5Blob": "9430e484a98f59f0e79afff8da9abe729f85405f"
+    },
+    {
+      "path": "src/main/earlyAccessLockParent.ts",
+      "blob": "46dfb77858a65d5ace3e860cf55d6efeee817375",
+      "c5Blob": "46dfb77858a65d5ace3e860cf55d6efeee817375"
+    },
+    {
+      "path": "src/main/earlyAccessNamespace.ts",
+      "blob": "2d80dc4c23d33df5d2e690623388a79b292f8f14",
+      "c5Blob": "2d80dc4c23d33df5d2e690623388a79b292f8f14"
+    },
+    {
+      "path": "src/main/earlyAccessProfileAdmission.ts",
+      "blob": "d21d3af91f9bb3e8359fdecf9e29bfdc8f820d96",
+      "c5Blob": "d21d3af91f9bb3e8359fdecf9e29bfdc8f820d96"
+    },
+    {
+      "path": "src/main/earlyAccessRestoreHold.ts",
+      "blob": "ad717cc77c3e9b381aa2a3f75ec0a28546e1fe5b",
+      "c5Blob": "ad717cc77c3e9b381aa2a3f75ec0a28546e1fe5b"
+    },
+    {
+      "path": "src/main/earlyAccessStartupProtocol.ts",
+      "blob": "13d2874dae065a9b72b1ce57abac2d52754a926a",
+      "c5Blob": "13d2874dae065a9b72b1ce57abac2d52754a926a"
+    },
+    {
+      "path": "src/main/entryState.ts",
+      "blob": "4b35c7638340e1e16acbb15ad73ad1b40e8c17e7",
+      "c5Blob": "4b35c7638340e1e16acbb15ad73ad1b40e8c17e7"
+    },
+    {
+      "path": "src/main/installer/installerIdentity.ts",
+      "blob": "cec3054573abdc367dd2fd002891cd4fde211eed",
+      "c5Blob": "cec3054573abdc367dd2fd002891cd4fde211eed"
+    },
+    {
+      "path": "src/main/installer/nativeAbi.ts",
+      "blob": "f261d3b4fdc124d9b263b008a028dd1743caef1d",
+      "c5Blob": "f261d3b4fdc124d9b263b008a028dd1743caef1d"
+    },
+    {
+      "path": "src/main/installer/updateLayout.ts",
+      "blob": "e0034f24bf5b8c3d93995c4fbfd36b31cd5f7ab6",
+      "c5Blob": "e0034f24bf5b8c3d93995c4fbfd36b31cd5f7ab6"
+    },
+    {
+      "path": "src/main/invoiceDocument.ts",
+      "blob": "440cdb50369fac77a3aa79de151468a51c96ce06",
+      "c5Blob": "440cdb50369fac77a3aa79de151468a51c96ce06"
+    },
+    {
+      "path": "src/main/invoiceLogo.ts",
+      "blob": "d3d2981993b81ec6e57291b1f3d4973d8df616b2",
+      "c5Blob": "d3d2981993b81ec6e57291b1f3d4973d8df616b2"
+    },
+    {
+      "path": "src/main/invoiceOcr.ts",
+      "blob": "d4df51f60fae9f695980277a8473d1bccc0d0f21",
+      "c5Blob": "d4df51f60fae9f695980277a8473d1bccc0d0f21"
+    },
+    {
+      "path": "src/main/invoiceOrientation.ts",
+      "blob": "c23c6a3c85a99685165777f80ae26b973b0b2a39",
+      "c5Blob": "c23c6a3c85a99685165777f80ae26b973b0b2a39"
+    },
+    {
+      "path": "src/main/invoiceOutcomeText.ts",
+      "blob": "97520ce1e76d73027c822ce95849c0633ba3ffdd",
+      "c5Blob": "97520ce1e76d73027c822ce95849c0633ba3ffdd"
+    },
+    {
+      "path": "src/main/ipcHandlers.ts",
+      "blob": "993f4dddf124b0411ca17aa9914454ed76b4f865",
+      "c5Blob": "993f4dddf124b0411ca17aa9914454ed76b4f865"
+    },
+    {
+      "path": "src/main/lanAddress.ts",
+      "blob": "e560460d5cac498239d5fe1f3c143f7f805508ac",
+      "c5Blob": "e560460d5cac498239d5fe1f3c143f7f805508ac"
+    },
+    {
+      "path": "src/main/ledgerGuard.ts",
+      "blob": "c90f47d94dd7f0c217671b2e3ed6a5049d931c0a",
+      "c5Blob": "c90f47d94dd7f0c217671b2e3ed6a5049d931c0a"
+    },
+    {
+      "path": "src/main/ledgerServices.ts",
+      "blob": "e39d8527e8b5d18141b69b4dd3ac864a912edf7c",
+      "c5Blob": "e39d8527e8b5d18141b69b4dd3ac864a912edf7c"
+    },
+    {
+      "path": "src/main/logger.ts",
+      "blob": "ff84eb7dc3a74c85d08d8f2388c92d70653048a5",
+      "c5Blob": "ff84eb7dc3a74c85d08d8f2388c92d70653048a5"
+    },
+    {
+      "path": "src/main/main.ts",
+      "blob": "1945764599058ddff793baf14450018ddec81dc9",
+      "c5Blob": "1945764599058ddff793baf14450018ddec81dc9"
+    },
+    {
+      "path": "src/main/onlineCatalogPackage.ts",
+      "blob": "6d6a907823e9c0e0a829ae15635f022aee5afc08",
+      "c5Blob": "6d6a907823e9c0e0a829ae15635f022aee5afc08"
+    },
+    {
+      "path": "src/main/paymentOutcomeText.ts",
+      "blob": "a9872481e693bc9d6a84633eb6d6c9e82b0e8b20",
+      "c5Blob": "a9872481e693bc9d6a84633eb6d6c9e82b0e8b20"
+    },
+    {
+      "path": "src/main/phoneBarcode.ts",
+      "blob": "723ea850ce3d2105da305c74b0ac374755147128",
+      "c5Blob": "723ea850ce3d2105da305c74b0ac374755147128"
+    },
+    {
+      "path": "src/main/phoneInvoicePage.ts",
+      "blob": "875f40ccb6a320661ee849c0900c83c2e1a6e5c0",
+      "c5Blob": "875f40ccb6a320661ee849c0900c83c2e1a6e5c0"
+    },
+    {
+      "path": "src/main/phoneInvoiceStaging.ts",
+      "blob": "71daff9d6aec657b208cf08e2aeac8d4c5648c46",
+      "c5Blob": "71daff9d6aec657b208cf08e2aeac8d4c5648c46"
+    },
+    {
+      "path": "src/main/phoneMediaText.ts",
+      "blob": "21ae14d2362ad085585434a562bc34ff238f9447",
+      "c5Blob": "21ae14d2362ad085585434a562bc34ff238f9447"
+    },
+    {
+      "path": "src/main/phonePage.ts",
+      "blob": "50f7c5bb779808afdd6ef8c56a9b681b3fe0da54",
+      "c5Blob": "50f7c5bb779808afdd6ef8c56a9b681b3fe0da54"
+    },
+    {
+      "path": "src/main/phoneSessionBridge.ts",
+      "blob": "cacd35a8b18c7421f242e783f39ae4c866f791e6",
+      "c5Blob": "cacd35a8b18c7421f242e783f39ae4c866f791e6"
+    },
+    {
+      "path": "src/main/phoneSessionQr.ts",
+      "blob": "3d278583aca534cf53e39981e488ff8832335ff9",
+      "c5Blob": "3d278583aca534cf53e39981e488ff8832335ff9"
+    },
+    {
+      "path": "src/main/phoneSessionServer.ts",
+      "blob": "3bada2522eb7ad91d81249c503f43c2b1c00d36d",
+      "c5Blob": "3bada2522eb7ad91d81249c503f43c2b1c00d36d"
+    },
+    {
+      "path": "src/main/phoneTerminalText.ts",
+      "blob": "5176664a09b893d53676df4985dfa16bdd05bf63",
+      "c5Blob": "5176664a09b893d53676df4985dfa16bdd05bf63"
+    },
+    {
+      "path": "src/main/photoNormalize.ts",
+      "blob": "7f017a1ce0e726b4445363792487129a263507c2",
+      "c5Blob": "7f017a1ce0e726b4445363792487129a263507c2"
+    },
+    {
+      "path": "src/main/previewPolicy.ts",
+      "blob": "cc4e63b52f432d74c95478c4a9666439f8973698",
+      "c5Blob": "cc4e63b52f432d74c95478c4a9666439f8973698"
+    },
+    {
+      "path": "src/main/productPhoto.ts",
+      "blob": "c9e907d867a3cbc6409ee929ab14b0e01127a6db",
+      "c5Blob": "c9e907d867a3cbc6409ee929ab14b0e01127a6db"
+    },
+    {
+      "path": "src/main/refundDocument.ts",
+      "blob": "17b2ce4b3b421a50752ff5fe04ef74a13e20f071",
+      "c5Blob": "17b2ce4b3b421a50752ff5fe04ef74a13e20f071"
+    },
+    {
+      "path": "src/main/restoreLock.ts",
+      "blob": "6b9e758e55f8d4550e0cadf933ef3358507de35a",
+      "c5Blob": "6b9e758e55f8d4550e0cadf933ef3358507de35a"
+    },
+    {
+      "path": "src/main/restoreStartup.ts",
+      "blob": "b3dd3ed60df5f8d8c5572109411624b7bf55c8d8",
+      "c5Blob": "b3dd3ed60df5f8d8c5572109411624b7bf55c8d8"
+    },
+    {
+      "path": "src/main/saleOutcomeText.ts",
+      "blob": "84169da53753dcbbad5823d7cc1545bd61ead7f8",
+      "c5Blob": "84169da53753dcbbad5823d7cc1545bd61ead7f8"
+    },
+    {
+      "path": "src/main/saleReceiptDocument.ts",
+      "blob": "6796e88ab1aaba568c527912ffe8b046f1d0cdd0",
+      "c5Blob": "6796e88ab1aaba568c527912ffe8b046f1d0cdd0"
+    },
+    {
+      "path": "src/main/settingsStore.ts",
+      "blob": "d9a3c97455a6d5bedfb9f127285cf09ff9118e29",
+      "c5Blob": "d9a3c97455a6d5bedfb9f127285cf09ff9118e29"
+    },
+    {
+      "path": "src/main/showcaseMarker.ts",
+      "blob": "06c7eae940c9ebf294c268dae6f8248d2a0fd88c",
+      "c5Blob": "06c7eae940c9ebf294c268dae6f8248d2a0fd88c"
+    },
+    {
+      "path": "src/main/startupFailure.ts",
+      "blob": "42bc769364b88719950756a737cc212bc9a6f17c",
+      "c5Blob": "42bc769364b88719950756a737cc212bc9a6f17c"
+    },
+    {
+      "path": "src/main/syntheticBuild.ts",
+      "blob": "aa3229432fc6efefdf4874b1616507adfc4cb2ab",
+      "c5Blob": "aa3229432fc6efefdf4874b1616507adfc4cb2ab"
+    },
+    {
+      "path": "src/main/syntheticEntryState.ts",
+      "blob": "d243dd025eb1600320a1624d0ee980661a626445",
+      "c5Blob": "d243dd025eb1600320a1624d0ee980661a626445"
+    },
+    {
+      "path": "src/main/syntheticRestoreHold.ts",
+      "blob": "957c82ed5a416ba4dd76ad685f5023868b0028d3",
+      "c5Blob": "957c82ed5a416ba4dd76ad685f5023868b0028d3"
+    },
+    {
+      "path": "src/main/syntheticValidationEntry.ts",
+      "blob": "7e275fab5fa004b28cd811e09fc97c5ac5c079ce",
+      "c5Blob": "7e275fab5fa004b28cd811e09fc97c5ac5c079ce"
+    },
+    {
+      "path": "src/main/trialHeldEntry.ts",
+      "blob": "8b6dad540a61cb3eb8f4ff9ac111d8ab36cc041a",
+      "c5Blob": "8b6dad540a61cb3eb8f4ff9ac111d8ab36cc041a"
+    },
+    {
+      "path": "src/persistence/advanceRepository.ts",
+      "blob": "ed840f8a71283f5189bbb34b74f694c8542a52b9",
+      "c5Blob": "ed840f8a71283f5189bbb34b74f694c8542a52b9"
+    },
+    {
+      "path": "src/persistence/auditRepository.ts",
+      "blob": "0fadc9d6f999cc13090e84d0fea786254b624fb8",
+      "c5Blob": "0fadc9d6f999cc13090e84d0fea786254b624fb8"
+    },
+    {
+      "path": "src/persistence/backup.ts",
+      "blob": "ba1f57e0b86e7f7432f62a76ca595dec8a97274e",
+      "c5Blob": "ba1f57e0b86e7f7432f62a76ca595dec8a97274e"
+    },
+    {
+      "path": "src/persistence/backupPackage.ts",
+      "blob": "54d69c76ba17d96c6815eedd4deaeb92e711c0e6",
+      "c5Blob": "54d69c76ba17d96c6815eedd4deaeb92e711c0e6"
+    },
+    {
+      "path": "src/persistence/catalogRepository.ts",
+      "blob": "a734083fa6cfce5cf65c7d9bf04f165be3092013",
+      "c5Blob": "a734083fa6cfce5cf65c7d9bf04f165be3092013"
+    },
+    {
+      "path": "src/persistence/categoryRepository.ts",
+      "blob": "4b06f76edef2a184819ba1c843f32241fa63ec86",
+      "c5Blob": "4b06f76edef2a184819ba1c843f32241fa63ec86"
+    },
+    {
+      "path": "src/persistence/companyProfileRepository.ts",
+      "blob": "f5636889196e154e30d66e038fcf1c13dbfe397d",
+      "c5Blob": "f5636889196e154e30d66e038fcf1c13dbfe397d"
+    },
+    {
+      "path": "src/persistence/dailyMoneyRepository.ts",
+      "blob": "c2968c3ebdd4c3d9bbcd5b94980f702259c7866a",
+      "c5Blob": "c2968c3ebdd4c3d9bbcd5b94980f702259c7866a"
+    },
+    {
+      "path": "src/persistence/db.ts",
+      "blob": "6d7d206952ee3f787ddf8c489c8c8f3ca0504d70",
+      "c5Blob": "6d7d206952ee3f787ddf8c489c8c8f3ca0504d70"
+    },
+    {
+      "path": "src/persistence/documentSeries.ts",
+      "blob": "3993fe00b393e7129f7bab8d9d48ef9b1405a196",
+      "c5Blob": "3993fe00b393e7129f7bab8d9d48ef9b1405a196"
+    },
+    {
+      "path": "src/persistence/invoiceRepository.ts",
+      "blob": "e8cfcf6e36ceb7627cb0556191268c2a4dae70f2",
+      "c5Blob": "e8cfcf6e36ceb7627cb0556191268c2a4dae70f2"
+    },
+    {
+      "path": "src/persistence/ledgerEmptiness.ts",
+      "blob": "5b46aff0cb6713903e42159ae5a54bc5addd5be7",
+      "c5Blob": "5b46aff0cb6713903e42159ae5a54bc5addd5be7"
+    },
+    {
+      "path": "src/persistence/ledgerRepository.ts",
+      "blob": "d7a694bb37c1fef4c893daaf2dfdea5acf1cfd2f",
+      "c5Blob": "d7a694bb37c1fef4c893daaf2dfdea5acf1cfd2f"
+    },
+    {
+      "path": "src/persistence/migrations.ts",
+      "blob": "0128f5beef3028ca7add8e97de87207752d35683",
+      "c5Blob": "0128f5beef3028ca7add8e97de87207752d35683"
+    },
+    {
+      "path": "src/persistence/operatorRepository.ts",
+      "blob": "aa9311c3d29c89ab1c14115f025958f681b39dc7",
+      "c5Blob": "aa9311c3d29c89ab1c14115f025958f681b39dc7"
+    },
+    {
+      "path": "src/persistence/partyRepository.ts",
+      "blob": "be093084902ec3b13aa920dc13b61cd1387ab669",
+      "c5Blob": "be093084902ec3b13aa920dc13b61cd1387ab669"
+    },
+    {
+      "path": "src/persistence/pinStateRepository.ts",
+      "blob": "02b15d179a41c7ba09c30b6884e72342ded1fe04",
+      "c5Blob": "02b15d179a41c7ba09c30b6884e72342ded1fe04"
+    },
+    {
+      "path": "src/persistence/productImageRepository.ts",
+      "blob": "9452c8df55797dc03f4b6979e48ec4d528c98ec8",
+      "c5Blob": "9452c8df55797dc03f4b6979e48ec4d528c98ec8"
+    },
+    {
+      "path": "src/persistence/receiptRepository.ts",
+      "blob": "0a9ac0ff9af638395b879acac1764ff37ff601a7",
+      "c5Blob": "0a9ac0ff9af638395b879acac1764ff37ff601a7"
+    },
+    {
+      "path": "src/persistence/reconciliationRepository.ts",
+      "blob": "6833803de8a2521958fe636257c5f677e6d0ab11",
+      "c5Blob": "6833803de8a2521958fe636257c5f677e6d0ab11"
+    },
+    {
+      "path": "src/persistence/restoreEngine.ts",
+      "blob": "7089237a9bc4cd1a5fb958c888c6a6b9fede57b7",
+      "c5Blob": "7089237a9bc4cd1a5fb958c888c6a6b9fede57b7"
+    },
+    {
+      "path": "src/persistence/saleReceiptRepository.ts",
+      "blob": "7178a2aee10b254ccb43661d0c158b56cd5147ab",
+      "c5Blob": "7178a2aee10b254ccb43661d0c158b56cd5147ab"
+    },
+    {
+      "path": "src/persistence/saleRepository.ts",
+      "blob": "fd47aad5a8c2ff508d3f05d6842375017e59fb03",
+      "c5Blob": "fd47aad5a8c2ff508d3f05d6842375017e59fb03"
+    },
+    {
+      "path": "src/preload/preload-demo.ts",
+      "blob": "1bf2405cfbc6aa1bb711a356f77c64eb4894ae92",
+      "c5Blob": "1bf2405cfbc6aa1bb711a356f77c64eb4894ae92"
+    },
+    {
+      "path": "src/preload/preload.ts",
+      "blob": "d50986363ef623a40571889177b310e79cc2d7c3",
+      "c5Blob": "d50986363ef623a40571889177b310e79cc2d7c3"
+    },
+    {
+      "path": "src/renderer/App.tsx",
+      "blob": "f74de1513a04dbaf97635dac0c4d53666e1937f5",
+      "c5Blob": "f74de1513a04dbaf97635dac0c4d53666e1937f5"
+    },
+    {
+      "path": "src/renderer/BuildLine.tsx",
+      "blob": "e7c1df8c2e28be2519c8abeca98e37cf9f0eadcc",
+      "c5Blob": "e7c1df8c2e28be2519c8abeca98e37cf9f0eadcc"
+    },
+    {
+      "path": "src/renderer/api.ts",
+      "blob": "07ae8ab3e210e1b04465a9137f655760f9c3423d",
+      "c5Blob": "07ae8ab3e210e1b04465a9137f655760f9c3423d"
+    },
+    {
+      "path": "src/renderer/appModal.ts",
+      "blob": "cc7f1da552ae1d9d516d2d99f000cd941da99d92",
+      "c5Blob": "cc7f1da552ae1d9d516d2d99f000cd941da99d92"
+    },
+    {
+      "path": "src/renderer/catalogWatch.ts",
+      "blob": "2c93f26e0d5f7b1bd9c72d9c2579119fd12ed28b",
+      "c5Blob": "2c93f26e0d5f7b1bd9c72d9c2579119fd12ed28b"
+    },
+    {
+      "path": "src/renderer/components/DemoBanner.tsx",
+      "blob": "faa12246e262a419c366a1581b64d3ea012abcd6",
+      "c5Blob": "faa12246e262a419c366a1581b64d3ea012abcd6"
+    },
+    {
+      "path": "src/renderer/components/ImportResultDialog.tsx",
+      "blob": "4a36942bd7314dfd59007b5399a4b999e7aef966",
+      "c5Blob": "4a36942bd7314dfd59007b5399a4b999e7aef966"
+    },
+    {
+      "path": "src/renderer/components/LineMath.tsx",
+      "blob": "a1f43be6202131ed81f347064b8434ef1dc8184d",
+      "c5Blob": "a1f43be6202131ed81f347064b8434ef1dc8184d"
+    },
+    {
+      "path": "src/renderer/components/UnitCell.tsx",
+      "blob": "8e6a1e5a43d9826d17c51f9f0745a0cdc39d97ce",
+      "c5Blob": "8e6a1e5a43d9826d17c51f9f0745a0cdc39d97ce"
+    },
+    {
+      "path": "src/renderer/customerDirectory.ts",
+      "blob": "a7bf0ffbc9f4da3a82c0f5c0dad450c47780fa98",
+      "c5Blob": "a7bf0ffbc9f4da3a82c0f5c0dad450c47780fa98"
+    },
+    {
+      "path": "src/renderer/demoControl.ts",
+      "blob": "845e5666cb20b6830fb089aa458757a884e347b7",
+      "c5Blob": "845e5666cb20b6830fb089aa458757a884e347b7"
+    },
+    {
+      "path": "src/renderer/demoMode.tsx",
+      "blob": "f160d337a4c496ea1d3c86bd3dcdc97760b79814",
+      "c5Blob": "f160d337a4c496ea1d3c86bd3dcdc97760b79814"
+    },
+    {
+      "path": "src/renderer/demoRefusal.ts",
+      "blob": "1cfa43530ce496740ea2755de6e6a5166c83610a",
+      "c5Blob": "1cfa43530ce496740ea2755de6e6a5166c83610a"
+    },
+    {
+      "path": "src/renderer/entryState.ts",
+      "blob": "790dac6af62ed5350c702a52596180a7b9d9e6f9",
+      "c5Blob": "790dac6af62ed5350c702a52596180a7b9d9e6f9"
+    },
+    {
+      "path": "src/renderer/format.ts",
+      "blob": "85e5e9fdbf6b32d285a7fe747ed2804546b3c0d5",
+      "c5Blob": "85e5e9fdbf6b32d285a7fe747ed2804546b3c0d5"
+    },
+    {
+      "path": "src/renderer/i18n.tsx",
+      "blob": "9a6ab358814f73f903fd482a6f79985b8d338aa8",
+      "c5Blob": "9a6ab358814f73f903fd482a6f79985b8d338aa8"
+    },
+    {
+      "path": "src/renderer/index.html",
+      "blob": "509738709532aeb4a2906ca43e94a76974494768",
+      "c5Blob": "509738709532aeb4a2906ca43e94a76974494768"
+    },
+    {
+      "path": "src/renderer/lbpDisplay.tsx",
+      "blob": "62a37da6d397022f9bc47da32046202101e82d31",
+      "c5Blob": "62a37da6d397022f9bc47da32046202101e82d31"
+    },
+    {
+      "path": "src/renderer/main.tsx",
+      "blob": "92b7fc8aff18f5c78a8201396ee4341965e83149",
+      "c5Blob": "92b7fc8aff18f5c78a8201396ee4341965e83149"
+    },
+    {
+      "path": "src/renderer/phoneDialogModel.ts",
+      "blob": "541377f931522d118f3cc9ce5bf9ea021af8ca39",
+      "c5Blob": "541377f931522d118f3cc9ce5bf9ea021af8ca39"
+    },
+    {
+      "path": "src/renderer/receiptNames.ts",
+      "blob": "5fb6a2bc47b476b08829f5a269a1962db978d9c4",
+      "c5Blob": "5fb6a2bc47b476b08829f5a269a1962db978d9c4"
+    },
+    {
+      "path": "src/renderer/refusalText.ts",
+      "blob": "4acf2f9aad1c7cf114647150f337967cb0cbe02e",
+      "c5Blob": "4acf2f9aad1c7cf114647150f337967cb0cbe02e"
+    },
+    {
+      "path": "src/renderer/screens/AdvanceApplySheet.tsx",
+      "blob": "c924ae2f822afe3a77fdfa610c61d2509a6fd9ca",
+      "c5Blob": "c924ae2f822afe3a77fdfa610c61d2509a6fd9ca"
+    },
+    {
+      "path": "src/renderer/screens/AdvanceCorrectionSheet.tsx",
+      "blob": "2d7aa3703870a341d9567753c5628a9ec83b6226",
+      "c5Blob": "2d7aa3703870a341d9567753c5628a9ec83b6226"
+    },
+    {
+      "path": "src/renderer/screens/AdvancePanels.tsx",
+      "blob": "1c5527e2bcd49d3fc7bfedae81798fc1cf29ed3d",
+      "c5Blob": "1c5527e2bcd49d3fc7bfedae81798fc1cf29ed3d"
+    },
+    {
+      "path": "src/renderer/screens/AdvanceRefundSheet.tsx",
+      "blob": "31da3d4e704cd16cbb88e291175c580acc10a112",
+      "c5Blob": "31da3d4e704cd16cbb88e291175c580acc10a112"
+    },
+    {
+      "path": "src/renderer/screens/AdvanceSheet.tsx",
+      "blob": "56f753033fbefd1f1eae97672a6f37e2eade1591",
+      "c5Blob": "56f753033fbefd1f1eae97672a6f37e2eade1591"
+    },
+    {
+      "path": "src/renderer/screens/AllocatedReceiptForm.tsx",
+      "blob": "9ef6f3bd753914f5e6e4ae21cd7e4ed8370a1849",
+      "c5Blob": "9ef6f3bd753914f5e6e4ae21cd7e4ed8370a1849"
+    },
+    {
+      "path": "src/renderer/screens/BackupRestoreSection.tsx",
+      "blob": "7af90d9fe96109d40c3e096d64a8838a8e35bcf6",
+      "c5Blob": "7af90d9fe96109d40c3e096d64a8838a8e35bcf6"
+    },
+    {
+      "path": "src/renderer/screens/CollectionReceipt.tsx",
+      "blob": "aab746bd2134efc55d7175c64454cec1b40fc2f7",
+      "c5Blob": "aab746bd2134efc55d7175c64454cec1b40fc2f7"
+    },
+    {
+      "path": "src/renderer/screens/CustomerFinder.tsx",
+      "blob": "19aa59bd22447dc913fa32ff968e6a83dc1584c8",
+      "c5Blob": "19aa59bd22447dc913fa32ff968e6a83dc1584c8"
+    },
+    {
+      "path": "src/renderer/screens/CustomerStatement.tsx",
+      "blob": "4d97a31c9546537fd790937b666e62d6193ddc7a",
+      "c5Blob": "4d97a31c9546537fd790937b666e62d6193ddc7a"
+    },
+    {
+      "path": "src/renderer/screens/CustomersScreen.tsx",
+      "blob": "aabfe57a8b3674df476a8dee0aa0111fe3ff713d",
+      "c5Blob": "aabfe57a8b3674df476a8dee0aa0111fe3ff713d"
+    },
+    {
+      "path": "src/renderer/screens/DailyMoneyPanel.tsx",
+      "blob": "af154be05f8491bb3e4df83c41577a075d94f8dd",
+      "c5Blob": "af154be05f8491bb3e4df83c41577a075d94f8dd"
+    },
+    {
+      "path": "src/renderer/screens/HistoryScreen.tsx",
+      "blob": "c81c68b58d1343e317ae63e912cf0443aaa20728",
+      "c5Blob": "c81c68b58d1343e317ae63e912cf0443aaa20728"
+    },
+    {
+      "path": "src/renderer/screens/InvoicesScreen.tsx",
+      "blob": "6afdba2fb9ac78af14d8829b1d04b204000f3507",
+      "c5Blob": "6afdba2fb9ac78af14d8829b1d04b204000f3507"
+    },
+    {
+      "path": "src/renderer/screens/LedgerReceipt.tsx",
+      "blob": "8bdab0add8231642e9d1cf856294c95551588dec",
+      "c5Blob": "8bdab0add8231642e9d1cf856294c95551588dec"
+    },
+    {
+      "path": "src/renderer/screens/LoginScreen.tsx",
+      "blob": "9a3f648b479588163e330fa8375df63aaf81c7d2",
+      "c5Blob": "9a3f648b479588163e330fa8375df63aaf81c7d2"
+    },
+    {
+      "path": "src/renderer/screens/NewShopScreen.tsx",
+      "blob": "de8ea58bc483edb3e5add32772f0d5566125d145",
+      "c5Blob": "de8ea58bc483edb3e5add32772f0d5566125d145"
+    },
+    {
+      "path": "src/renderer/screens/OperatorsSection.tsx",
+      "blob": "a2dd278aa3acc3d9426cc8fe3c012ea4e7dabb17",
+      "c5Blob": "a2dd278aa3acc3d9426cc8fe3c012ea4e7dabb17"
+    },
+    {
+      "path": "src/renderer/screens/PhoneInvoiceQueue.tsx",
+      "blob": "3d17b46496196b6036130104ba95841d8fbf7bc8",
+      "c5Blob": "3d17b46496196b6036130104ba95841d8fbf7bc8"
+    },
+    {
+      "path": "src/renderer/screens/PhotoInvoiceFlow.tsx",
+      "blob": "ef7aa48ce3187c6b202841f39d82563255565a57",
+      "c5Blob": "ef7aa48ce3187c6b202841f39d82563255565a57"
+    },
+    {
+      "path": "src/renderer/screens/PhotoInvoiceReview.tsx",
+      "blob": "5c9b46df963c5da965046c9f0cf4f2ad19b4d089",
+      "c5Blob": "5c9b46df963c5da965046c9f0cf4f2ad19b4d089"
+    },
+    {
+      "path": "src/renderer/screens/ProductsScreen.tsx",
+      "blob": "93e22b107eec336f67b36bfdd25d9646f4f2b1ee",
+      "c5Blob": "93e22b107eec336f67b36bfdd25d9646f4f2b1ee"
+    },
+    {
+      "path": "src/renderer/screens/Receipt.tsx",
+      "blob": "19e781e528d4a9b563b885b1a7d70510e4822396",
+      "c5Blob": "19e781e528d4a9b563b885b1a7d70510e4822396"
+    },
+    {
+      "path": "src/renderer/screens/SellScreen.tsx",
+      "blob": "f529e11365dc8178d1ffb39d177fb82c121b83a7",
+      "c5Blob": "f529e11365dc8178d1ffb39d177fb82c121b83a7"
+    },
+    {
+      "path": "src/renderer/screens/SetupScreen.tsx",
+      "blob": "24f71bcf8d72f7d435b8591f3e270d9fb43b1b69",
+      "c5Blob": "24f71bcf8d72f7d435b8591f3e270d9fb43b1b69"
+    },
+    {
+      "path": "src/renderer/screens/TodayScreen.tsx",
+      "blob": "6f14d80ed43de96d02f282d1c51181f0fac449cc",
+      "c5Blob": "6f14d80ed43de96d02f282d1c51181f0fac449cc"
+    },
+    {
+      "path": "src/renderer/screens/ToolsScreen.tsx",
+      "blob": "e180eef615554bc900f773e66e2241645d4b3378",
+      "c5Blob": "e180eef615554bc900f773e66e2241645d4b3378"
+    },
+    {
+      "path": "src/renderer/screens/WelcomeScreen.tsx",
+      "blob": "23d6804535c3678d946e2796825148c84ae62415",
+      "c5Blob": "23d6804535c3678d946e2796825148c84ae62415"
+    },
+    {
+      "path": "src/renderer/screens/invoices/CompanyProfileForm.tsx",
+      "blob": "a15a4ff3825592bcc408fe8c1f831905caba8e00",
+      "c5Blob": "a15a4ff3825592bcc408fe8c1f831905caba8e00"
+    },
+    {
+      "path": "src/renderer/screens/invoices/InvoiceHistory.tsx",
+      "blob": "01aafee32a8e152546909c3717983bddaa518f4c",
+      "c5Blob": "01aafee32a8e152546909c3717983bddaa518f4c"
+    },
+    {
+      "path": "src/renderer/screens/invoices/InvoiceSheet.tsx",
+      "blob": "2c642e1d8f9012824dea0268421f129b9be170fe",
+      "c5Blob": "2c642e1d8f9012824dea0268421f129b9be170fe"
+    },
+    {
+      "path": "src/renderer/screens/invoices/ReconciliationQueue.tsx",
+      "blob": "7268f5f93a4ce8a04ae3a33a0edc6fd5a9aeced6",
+      "c5Blob": "7268f5f93a4ce8a04ae3a33a0edc6fd5a9aeced6"
+    },
+    {
+      "path": "src/renderer/screens/invoices/accountPrefill.ts",
+      "blob": "ce545b8f2676710d08adac7f642959c948c98b05",
+      "c5Blob": "ce545b8f2676710d08adac7f642959c948c98b05"
+    },
+    {
+      "path": "src/renderer/screens/invoices/draftRowStore.ts",
+      "blob": "6c255272705b0016a347d2d7172f46c463952213",
+      "c5Blob": "6c255272705b0016a347d2d7172f46c463952213"
+    },
+    {
+      "path": "src/renderer/screens/invoices/flushOutcome.ts",
+      "blob": "aeafff4627e765829382d772266db56cd56d773f",
+      "c5Blob": "aeafff4627e765829382d772266db56cd56d773f"
+    },
+    {
+      "path": "src/renderer/screens/invoices/headerSaveQueue.ts",
+      "blob": "b20b408472e6df3e8bb9ef34819a2276e85fd897",
+      "c5Blob": "b20b408472e6df3e8bb9ef34819a2276e85fd897"
+    },
+    {
+      "path": "src/renderer/screens/invoices/sheetModal.ts",
+      "blob": "a27420bb43eb1aff430f64c8fae5063448997f7d",
+      "c5Blob": "a27420bb43eb1aff430f64c8fae5063448997f7d"
+    },
+    {
+      "path": "src/renderer/screens/invoices/taxRateDirty.ts",
+      "blob": "8c55286d8fd0214f3e25138f562a8a134d3d73c5",
+      "c5Blob": "8c55286d8fd0214f3e25138f562a8a134d3d73c5"
+    },
+    {
+      "path": "src/renderer/screens/receiptAllocation.ts",
+      "blob": "e6c800674e5540bffe716c74130b8a9d7599d078",
+      "c5Blob": "e6c800674e5540bffe716c74130b8a9d7599d078"
+    },
+    {
+      "path": "src/renderer/screens/restoreDecision.ts",
+      "blob": "50f353c00b48179061bd75fac0ab98f851d4d720",
+      "c5Blob": "50f353c00b48179061bd75fac0ab98f851d4d720"
+    },
+    {
+      "path": "src/renderer/sellDraft.ts",
+      "blob": "5022430945482c4c3f0aecc57abaeb08c73836db",
+      "c5Blob": "5022430945482c4c3f0aecc57abaeb08c73836db"
+    },
+    {
+      "path": "src/renderer/sellScan.ts",
+      "blob": "965723e71acf1b1aae82f79c057eff9d98f556ee",
+      "c5Blob": "965723e71acf1b1aae82f79c057eff9d98f556ee"
+    },
+    {
+      "path": "src/renderer/statementDocument.ts",
+      "blob": "43a751b50a01b85bf656b6d88a7a5fe7db466cf2",
+      "c5Blob": "43a751b50a01b85bf656b6d88a7a5fe7db466cf2"
+    },
+    {
+      "path": "src/renderer/styles.css",
+      "blob": "1ef6339488141ce8b8fbd097da69833c42fadbf6",
+      "c5Blob": "1ef6339488141ce8b8fbd097da69833c42fadbf6"
+    },
+    {
+      "path": "src/renderer/tenders.ts",
+      "blob": "4036b1dcd9fa82c8d648013526592e3ae89c5b6d",
+      "c5Blob": "4036b1dcd9fa82c8d648013526592e3ae89c5b6d"
+    },
+    {
+      "path": "src/renderer/thumbnails.ts",
+      "blob": "754bbddf80fb462b4eecff4a7d1f1e1327b52781",
+      "c5Blob": "754bbddf80fb462b4eecff4a7d1f1e1327b52781"
+    },
+    {
+      "path": "src/renderer/useThumbnails.ts",
+      "blob": "e7c863822ee8baa2a45d96fac3a93df473426c1b",
+      "c5Blob": "e7c863822ee8baa2a45d96fac3a93df473426c1b"
+    },
+    {
+      "path": "src/shared/dto.ts",
+      "blob": "909c4c2d34e7ce8c87e6dc9957ed43826303bf52",
+      "c5Blob": "909c4c2d34e7ce8c87e6dc9957ed43826303bf52"
+    },
+    {
+      "path": "src/shared/i18n.ts",
+      "blob": "52fdb5339959126899497be3ab1dfef5f4f77c6a",
+      "c5Blob": "52fdb5339959126899497be3ab1dfef5f4f77c6a"
+    },
+    {
+      "path": "src/shared/invoiceConfirmation.ts",
+      "blob": "4665ad8fdd406f24f1a0a0a00d42e0d163450c90",
+      "c5Blob": "4665ad8fdd406f24f1a0a0a00d42e0d163450c90"
+    },
+    {
+      "path": "src/shared/ipcContract.ts",
+      "blob": "c118f6d7f0a4d4ce027b9ec99f7e5978ec38f549",
+      "c5Blob": "c118f6d7f0a4d4ce027b9ec99f7e5978ec38f549"
+    },
+    {
+      "path": "src/shared/productMasterForm.ts",
+      "blob": "8ecb8712231b3d54167e2005d098183bbabe29d7",
+      "c5Blob": "8ecb8712231b3d54167e2005d098183bbabe29d7"
+    },
+    {
+      "path": "tsconfig.base.json",
+      "blob": "6a52667c7868eefa9e4fc4a11a17dab5902abe83",
+      "c5Blob": "6a52667c7868eefa9e4fc4a11a17dab5902abe83"
+    },
+    {
+      "path": "tsconfig.json",
+      "blob": "02dd9f014412ba2a1c3096803dbe234d7fe440c2",
+      "c5Blob": "02dd9f014412ba2a1c3096803dbe234d7fe440c2"
+    },
+    {
+      "path": "tsconfig.main.json",
+      "blob": "50c5c2206669757cb810e14fe9b560dda65e6016",
+      "c5Blob": "50c5c2206669757cb810e14fe9b560dda65e6016"
+    },
+    {
+      "path": "tsconfig.renderer.json",
+      "blob": "308e5f23a43a257a66fcb3126c8f0218f1885928",
+      "c5Blob": "308e5f23a43a257a66fcb3126c8f0218f1885928"
+    },
+    {
+      "path": "vite.config.mts",
+      "blob": "dce4798b0a346db47c7d22f215882d4e9a51757c",
+      "c5Blob": "dce4798b0a346db47c7d22f215882d4e9a51757c"
+    }
+  ],
+  "historicalDDelta": [
+    {
+      "path": "build/preview.electron-builder.cjs",
+      "current": "0e2b60a73a69f3485635ee696d576caeb45408a2",
+      "historicalD": "cfc23a4449a244f03c02f03d6455c412009ddc84"
+    },
+    {
+      "path": "build/trial-w5-hold.nsh",
+      "current": "0d1e2f5b8ca941ebbf2609c06f915ac19cb3259e",
+      "historicalD": null
+    },
+    {
+      "path": "build/trial.electron-builder.cjs",
+      "current": "38f1db860079835fe36a5ce78d6f1304689ddb30",
+      "historicalD": null
+    },
+    {
+      "path": "package.json",
+      "current": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6",
+      "historicalD": "2bdb996b4f7ff51c29986935b9b7428f29ac5843"
+    },
+    {
+      "path": "src/main/installer/installerIdentity.ts",
+      "current": "cec3054573abdc367dd2fd002891cd4fde211eed",
+      "historicalD": "2259a7815c904ce57255509b3c264a14c1736c0c"
+    },
+    {
+      "path": "src/main/trialHeldEntry.ts",
+      "current": "8b6dad540a61cb3eb8f4ff9ac111d8ab36cc041a",
+      "historicalD": null
+    }
+  ],
+  "expected": {
+    "typecheck": true,
+    "main": true,
+    "preloadEntries": 2,
+    "renderer": true,
+    "trialHeldEntry": true,
+    "completeDistHashes": true,
+    "historicalC5Files": 329
+  },
+  "counting": "No fresh full regression in this lane; previous M5, service and evaluator runs remain separate observations.",
+  "limits": [
+    "No Electron launch, installer, packaging, signing, merchant profiles or real data.",
+    "Static emitted JavaScript and local assets only; not runtime or UI evidence.",
+    "Historical C5 byte differences are reported, not silently interpreted as reproducibility failure or equivalence."
+  ]
+}
