@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "lanes": [
+    {
+      "id": "native-backup",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "tests/main/early-access-backup-publication.test.cjs",
+          "blob": "31356d3e99107a37fecec101e22559e32764dbce",
+          "historicalBlob": "31356d3e99107a37fecec101e22559e32764dbce",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "tests/main/early-access-full-backup-manifest.test.cjs",
+          "blob": "20a2922aba38d23ef41e864080374429b7b556dc",
+          "historicalBlob": "20a2922aba38d23ef41e864080374429b7b556dc",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "tests/main/early-access-committed-crash.test.cjs",
+          "blob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "historicalBlob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 26,
+      "nativeBackup": true,
+      "overlap": "C6"
+    },
+    {
+      "id": "restart-batch",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "tests/main/early-access-ambiguous-restart.test.cjs",
+          "blob": "7e441ae1e8c1d9a1686a75b861317086dc440024",
+          "historicalBlob": "7e441ae1e8c1d9a1686a75b861317086dc440024",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "tests/main/early-access-committed-crash.test.cjs",
+          "blob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "historicalBlob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "tests/main/early-access-restart-candidate.test.cjs",
+          "blob": "67071f7bb2e28e92cfd7aecee6b9c68323bbbe81",
+          "historicalBlob": "67071f7bb2e28e92cfd7aecee6b9c68323bbbe81",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 22,
+      "overlap": "C6"
+    },
+    {
+      "id": "uninstall-plan-ps51",
+      "kind": "powershell",
+      "files": [
+        {
+          "path": "tests/main/trialTemporaryUninstallPlan.test.ps1",
+          "blob": "20522c4f668988cc70f791db19f218ec5e77d2de",
+          "historicalBlob": "20522c4f668988cc70f791db19f218ec5e77d2de",
+          "sameAsHistorical": true
+        }
+      ],
+      "engine": "powershell.exe",
+      "markers": [
+        "PASS temporary uninstaller plan: final unquoted _?=, separate temporary path, and mismatch refusals"
+      ],
+      "support": [
+        {
+          "path": "scripts/trial-temporary-uninstall.ps1",
+          "blob": "1199af3c0d99b3b8b1d544352a343f8a4fefcb53",
+          "historicalBlob": "1199af3c0d99b3b8b1d544352a343f8a4fefcb53",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "user-profile-ps51",
+      "kind": "powershell",
+      "files": [
+        {
+          "path": "tests/main/trialUserProfile.test.ps1",
+          "blob": "1e96bd87208f7b3d3096a3bd34d7a9b7174df70e",
+          "historicalBlob": "1e96bd87208f7b3d3096a3bd34d7a9b7174df70e",
+          "sameAsHistorical": true
+        }
+      ],
+      "engine": "powershell.exe",
+      "markers": [
+        "PASS trial user profile: 2 positive, 11 refused profiles, 4 refused known folders, real ProfileList read-only"
+      ],
+      "support": [
+        {
+          "path": "scripts/trial-user-profile.ps1",
+          "blob": "9167ec3b8efcb2393880e1b079db50f30fb567b0",
+          "historicalBlob": "9167ec3b8efcb2393880e1b079db50f30fb567b0",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "user-profile-pwsh",
+      "kind": "powershell",
+      "files": [
+        {
+          "path": "tests/main/trialUserProfile.test.ps1",
+          "blob": "1e96bd87208f7b3d3096a3bd34d7a9b7174df70e",
+          "historicalBlob": "1e96bd87208f7b3d3096a3bd34d7a9b7174df70e",
+          "sameAsHistorical": true
+        }
+      ],
+      "engine": "pwsh",
+      "markers": [
+        "PASS trial user profile: 2 positive, 11 refused profiles, 4 refused known folders, real ProfileList read-only"
+      ],
+      "support": [
+        {
+          "path": "scripts/trial-user-profile.ps1",
+          "blob": "9167ec3b8efcb2393880e1b079db50f30fb567b0",
+          "historicalBlob": "9167ec3b8efcb2393880e1b079db50f30fb567b0",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "process-containment",
+      "kind": "powershell",
+      "files": [
+        {
+          "path": "tests/main/stage-b-job-containment.test.ps1",
+          "blob": "6ebcde306eb0c7f846f611c876c8632ee343452a",
+          "historicalBlob": "6ebcde306eb0c7f846f611c876c8632ee343452a",
+          "sameAsHistorical": true
+        }
+      ],
+      "engine": "pwsh",
+      "markers": [
+        "PASS: parent terminates descendants",
+        "PASS: timeout terminates descendants",
+        "PASS: invalid deadline refused"
+      ],
+      "containment": true,
+      "support": [
+        {
+          "path": "scripts/stage-b-job-containment.cs",
+          "blob": "abb94939a286fbb753fa9a84cbeb4217b885ab94",
+          "historicalBlob": "abb94939a286fbb753fa9a84cbeb4217b885ab94",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "tests/main/stage-b-job-fixture.cjs",
+          "blob": "e7dc1a3638a780b80a8b3954589ccd0814854957",
+          "historicalBlob": "e7dc1a3638a780b80a8b3954589ccd0814854957",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "phone-privacy",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "e2e/phone-artifact-privacy.test.mjs",
+          "blob": "2080471ae55bf5e80b7fa27b9f4eaf2aff7a4f2d",
+          "historicalBlob": "2080471ae55bf5e80b7fa27b9f4eaf2aff7a4f2d",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 7,
+      "browser": true,
+      "support": [
+        {
+          "path": "e2e/phone-artifact-privacy.mjs",
+          "blob": "41d2daeb9e4b8a34b7ae58c2cb386021c715135a",
+          "historicalBlob": "41d2daeb9e4b8a34b7ae58c2cb386021c715135a",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "dialog-harness",
+      "kind": "harness",
+      "files": [
+        {
+          "path": "e2e/dialog-harness-selftest.mjs",
+          "blob": "0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2",
+          "historicalBlob": "0a4420c34f2eb5a1ca5c9d16f0aee2a1ced743d2",
+          "sameAsHistorical": true
+        }
+      ],
+      "support": [
+        {
+          "path": "e2e/_dialogs.mjs",
+          "blob": "e4d3fc20e0f3337e92458264ec0af62fd0966f1e",
+          "historicalBlob": "e4d3fc20e0f3337e92458264ec0af62fd0966f1e",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "e2e/_owned.mjs",
+          "blob": "47820da26e768295ee688a61d49d11b747da125e",
+          "historicalBlob": "47820da26e768295ee688a61d49d11b747da125e",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 19
+    },
+    {
+      "id": "crash-refusal",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "tests/helpers/crashRefusal.unit.mjs",
+          "blob": "b1496debdc65162fb5feaa2f27bc735211aec61c",
+          "historicalBlob": "b1496debdc65162fb5feaa2f27bc735211aec61c",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 1,
+      "support": [
+        {
+          "path": "e2e/_crashRefusal.mjs",
+          "blob": "0f11434203e7706339884b476ec965d06c338169",
+          "historicalBlob": "0f11434203e7706339884b476ec965d06c338169",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "restore-hold",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "tests/main/early-access-restore-hold.test.cjs",
+          "blob": "fbdce5921f7ba2ee838418f7875281a26ca19b8c",
+          "historicalBlob": "fbdce5921f7ba2ee838418f7875281a26ca19b8c",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 2,
+      "overlap": "C6",
+      "support": [
+        {
+          "path": "src/main/earlyAccessRestoreHold.ts",
+          "blob": "ad717cc77c3e9b381aa2a3f75ec0a28546e1fe5b",
+          "historicalBlob": "ad717cc77c3e9b381aa2a3f75ec0a28546e1fe5b",
+          "sameAsHistorical": true
+        },
+        {
+          "path": "src/main/syntheticRestoreHold.ts",
+          "blob": "957c82ed5a416ba4dd76ad685f5023868b0028d3",
+          "historicalBlob": "957c82ed5a416ba4dd76ad685f5023868b0028d3",
+          "sameAsHistorical": true
+        }
+      ]
+    },
+    {
+      "id": "upgrade-inventory",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/experiment-04d6c/upgrade-inventory.test.cjs",
+          "blob": "92b16a48b2350c27e1a5cffaffc5b456edd9c43e",
+          "historicalBlob": "92b16a48b2350c27e1a5cffaffc5b456edd9c43e",
+          "sameAsHistorical": true
+        }
+      ],
+      "expected": 3,
+      "support": [
+        {
+          "path": "e2e/upgrade.mjs",
+          "blob": "d4e58c607ab1faee5a8d775b0e9950c6b6885ec8",
+          "historicalBlob": "d4e58c607ab1faee5a8d775b0e9950c6b6885ec8",
+          "sameAsHistorical": true
+        },
+        {
+          "path": ".github/workflows/windows-delivery.yml",
+          "blob": "5b67c8c2770f2659df2ba874a2c4da5bd08b2b31",
+          "historicalBlob": "ace58393d3d890218777858893293d5f4083cade",
+          "sameAsHistorical": false
+        },
+        {
+          "path": "src/persistence/migrations.ts",
+          "blob": "0128f5beef3028ca7add8e97de87207752d35683",
+          "historicalBlob": "0128f5beef3028ca7add8e97de87207752d35683",
+          "sameAsHistorical": true
+        }
+      ],
+      "note": "Current delivery workflow differs from historical blob; fresh source-only evaluation, not exact historical input reuse."
+    }
+  ],
+  "scope": "Synthetic execution; TAP counts, markers and harness checks are separate units. No additive unique coverage.",
+  "historicalWorkflow": {
+    "path": ".github/workflows/alzabt-integration-ci.yml",
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c"
+  },
+  "pending": [
+    "Evaluator/control inventory separately.",
+    "R2d focused 71 Vitest assertions and cleanup evidence; dedicated variant separately.",
+    "Installed phases not executed."
+  ]
+}
