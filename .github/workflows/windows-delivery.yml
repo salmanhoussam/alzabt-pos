@@ -184,7 +184,7 @@ jobs:
       - name: Inspect installer
         id: installer
         run: |
-          $installer = Get-ChildItem release -Filter "*Setup*.exe" | Select-Object -First 1
+          $installer = Get-ChildItem release/standard -Filter "*Setup*.exe" | Select-Object -First 1
           if (-not $installer) { throw "No installer produced" }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash
           Write-Host "Installer: $($installer.Name)  $($installer.Length) bytes  SHA256 $hash"
@@ -685,7 +685,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: alzabt-pos-windows-installer
-          path: release/*Setup*.exe
+          path: release/standard/*Setup*.exe
           if-no-files-found: error
           # ~122 MB each against a 500 MB allowance: kept 5 days, long enough to download for the owner's test.
           retention-days: 5

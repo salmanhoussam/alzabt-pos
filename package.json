@@ -49,7 +49,7 @@
     "productName": "Alzabt POS",
     "npmRebuild": false,
     "directories": {
-      "output": "release"
+      "output": "release/standard"
     },
     "files": [
       "dist/**/*",
