@@ -1,0 +1,77 @@
+# Collect existing evidence only; no product code, application or installer execution.
+name: Baseline4 unified evidence R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-unified-evidence-r1-20261215]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+jobs:
+  source-evidence:
+    name: Evidence (${{ matrix.stage }})
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [cumulative-reference, services, m5, w4, components, deferred, evaluators, toolchain, build, payload]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify exact source run and archive digests; index available test reports
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STAGE: ${{ matrix.stage }}
+      run: |
+        python3 validation/integration/baseline4/collect-unified-evidence.py "$STAGE"
+        git diff --exit-code HEAD
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: b4-unified-${{ matrix.stage }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  unified-gate:
+    name: Unified evidence gate (collection only)
+    needs: [source-evidence]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.source-evidence.result == 'success' }}
+      with:
+        pattern: b4-unified-*
+        path: reports
+        merge-multiple: false
+    - name: Merge evidence and verify exact application assertion identity parity
+      shell: bash
+      env:
+        SOURCE_RESULT: ${{ needs.source-evidence.result }}
+      run: |
+        if [ "$SOURCE_RESULT" != success ]; then
+          mkdir -p evidence
+          printf '%s\n' '{"collectionPass":false,"reason":"source-evidence failed","approval":false}' > evidence/unified-gate.json
+          exit 1
+        fi
+        python3 validation/integration/baseline4/collect-unified-evidence.py merge
+        git diff --exit-code HEAD
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-unified-final
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

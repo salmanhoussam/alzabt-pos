@@ -1,0 +1,846 @@
+{
+  "schema": 1,
+  "status": "UNIFIED EVIDENCE COLLECTION / BASELINE4 NOT ACCEPTED",
+  "parent": "5c7d73d55c723cf601a69c9a8d0c7a4ef06ea8ef",
+  "parentTree": "fda4da50e00915f92eed2de308c9105f3cb3f33b",
+  "sourceStages": [
+    {
+      "id": "cumulative-reference",
+      "run": 49608748766,
+      "commit": "933efccb5090e89652be8a8fb30324941bb0a756",
+      "attempt": 1,
+      "expectedJobs": 2,
+      "artifacts": [
+        {
+          "id": 16914141957,
+          "name": "baseline4-current-regression-r1",
+          "sha256": "6e19cfd9ee991f241762353079cb6fc85ce633b06be63b01497be31954290b21",
+          "expired": false
+        },
+        {
+          "id": 16912372141,
+          "name": "baseline4-cumulative-original-evidence-r1",
+          "sha256": "2aef9739321e00628f771087eec7c56b67980f7593968c423555677fed5817f1",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "baseline4-current-regression-r1",
+        "file": "cumulative-verdict.json",
+        "key": "strict",
+        "value": "FAIL-KNOWN-SKIPS"
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/cumulative-register.json",
+          "blob": "0c038a8275a84992c6ebf463ba69b418ea238aec"
+        }
+      ]
+    },
+    {
+      "id": "services",
+      "run": 49617778001,
+      "commit": "c93f4b57adceb7acaa577637fe4dccedb4f12f73",
+      "attempt": 1,
+      "expectedJobs": 26,
+      "artifacts": [
+        {
+          "id": 16918330280,
+          "name": "b4-service-installer-boundaries",
+          "sha256": "d1c9144c64dceef65b8a02254689d4e09e91d0c5b780ec212e80efb860f063eb",
+          "expired": false
+        },
+        {
+          "id": 16918231384,
+          "name": "b4-service-customers-ledger",
+          "sha256": "5b0eb214fdd3773d8eca3f013f02e063d8b01b55d3dcac7237bbc06c926d519c",
+          "expired": false
+        },
+        {
+          "id": 16918085901,
+          "name": "b4-service-demo-preview",
+          "sha256": "32a77d3cdfd1612a53a81141923247be0d42771d21dbb4f8b40a33fe563749d7",
+          "expired": false
+        },
+        {
+          "id": 16918042703,
+          "name": "b4-service-summary",
+          "sha256": "9c64de2cee83cfa62cdb6a2aecfb1ee61f5bee4cd12191301ecf8136c4807849",
+          "expired": false
+        },
+        {
+          "id": 16918006218,
+          "name": "b4-service-catalog-inventory",
+          "sha256": "9f16fb2dc0b28e7f640d7fe9d133ad98e5ea48de33f7f21305c40e5abc8b875d",
+          "expired": false
+        },
+        {
+          "id": 16917990437,
+          "name": "b4-evidence-build",
+          "sha256": "54385ea0a909af7541ad6917c7d29d04f31187207f343c052268022ea4d77279",
+          "expired": false
+        },
+        {
+          "id": 16917816588,
+          "name": "b4-evidence-toolchain",
+          "sha256": "59a2778b87ed6072035ee3d96697d30925cb6a1d9b7f183c2bb029f4954e210d",
+          "expired": false
+        },
+        {
+          "id": 16917683889,
+          "name": "b4-candidate-gate",
+          "sha256": "46263390fbe4079604781ebf95990a780bb31ce6e7ac9f04d356dadbb7b6ea9c",
+          "expired": false
+        },
+        {
+          "id": 16917665930,
+          "name": "b4-evidence-payload",
+          "sha256": "92da88c356baa248e6d69c916f8656c394a65da98ef4307a0af5c2d1d62bbb56",
+          "expired": false
+        },
+        {
+          "id": 16917473434,
+          "name": "b4-service-sales-invoices",
+          "sha256": "00d77e4428537a2e8b441620ff87230ce0915139badb4125bd3dd76821ab31f5",
+          "expired": false
+        },
+        {
+          "id": 16917208501,
+          "name": "b4-service-schema-series",
+          "sha256": "226f187e37fb117575d998e847d5e4209728680a1c79ed052b12ce9c649fb3d7",
+          "expired": false
+        },
+        {
+          "id": 16917112439,
+          "name": "b4-service-identity-audit",
+          "sha256": "9830f613bb4d493c0dfc9e705d968f7a1cdda4f5c73761cc2b7dd829d8209502",
+          "expired": false
+        },
+        {
+          "id": 16917106573,
+          "name": "b4-mode-existing",
+          "sha256": "d7b12c9e7df387376a0d50d081c4893839c5c9ecc15068c56fb1edda042d6cb8",
+          "expired": false
+        },
+        {
+          "id": 16917087467,
+          "name": "b4-service-shared-ui",
+          "sha256": "cbd718aea0f21094569a03de1305ef9f7b5da2585108a931de78fba618f0c897",
+          "expired": false
+        },
+        {
+          "id": 16916936805,
+          "name": "b4-mode-new",
+          "sha256": "321353fb64725f290b684c6071be3c6fee29d0dbc6f48d7c91d46093ffdb64c4",
+          "expired": false
+        },
+        {
+          "id": 16916907726,
+          "name": "b4-service-currency-reporting",
+          "sha256": "3eebd40e32ceaf8cd3dcf22f92c9f70e944ab6746baed6569852fc32e0a9efa8",
+          "expired": false
+        },
+        {
+          "id": 16916796893,
+          "name": "b4-service-ocr",
+          "sha256": "20137bee166ec4d880b2d15fc7595fcffcd313ee2a426d916a9927cdaa661a97",
+          "expired": false
+        },
+        {
+          "id": 16916763103,
+          "name": "b4-service-service-journeys",
+          "sha256": "1ea15afe2165280c3805e8383ad5404c4ab9e62d725aaae05c29aebf6374d175",
+          "expired": false
+        },
+        {
+          "id": 16916712284,
+          "name": "b4-service-mobile",
+          "sha256": "503b996c93cfc0f2d5c4de87dd20a3ab6163684540c3d8d31020acc7b27f6361",
+          "expired": false
+        },
+        {
+          "id": 16916202403,
+          "name": "b4-s1-ubuntu-24.04",
+          "sha256": "fd9b371c36fd4e63eebaf2f039e2aea44ed8b952fd4a9e3870d9938bdfab48ba",
+          "expired": false
+        },
+        {
+          "id": 16915978484,
+          "name": "b4-s1-windows-2022",
+          "sha256": "8878d453c810f24295d1903d019291bbdc9480a4519fe586cdf46e4a4fd1cc58",
+          "expired": false
+        },
+        {
+          "id": 16915713686,
+          "name": "b4-identity",
+          "sha256": "6ae89a18788a14be7add38a36d3926319af4246d060c24e46515337cfb9a5288",
+          "expired": false
+        },
+        {
+          "id": 16915693706,
+          "name": "b4-evidence-components",
+          "sha256": "d10905468ac71d4bd6a5d1a1fc7f301e274456e820627cb6b4b668f97e48c093",
+          "expired": false
+        },
+        {
+          "id": 16915409181,
+          "name": "b4-mode-demo",
+          "sha256": "de1eb46ad88e8f230857863245e2e7f2b59b518e8fe17df6059dd68fe10572e0",
+          "expired": false
+        },
+        {
+          "id": 16915379227,
+          "name": "b4-evidence-w4",
+          "sha256": "0307069e9298970111d6b4620de4e9437aae34f6f129f25a70084121ad9e0fee",
+          "expired": false
+        },
+        {
+          "id": 16915294426,
+          "name": "b4-service-recovery",
+          "sha256": "20f9007bb06bd9a869170ec38bb6ef0e1603893868516615be444e0b0af221b3",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-candidate-gate",
+        "file": "gate.json",
+        "key": "candidateEvidencePass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/service-manifest.json",
+          "blob": "87cf0d786dfdefcd2f86fd6843855470332f757d"
+        },
+        {
+          "path": "validation/integration/baseline4/matrix-register.json",
+          "blob": "cfccae03981c7998a8a26a6edeeeeda2a71e3883"
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "run": 49632182989,
+      "commit": "902c209cf54e545968f0bd998359ce08395f2c8c",
+      "attempt": 1,
+      "expectedJobs": 11,
+      "artifacts": [
+        {
+          "id": 16924680146,
+          "name": "m5-pure-schema",
+          "sha256": "820000e53f234845157d2c6e835688764975d454a92375f83d52c48b0ed92d59",
+          "expired": false
+        },
+        {
+          "id": 16924618389,
+          "name": "m5-regression-comparison",
+          "sha256": "b4ae9a2c6dfb8bb5176949a3ca86dd38f0781c8343b648db7f01085842e397c5",
+          "expired": false
+        },
+        {
+          "id": 16924490280,
+          "name": "m5-mutation",
+          "sha256": "b7eb232ad8f692ea73808129c8ecce632ab41cd2f44b07115891f03cbc81741b",
+          "expired": false
+        },
+        {
+          "id": 16924291850,
+          "name": "m5-series-sqlite",
+          "sha256": "6ee1c9ce9e4120010e9409b9893382dfeb194faddb36fe412b40de3e878cac63",
+          "expired": false
+        },
+        {
+          "id": 16924112609,
+          "name": "integration-regression",
+          "sha256": "580ea90365abbfcfe54a9f36f6a1507e8ad6305a8defa9a4eafeafa99e6f2092",
+          "expired": false
+        },
+        {
+          "id": 16923851975,
+          "name": "b4-m5-identity",
+          "sha256": "ccacba300e3cd3442a7763231809e375f1b73a8043f234b145a167338a73e715",
+          "expired": false
+        },
+        {
+          "id": 16923042696,
+          "name": "integration-database",
+          "sha256": "641109d00e8e5575332a826b284fd96fea2c50c104ab7390d50ee087bf714d39",
+          "expired": false
+        },
+        {
+          "id": 16923024405,
+          "name": "m5-paired-baseline",
+          "sha256": "d715ec3c47aa0dd09e70d3414080b5a5f999218af21225faccbbe94d2ec5807f",
+          "expired": false
+        },
+        {
+          "id": 16922919199,
+          "name": "b4-m5-gate",
+          "sha256": "883d149aac541e9626cb2807f48994ca53e9aba1f092abb914b680dc917add1a",
+          "expired": false
+        },
+        {
+          "id": 16922708446,
+          "name": "m5-scanner-evidence",
+          "sha256": "ff0183e217d22f01430609619c4abe1a4da76773bce72675db82eeea82273106",
+          "expired": false
+        },
+        {
+          "id": 16922592955,
+          "name": "m5-collection-race",
+          "sha256": "8ed33ce8abaf470acd508ae5edc1c794800410fb14ade6a3cce6a67310ee506f",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-m5-gate",
+        "file": "m5-gate.json",
+        "key": "m5HostedReproofPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/m5-reproof-register.json",
+          "blob": "0c1005393b0ae79e1adc1ef32ba1e75e4cb9c6ca"
+        }
+      ]
+    },
+    {
+      "id": "w4",
+      "run": 49642641115,
+      "commit": "9498301e92456f227d2be3e7ae4686370f5b9caa",
+      "attempt": 1,
+      "expectedJobs": 8,
+      "artifacts": [
+        {
+          "id": 16929095385,
+          "name": "b4-w4-timeout-1",
+          "sha256": "d1d5e16ceeed723ff42b6392f94340548a1d7ad00fb99d27879aee1009d9dd0a",
+          "expired": false
+        },
+        {
+          "id": 16929045054,
+          "name": "b4-w4-identity",
+          "sha256": "118f1eb941354162ad7ce9165d12bc9f2272df33a302dc4e869938a4d95eb389",
+          "expired": false
+        },
+        {
+          "id": 16928657136,
+          "name": "b4-w4-service-identity-audit",
+          "sha256": "107ffad01a8446214c16dc08ecbff424057e939eed067fee0ed6f30be477d138",
+          "expired": false
+        },
+        {
+          "id": 16928547467,
+          "name": "b4-w4-product-css",
+          "sha256": "253c87db1394b042c47e196ddfd3e7da98b520b11b3399179a24fb243f412677",
+          "expired": false
+        },
+        {
+          "id": 16928507694,
+          "name": "b4-w4-timeout-3",
+          "sha256": "98395b3506af393122948a467eb6d3be5ad94ca1a882c5b173f32b0bdf36019b",
+          "expired": false
+        },
+        {
+          "id": 16928378120,
+          "name": "b4-w4-gate",
+          "sha256": "61c920ff2f50ee8a2c95235f1d69ea3cfed6667d6a76e6b9f11226f8ab7e7931",
+          "expired": false
+        },
+        {
+          "id": 16928273243,
+          "name": "b4-w4-service-recovery",
+          "sha256": "02de8fa467722a02d271b3692d42595cef5a9325c99cd94e052095669690d1f1",
+          "expired": false
+        },
+        {
+          "id": 16927627838,
+          "name": "b4-w4-service-schema-series",
+          "sha256": "612ab864607e407d86ee1442ea7083e865c974b4d3c1f92d383b96c73444cb1a",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-w4-gate",
+        "file": "gate.json",
+        "key": "w4ReproofPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/w4-reproof-register.json",
+          "blob": "1304c6a0a52cc0fb0f25f6ca7270c01f40b92f92"
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "run": 49647222366,
+      "commit": "1f7cb190782197673b6fd4bf1383c6f8b2199246",
+      "attempt": 1,
+      "expectedJobs": 10,
+      "artifacts": [
+        {
+          "id": 16931451476,
+          "name": "b4-component-s1-windows-2022",
+          "sha256": "17d7790afd1b91d60f53dcc2a7616e475c95cfdbb15a3544139e116e7cee300f",
+          "expired": false
+        },
+        {
+          "id": 16931436870,
+          "name": "b4-component-trial-installer-boundaries",
+          "sha256": "9b9d7dc6a4fec7ea8eb97463b14d0103685548d2bd823dd93d722345a450dbde",
+          "expired": false
+        },
+        {
+          "id": 16931226969,
+          "name": "b4-component-historical",
+          "sha256": "614e04a0f75be71b73dfc1055855b46c03790d8140e5a971f332a66a9e15628e",
+          "expired": false
+        },
+        {
+          "id": 16930616634,
+          "name": "b4-component-generator-build-capture",
+          "sha256": "4cfb965261d5763dae47c220a38ec6ee2fa17c2a4a54d4aa60c60f9b88533c59",
+          "expired": false
+        },
+        {
+          "id": 16930121746,
+          "name": "b4-component-s1-ubuntu-24.04",
+          "sha256": "ecf615cc97ac60e153a747bd319b516b4875a277f5048d4504b8811dd4613b27",
+          "expired": false
+        },
+        {
+          "id": 16930017062,
+          "name": "b4-component-gate",
+          "sha256": "a2c6c78c9ea1537fac180281a4aa2bb30183a6e0d8c4ba71aa5cf605db7b686c",
+          "expired": false
+        },
+        {
+          "id": 16929987247,
+          "name": "b4-component-worker-filesystem",
+          "sha256": "e9ca03597ea15425c14c22899912c0a7cd0bc919e6fc2e9b608a546623220344",
+          "expired": false
+        },
+        {
+          "id": 16929777317,
+          "name": "b4-component-payload-artifact-integrity",
+          "sha256": "afa1b13bc5245c933ca86b36065be8351392914da56ebff359af4ec14d53191b",
+          "expired": false
+        },
+        {
+          "id": 16929278260,
+          "name": "b4-component-early-access-recovery",
+          "sha256": "5905c51c21c18a052969948c10a369790a817ceb583929303fc1b8cd4911e3c7",
+          "expired": false
+        },
+        {
+          "id": 16928873894,
+          "name": "b4-component-validation-admission",
+          "sha256": "4a2a3735c0253e38590718b765b34172a7840fcde6b2ad9dd23c3e00c91739e1",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-component-gate",
+        "file": "gate.json",
+        "key": "componentReproofPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/component-manifest.json",
+          "blob": "03a4d7553a2db5c71c5c9b5c5aae8d0ce034f5df"
+        },
+        {
+          "path": "validation/integration/baseline4/component-reproof-register.json",
+          "blob": "e3c1a658659784156a457236bd44941a567a2984"
+        }
+      ]
+    },
+    {
+      "id": "deferred",
+      "run": 49651024153,
+      "commit": "8733490d6f9d81c1fc02681ce034380131c67062",
+      "attempt": 1,
+      "expectedJobs": 13,
+      "artifacts": [
+        {
+          "id": 16933040035,
+          "name": "b4-deferred-user-profile-pwsh",
+          "sha256": "d062645feab0a50ead829225735464f04797faf68ed65f90892c596b5731af6e",
+          "expired": false
+        },
+        {
+          "id": 16933040029,
+          "name": "b4-deferred-historical",
+          "sha256": "e15a5b024f2bea604394a6b9c54dda9ef2e8ffb0dad4790762e19731860420d7",
+          "expired": false
+        },
+        {
+          "id": 16932097374,
+          "name": "b4-deferred-gate",
+          "sha256": "42ef379e11d9e5f2dd1af212e4f1e4455d2f8384cc0c675224ac6cc8d9aa263c",
+          "expired": false
+        },
+        {
+          "id": 16932046192,
+          "name": "b4-deferred-user-profile-ps51",
+          "sha256": "302d23b081979d431d675fbddfa38a68de55ea4b209201a0757361b8e97ef02f",
+          "expired": false
+        },
+        {
+          "id": 16932001283,
+          "name": "b4-deferred-phone-privacy",
+          "sha256": "4273a4defbfd7d05c50b45ebba1ba1308f3dd7e4fa9f594b84b827b79db9d278",
+          "expired": false
+        },
+        {
+          "id": 16931977214,
+          "name": "b4-deferred-dialog-harness",
+          "sha256": "bdd7774daa56275e8db44d3d50a75eb18fe16eeb26fb55ea924a03a555b394b2",
+          "expired": false
+        },
+        {
+          "id": 16931009188,
+          "name": "b4-deferred-restore-hold",
+          "sha256": "6b6dad998611b0f3c8d1155e74d91b581feb232e8cf67d9d088421c8bbae073f",
+          "expired": false
+        },
+        {
+          "id": 16930863953,
+          "name": "b4-deferred-upgrade-inventory",
+          "sha256": "a93306d61f03d9e2ef2ec21c524889bc4501228f03c3ef76446020a09d3fc93a",
+          "expired": false
+        },
+        {
+          "id": 16930729682,
+          "name": "b4-deferred-restart-batch",
+          "sha256": "233adc21d07a0f76b3d38739d8913586b4045adc87efb2e11832538935f9822d",
+          "expired": false
+        },
+        {
+          "id": 16930729470,
+          "name": "b4-deferred-uninstall-plan-ps51",
+          "sha256": "922cf391caf2c0cc5d322e2f66ff6e9dfeb892f40e5a11bc4fba5057ab168f82",
+          "expired": false
+        },
+        {
+          "id": 16930504476,
+          "name": "b4-deferred-crash-refusal",
+          "sha256": "3d48d8e9c5bd0f60c32650ebd83918c0330944e8b12d52d4b95b69895f5281e1",
+          "expired": false
+        },
+        {
+          "id": 16930489810,
+          "name": "b4-deferred-native-backup",
+          "sha256": "c43e4a0642b870043a58d1bcebd95cb8a8953e4af2392979ffd68d31a4dfe98f",
+          "expired": false
+        },
+        {
+          "id": 16930434650,
+          "name": "b4-deferred-process-containment",
+          "sha256": "3ee07ba716cd2dd4e10648fdf9be297290677111dea34b9d619f1138cb130292",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-deferred-gate",
+        "file": "gate.json",
+        "key": "collectionPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/deferred-component-manifest.json",
+          "blob": "ee685ee201aea02fd8b01636e046a35f58f1e637"
+        },
+        {
+          "path": "validation/integration/baseline4/deferred-component-register.json",
+          "blob": "d8980de01103c4f5e070e7c85499cc5db8db7ae4"
+        }
+      ]
+    },
+    {
+      "id": "evaluators",
+      "run": 49651871377,
+      "commit": "0a8c1135d71a80f8a6c565ace60d4522528b1923",
+      "attempt": 1,
+      "expectedJobs": 9,
+      "artifacts": [
+        {
+          "id": 16933575052,
+          "name": "b4-control-historical",
+          "sha256": "db65cd0e757174be8dfd7d21aa0bb7d3b6b3e951d69afd8a1023ae22e25402e5",
+          "expired": false
+        },
+        {
+          "id": 16933250543,
+          "name": "b4-control-r2d-recovery",
+          "sha256": "ab174681688205d32bafd744454014709d82173bdbd121033b4623376051fadb",
+          "expired": false
+        },
+        {
+          "id": 16933235440,
+          "name": "b4-control-service-summary",
+          "sha256": "5b336f63dfec0285d51dde3ed56e53c797a5d5e07d6f5d1370791a2bfeae8055",
+          "expired": false
+        },
+        {
+          "id": 16933185348,
+          "name": "b4-control-m5-comparator",
+          "sha256": "5266f6d7bf3c56acb4788e9946657cf592707725958bc45ca6617476a4529c08",
+          "expired": false
+        },
+        {
+          "id": 16932807215,
+          "name": "b4-control-w4-evaluator",
+          "sha256": "e5c12573e588db007eecb8a6feae12914e92c4bc22668a36fb1069f46cf6481f",
+          "expired": false
+        },
+        {
+          "id": 16932261557,
+          "name": "b4-control-report-integrity",
+          "sha256": "c435ddafe77bcf2c9f0b611761701097283cb2db0fa57a74ce0022987a7bed16",
+          "expired": false
+        },
+        {
+          "id": 16932028447,
+          "name": "b4-control-gate",
+          "sha256": "164a052d98332b4e077655fc944155a70e3d6e15a581cbee984ef65610e90d0b",
+          "expired": false
+        },
+        {
+          "id": 16931524984,
+          "name": "b4-control-baseline4-matrix",
+          "sha256": "03041099ffcb06b9b36ca4e2b9b7dd489bf37e119e24ef6067168ac40719b195",
+          "expired": false
+        },
+        {
+          "id": 16930979385,
+          "name": "b4-control-experiment-evaluator",
+          "sha256": "3c6352aef683e7c8397249456057c29164b49eec9b521171affb8e57ade7cdda",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-control-gate",
+        "file": "gate.json",
+        "key": "collectionPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/evaluator-control-manifest.json",
+          "blob": "8d8d43d35f4c56b593b2fb4dfcd62ccfc753b848"
+        },
+        {
+          "path": "validation/integration/baseline4/evaluator-control-register.json",
+          "blob": "e246a006b14fca765ed9728197f6b016bdc4a34a"
+        }
+      ]
+    },
+    {
+      "id": "toolchain",
+      "run": 49652807042,
+      "commit": "b4a5b21d099b129ce0b7ae8f057083fcfbf92bc4",
+      "attempt": 1,
+      "expectedJobs": 6,
+      "artifacts": [
+        {
+          "id": 16934110120,
+          "name": "b4-toolchain-c4",
+          "sha256": "58871b062ccfb08956165bf274076ca3092bdda3133d4b588f07cd475d5b8074",
+          "expired": false
+        },
+        {
+          "id": 16933915495,
+          "name": "b4-toolchain-historical",
+          "sha256": "3bd558fca53c4f36837e88e33727a0a850b17bf42deadcbf0f1c4e6f827b8b47",
+          "expired": false
+        },
+        {
+          "id": 16933111185,
+          "name": "b4-toolchain-c3",
+          "sha256": "a4cb21fa2a76b88b862a155ced8e497f9cc8b4c7bcef8fb59b2e9665f6431d3c",
+          "expired": false
+        },
+        {
+          "id": 16933018186,
+          "name": "b4-toolchain-c2",
+          "sha256": "83267e3d8ad1ac8792d6d5d124462e7f18016252e519389bc86b99f993b40d49",
+          "expired": false
+        },
+        {
+          "id": 16932017311,
+          "name": "b4-toolchain-c1",
+          "sha256": "86114942da783867415c05cd5219bdf3726ebe3ff8eaf278ba6ec381de6f2fb1",
+          "expired": false
+        },
+        {
+          "id": 16931479362,
+          "name": "b4-toolchain-gate",
+          "sha256": "1b9f1ed19a30fced6b0112ef789aa5e6e91e7b99073eb64ba8b79d43096f0b08",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-toolchain-gate",
+        "file": "gate.json",
+        "key": "collectionPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/toolchain-manifest.json",
+          "blob": "f7609f2b5e2fab058720ad5edd8ea57af60858c9"
+        },
+        {
+          "path": "validation/integration/baseline4/toolchain-reproof-register.json",
+          "blob": "0927c54d51ea0d5e8bdf0c3c85ea7ffa8aecc0b0"
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "run": 49653622743,
+      "commit": "d7d65cb87f16bc263483c322bbd3f00fd779f696",
+      "attempt": 1,
+      "expectedJobs": 3,
+      "artifacts": [
+        {
+          "id": 16934430479,
+          "name": "b4-build-gate",
+          "sha256": "cd0d2aa18ba216f38effc958f8c44800f971fe9caea8b37e217b4c93934db3ab",
+          "expired": false
+        },
+        {
+          "id": 16934330665,
+          "name": "b4-build-evidence",
+          "sha256": "82c387f0688d85baefc91eaa71cc420ed290baf41ae0e44cf37365a0f0eabc80",
+          "expired": false
+        },
+        {
+          "id": 16934035982,
+          "name": "b4-build-historical",
+          "sha256": "7a7af47b214ee31b9ef16963d8c2736c99badb0cc62c6132ebc10d30ec7dd92a",
+          "expired": false
+        },
+        {
+          "id": 16932912351,
+          "name": "b4-build-compiled-dist-not-installer",
+          "sha256": "9b8470908b4e842472837581c55944c78ba5fd857760e2e2290204d44b928e1c",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-build-gate",
+        "file": "gate.json",
+        "key": "collectionPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/application-build-manifest.json",
+          "blob": "e33ca91c7a039becfdfe2e7ada2f0e7026d2f32a"
+        },
+        {
+          "path": "validation/integration/baseline4/application-build-register.json",
+          "blob": "57466c0b8e65e80fb6322baa6905a5263a168f99"
+        }
+      ]
+    },
+    {
+      "id": "payload",
+      "run": 49655633830,
+      "commit": "5c7d73d55c723cf601a69c9a8d0c7a4ef06ea8ef",
+      "attempt": 1,
+      "expectedJobs": 3,
+      "artifacts": [
+        {
+          "id": 16934422260,
+          "name": "b4-payload-historical",
+          "sha256": "e5b0696e69ff6d43617f9dca9d00090bb2fd01168c4491878e3076ee450a6aba",
+          "expired": false
+        },
+        {
+          "id": 16934377340,
+          "name": "b4-payload-gate",
+          "sha256": "9bda7484ec9aec1ba203115ace371ea5b961f482d324c6afb390eb556e9688ed",
+          "expired": false
+        },
+        {
+          "id": 16931819655,
+          "name": "b4-payload-offline-evidence",
+          "sha256": "4e46bda7f0af193a39fb8e51f692616ee4a2e45c6e6dbca968db16263605aece",
+          "expired": false
+        }
+      ],
+      "gate": {
+        "artifact": "b4-payload-gate",
+        "file": "gate.json",
+        "key": "collectionPass",
+        "value": true
+      },
+      "references": [
+        {
+          "path": "validation/integration/baseline4/payload-integrity-manifest.json",
+          "blob": "2aeceae597783db4fb428254ae1a3bf72914d568"
+        },
+        {
+          "path": "validation/integration/baseline4/payload-integrity-register.json",
+          "blob": "54444c6f811398e76513bc7c5fbbe6ccfe73774b"
+        }
+      ]
+    }
+  ],
+  "applicationInventory": {
+    "suites": 321,
+    "passed": 4232,
+    "skipped": 7,
+    "failed": 0,
+    "source": "Service Matrix canonical assertion identities; compare against independent fresh M5 and cumulative reference reports."
+  },
+  "groups": [
+    "Baseline4 Service Matrix",
+    "M5 Database",
+    "W4 Migration",
+    "W4 CSS and Timeout",
+    "W5-C6 Components",
+    "Deferred Components",
+    "Evaluator and Control",
+    "W5 Toolchain",
+    "W5 Application Build",
+    "W5 Payload Integrity",
+    "Unified Evidence Matrix"
+  ],
+  "counting": "One canonical application identity per source file and fullName. Other Vitest observations link to that identity when exact; raw TAP markers and non-Vitest checks are separate evidence, never additive unique counts. Prior historical receipts and embedded reports keep their original provenance. Archived bytes are reverified, tests are not rerun.",
+  "historicalFailedRuns": [
+    {
+      "run": 49631648614,
+      "scope": "M5 R1 infrastructure parser error"
+    },
+    {
+      "run": 49648658244,
+      "scope": "Deferred R1 missing required lock variable"
+    },
+    {
+      "run": 49603000747,
+      "scope": "Historical payload R1 differences"
+    },
+    {
+      "run": 49604202150,
+      "scope": "Historical payload R2 two ASAR keys"
+    }
+  ],
+  "open": [
+    "Seven exact application skips",
+    "Four historical workflow audit refusals",
+    "M5 P2-8/P2-9/P2-10 historical map not hosted; five N3-R2 source logs unavailable",
+    "OCR migration remediation separate",
+    "Historical payload includes retained default_app.asar, relocated type-fest and seven non-target native files; current commit not packaged",
+    "E5 Electron VM runtime, F installer build, G verification, H cumulative validation outside collection"
+  ],
+  "approval": false
+}
