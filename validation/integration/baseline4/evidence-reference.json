@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "status": "EVIDENCE COLLECTION COMPLETE / REFERENCE ONLY / NOT ACCEPTED",
+  "reference": {
+    "commit": "44c35c7fa77452ff55cf3c69071064f6a894a9df",
+    "tree": "a28029b7ad6387d4aafbe6140aa9eae95c0f1bc0",
+    "run": 49656643703,
+    "attempt": 1,
+    "gateJob": 152943953298,
+    "artifact": {
+      "id": 16933553806,
+      "name": "b4-unified-final",
+      "sha256": "56ae9a910f56388c3f8e9dffbed84ce8c25f2c516aa35875707bc454eccad912",
+      "bytes": 1382078,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    "artifactRetention": "GitHub Actions retention is time-limited; this record does not preserve ZIP bytes."
+  },
+  "gate": {
+    "collectionPass": true,
+    "approval": false,
+    "collectorCommit": "44c35c7fa77452ff55cf3c69071064f6a894a9df",
+    "sourceStages": 10,
+    "sourceJobs": 91,
+    "archiveReceipts": 92,
+    "canonicalApplication": {
+      "suites": 321,
+      "identities": 4239,
+      "passed": 4232,
+      "skipped": 7,
+      "failed": 0,
+      "threeReportsExactIdentityAndStatusParity": true
+    },
+    "vitestObservationRows": 22468,
+    "tapMarkerRows": 5188,
+    "knownAuditRefusals": 4,
+    "countsScope": "Only canonical application identities are deduplicated. Other observations and TAP markers are not unique-test totals. Source classifications and original artifacts remain authoritative for non-Vitest tests.",
+    "historicalFailedRuns": [
+      {
+        "run": 49631648614,
+        "scope": "M5 R1 infrastructure parser error"
+      },
+      {
+        "run": 49648658244,
+        "scope": "Deferred R1 missing required lock variable"
+      },
+      {
+        "run": 49603000747,
+        "scope": "Historical payload R1 differences"
+      },
+      {
+        "run": 49604202150,
+        "scope": "Historical payload R2 two ASAR keys"
+      }
+    ],
+    "open": [
+      "Seven exact application skips",
+      "Four historical workflow audit refusals",
+      "M5 P2-8/P2-9/P2-10 historical map not hosted; five N3-R2 source logs unavailable",
+      "OCR migration remediation separate",
+      "Historical payload includes retained default_app.asar, relocated type-fest and seven non-target native files; current commit not packaged",
+      "E5 Electron VM runtime, F installer build, G verification, H cumulative validation outside collection"
+    ],
+    "runtime": "NOT RUN",
+    "installer": "NOT BUILT"
+  },
+  "artifacts": [
+    {
+      "id": 16935475268,
+      "name": "b4-unified-payload",
+      "sha256": "578c05e1215e5f2ae8847f18cff9af53785b44e5da95ff637079ea0ccd84ce22",
+      "bytes": 2261,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16935020965,
+      "name": "b4-unified-build",
+      "sha256": "46a92f703b4b1ece13ee9859cf554beffbb60a6b00b95eadec9ce3725a1c7ba1",
+      "bytes": 7357,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16935017165,
+      "name": "b4-unified-services",
+      "sha256": "639c00214317d5b2e8d5a979c400cffe81e8cbd15d0153273e56df0977e8b11c",
+      "bytes": 358300,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16934817784,
+      "name": "b4-unified-cumulative-reference",
+      "sha256": "af733c9418f5be8f9acd1cedac0da5c04a543f300e729ff37a214bed560c9b2e",
+      "bytes": 166908,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16934672772,
+      "name": "b4-unified-components",
+      "sha256": "3c884fba6dc1423d866205f5f619fee3ff42880abe4d3a9dfd10fb81e646de1c",
+      "bytes": 41915,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16934633110,
+      "name": "b4-unified-m5",
+      "sha256": "482af5aa57d56a7de4fa3b1e55a971e397d4fb1b8f71ec1306b88681040cb640",
+      "bytes": 362557,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16934002926,
+      "name": "b4-unified-deferred",
+      "sha256": "51b8c1dcc692f68fbb4c8a887f05744e9414b6a1efb55b73feeeb68c1fcdb7cc",
+      "bytes": 5503,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16933553806,
+      "name": "b4-unified-final",
+      "sha256": "56ae9a910f56388c3f8e9dffbed84ce8c25f2c516aa35875707bc454eccad912",
+      "bytes": 1382078,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16933348598,
+      "name": "b4-unified-toolchain",
+      "sha256": "304a532a7f332db5fc4ca0e0ac57fa457197d777171263aba6623fe6a8c4fa46",
+      "bytes": 4250,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16932979157,
+      "name": "b4-unified-w4",
+      "sha256": "5f2138eab6b61b67d3e2c87407a6c6b6bc6eb1e41e50a9f7cec39ee2948d9010",
+      "bytes": 11416,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    },
+    {
+      "id": 16932764163,
+      "name": "b4-unified-evaluators",
+      "sha256": "ff70817e71999d69635d8bb59ed97ebe67878428fa00de3b197cfd5c45b986cd",
+      "bytes": 8307,
+      "expiresAt": "2027-03-15T21:53:03Z",
+      "expired": false
+    }
+  ],
+  "sourceRegister": {
+    "path": "validation/integration/baseline4/unified-evidence-register.json",
+    "commit": "44c35c7fa77452ff55cf3c69071064f6a894a9df"
+  },
+  "knownSkippedIdentities": {
+    "sourceRun": 49608748766,
+    "sourceJob": 152771903229,
+    "parityVerifiedByUnifiedGate": true,
+    "identities": [
+      {
+        "identity": [
+          "tests/main/e2eHostedRunnerAllowance.test.ts",
+          "live refusal on this machine with forged CI values and a forged marker both guards throw before anything else can happen"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/e2eIso1Coverage.test.ts",
+          "re-review H2, live: manual Demo scripts cannot launch a caller-selected executable here demo-onboarding.mjs refuses before its input checks"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/e2eIso1Coverage.test.ts",
+          "re-review H2, live: manual Demo scripts cannot launch a caller-selected executable here demo-journey-j1.mjs refuses before its input checks"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/invoicePhotoIpc.test.ts",
+          "readInvoicePhoto returns explained rows + unexplained lines and writes NOTHING"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/invoicePhotoIpc.test.ts",
+          "readInvoicePhoto mode: absent = read, photo-only is passed through and echoed, nothing written; a wrong mode is refused unread"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/invoicePhotoIpc.test.ts",
+          "readInvoicePhoto a refused reading is logged with its code and still refused; nothing written"
+        ],
+        "status": "skipped"
+      },
+      {
+        "identity": [
+          "tests/main/invoicePhotoIpc.test.ts",
+          "readInvoicePhoto cancelled picker → cancelled; no reader wired → unavailable; a payload is refused"
+        ],
+        "status": "skipped"
+      }
+    ]
+  },
+  "comparison": {
+    "candidateCommit": null,
+    "status": "AWAITING EXPLICIT REMEDIATED CANDIDATE SHA",
+    "identityKey": [
+      "repository-relative sourceFile",
+      "fullName"
+    ],
+    "referenceArtifactMember": "application-test-index.json",
+    "referenceInventoryMember": "application-test-index.csv",
+    "classifications": [
+      "unchanged-pass",
+      "unchanged-skip",
+      "resolved-skip",
+      "regressed-pass",
+      "missing-identity",
+      "new-passing-identity",
+      "new-nonpassing-identity",
+      "changed-nonpassing-status"
+    ],
+    "rules": [
+      "Verify reference ZIP SHA-256 before reading index. Verify candidate commit/tree/run/attempt and report archive digest.",
+      "Compare identities and statuses, never counts alone. Reject duplicates, ambiguous file normalization, unknown statuses and silent renames.",
+      "Require explicit source diff and test inventory delta. New tests are not equivalent to previously passing tests.",
+      "Keep repeat observations and non-Vitest evidence separate. Re-run impacted source groups and affected build/payload lanes on candidate; keep historical archive identities unchanged.",
+      "Do not turn a comparison into product acceptance; preserve holds and all unresolved gaps."
+    ]
+  },
+  "retention": {
+    "status": "EXTERNAL BACKUP NOT VERIFIED",
+    "action": "Preserve final ZIP and original source archives in owner-approved durable storage with their exact hashes before expiry. No release or publication used as backup."
+  }
+}
