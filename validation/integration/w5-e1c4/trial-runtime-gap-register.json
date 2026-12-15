@@ -1,0 +1,80 @@
+{
+  "status": "TRIAL-ENTRY-HOLD / RUNTIME-NOT-ADMITTED",
+  "parent": "5e47f16256da73e447bdf2346f109fca6821d590",
+  "priorEvidence": {
+    "run": 49575851492,
+    "artifact": 16896238694,
+    "sha256": "422656cf4387f698b476baaea1ca936b742983f467599e283957e44c1ebabdae",
+    "passed": 138
+  },
+  "historical": "2652d013d1f25df7e6c0b54d0443f8f83dae8f8b",
+  "sourceComparison": [
+    {
+      "path": "src/main/main.ts",
+      "historicalBlob": "68b0e2a8669e8c5d98139d99ed3472cf5e819bcf",
+      "currentBlob": "1945764599058ddff793baf14450018ddec81dc9",
+      "gap": "Historical Trial bootstrap import and blocked IPC/phone/autostart policy are not integrated into current main."
+    },
+    {
+      "path": "src/main/ledgerGuard.ts",
+      "historicalBlob": "b121e0c69b930abb1eb089acf44dc955647ade32",
+      "currentBlob": "c90f47d94dd7f0c217671b2e3ed6a5049d931c0a",
+      "gap": "Historical Trial used trial-only ledger name; current main uses standard ledger name. Do not replace global constant."
+    }
+  ],
+  "required": [
+    "review token and profile admission before any main import, lock or logging",
+    "separate Trial ledger namespace without altering Standard",
+    "reconcile IPC backup/restore and phone policy",
+    "disable Trial autostart and unauthorized path overrides",
+    "reconcile historical tests with current Early Access/Synthetic entry policies",
+    "independent review and explicit runtime/packaging admission"
+  ],
+  "selectedTests": [
+    {
+      "path": "tests/main/installer/installerIdentityAndHolds.test.ts",
+      "count": 86
+    },
+    {
+      "path": "tests/main/syntheticValidationEntry.test.ts",
+      "count": 10
+    },
+    {
+      "path": "tests/main/earlyAccessEntry.test.ts",
+      "count": 13
+    },
+    {
+      "path": "tests/main/syntheticRestoreHold.test.ts",
+      "count": 5
+    },
+    {
+      "path": "tests/main/ownerPreview.test.ts",
+      "count": 9
+    },
+    {
+      "path": "tests/main/earlyAccessRestoreIpc.test.ts",
+      "count": 1
+    },
+    {
+      "path": "tests/main/autoStart.test.ts",
+      "count": 7
+    },
+    {
+      "path": "tests/main/trialHeldEntry.test.ts",
+      "count": 2
+    }
+  ],
+  "claims": [
+    "new held entry refuses before loading dependencies",
+    "Trial config points to held entry; normal main unchanged",
+    "existing isolated entry and restore policies rechecked with mocks or synthetic fixtures",
+    "historical runtime gap remains open; no trial runtime recovered"
+  ],
+  "notClaimed": [
+    "actual Electron runtime",
+    "actual install or package",
+    "historical registry confirmation",
+    "full cumulative regression",
+    "independent admission"
+  ]
+}

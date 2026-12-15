@@ -12,7 +12,7 @@ module.exports = {
   extraMetadata: {
     name: 'alzabt-pos-trial',
     productName: 'Alzabt POS TRIAL TEST ONLY',
-    main: 'dist/main/main/main.js',
+    main: 'dist/main/main/trialHeldEntry.js',
   },
   npmRebuild: false,
   directories: { output: 'release/trial-test-only' },

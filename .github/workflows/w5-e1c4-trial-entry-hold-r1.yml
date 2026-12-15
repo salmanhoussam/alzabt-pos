@@ -1,0 +1,150 @@
+# E1-C4 held entry and grouped boundary regression. No Electron or packaging.
+name: W5 E1-C4 Trial entry hold and boundary regression R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e1c4-trial-entry-hold-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  C3_BASE: 5e47f16256da73e447bdf2346f109fca6821d590
+  C3_TREE: c22bb363feea63377d86ba4881c95242110ed016
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  e1c4-entry-and-boundaries:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Admit exact C3 parent and C4 delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e1c4-trial-entry-hold-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:C3_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:C3_TREE) { throw 'C3 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/w5-e1c4-trial-entry-hold-r1.yml","M`tbuild/trial.electron-builder.cjs","A`tsrc/main/trialHeldEntry.ts","A`ttests/main/trialHeldEntry.test.ts","A`tvalidation/integration/w5-e1c4/trial-runtime-gap-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify historical gaps and unchanged current source boundaries
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const r=JSON.parse(fs.readFileSync('validation/integration/w5-e1c4/trial-runtime-gap-register.json','utf8'));
+        a.equal(r.parent,process.env.C3_BASE);
+        const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',maxBuffer:16*1024*1024});
+        for(const f of r.sourceComparison){
+          a.equal(git('rev-parse',r.historical+':'+f.path).trim(),f.historicalBlob);
+          a.equal(git('rev-parse','HEAD:'+f.path).trim(),f.currentBlob);
+        }
+        const old=git('show',r.parent+':build/trial.electron-builder.cjs');
+        const config=fs.readFileSync('build/trial.electron-builder.cjs','utf8');
+        a.equal(config,old.replace("main: 'dist/main/main/main.js'","main: 'dist/main/main/trialHeldEntry.js'"));
+        for(const f of ['package.json','package-lock.json','build/trial-w5-hold.nsh','scripts/trial-build-candidate.cjs','tests/main/stage-b-synthetic-workflow.test.cjs','.github/workflows/stage-b-synthetic-packaging.yml']){
+          a.deepEqual(fs.readFileSync(f),cp.execFileSync('git',['show',r.parent+':'+f]),f);
+        }
+        a.throws(()=>require('./build/trial.electron-builder.cjs'),/W5 Trial packaging is held/);
+        fs.writeFileSync('evidence/runtime-gap-register.json',JSON.stringify(r,null,2)+'\n');
+        console.log('Current normal main and ledger guard unchanged; dedicated held entry selected.');
+        '@
+        $script | node | Tee-Object evidence/source-gap-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Historical gap check failed' }
+    - name: Install locked test dependencies
+      shell: pwsh
+      run: |
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock admission failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Combined identity, entry, restore, preview and startup-policy regression
+      shell: pwsh
+      run: |
+        npx.cmd --no-install vitest run tests/main/installer/installerIdentityAndHolds.test.ts tests/main/syntheticValidationEntry.test.ts tests/main/earlyAccessEntry.test.ts tests/main/syntheticRestoreHold.test.ts tests/main/ownerPreview.test.ts tests/main/earlyAccessRestoreIpc.test.ts tests/main/autoStart.test.ts tests/main/trialHeldEntry.test.ts --reporter=default --reporter=json --outputFile.json=evidence/combined-tests.json *>&1 | Tee-Object evidence/combined-tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Combined regression failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+        const expected=JSON.parse(fs.readFileSync('validation/integration/w5-e1c4/trial-runtime-gap-register.json')).selectedTests;
+        const report=JSON.parse(fs.readFileSync('evidence/combined-tests.json'));
+        a.equal(report.testResults.length,expected.length);
+        const norm=p=>p.replace(/\\/g,'/');
+        for(const t of expected){
+          const x=report.testResults.filter(v=>norm(v.name).endsWith('/'+t.path));
+          a.equal(x.length,1,t.path);
+          a.equal(x[0].assertionResults.length,t.count,t.path);
+          a(x[0].assertionResults.every(v=>v.status==='passed'),t.path);
+        }
+        a.equal(report.numTotalTests,expected.reduce((s,t)=>s+t.count,0));
+        a.equal(report.numPassedTests,report.numTotalTests);
+        for(const k of ['numFailedTests','numPendingTests','numTodoTests'])a.equal(report[k],0);
+        console.log(JSON.stringify({status:'FOCUSED-BOUNDARY-REGRESSION',files:expected.length,passed:report.numPassedTests,scope:'not runtime admission'}));
+        '@
+        $script | node | Tee-Object evidence/combined-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Test inventory mismatch' }
+    - name: Compile main and prove held entry refuses in Node only
+      shell: pwsh
+      run: |
+        npm.cmd run build:main *>&1 | Tee-Object evidence/main-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Main compilation failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto'),cp=require('node:child_process'),ts=require('typescript');
+        const file='dist/main/main/trialHeldEntry.js',bytes=fs.readFileSync(file);
+        const ast=ts.createSourceFile(file,bytes.toString('utf8'),ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS);
+        a.equal(ast.parseDiagnostics.length,0);
+        // The emitted module must have only the normal CommonJS marker and the unconditional throw.
+        a.equal(ast.statements.length,3);
+        a(ts.isExpressionStatement(ast.statements[0])&&ts.isStringLiteral(ast.statements[0].expression)&&ast.statements[0].expression.text==='use strict');
+        a(ts.isExpressionStatement(ast.statements[1]));
+        const marker=ast.statements[1].expression;
+        a(ts.isCallExpression(marker)&&marker.expression.getText(ast)==='Object.defineProperty');
+        a.equal(marker.getText(ast),'Object.defineProperty(exports, "__esModule", { value: true })');
+        const end=ast.statements[2];a(ts.isThrowStatement(end));
+        a.equal(end.expression.getText(ast),'new Error("W5 Trial startup is held pending runtime and lifecycle review.")');
+        const child=cp.spawnSync(process.execPath,[file],{encoding:'utf8',timeout:10000});
+        a.ifError(child.error);a.equal(child.signal,null);a.equal(child.status,1);
+        a.match(child.stderr,/Error: W5 Trial startup is held pending runtime and lifecycle review\./);
+        a.equal(child.stdout,'');
+        const report={status:'COMPILED-HOLD-REFUSED-IN-NODE',sha256:crypto.createHash('sha256').update(bytes).digest('hex'),childExit:child.status,electronLaunched:false,packagingAuthorized:false};
+        fs.writeFileSync('evidence/compiled-entry-verdict.json',JSON.stringify(report,null,2)+'\n');
+        console.log(JSON.stringify(report));
+        '@
+        $script | node | Tee-Object evidence/compiled-entry-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Held entry verification failed' }
+        if (Test-Path -LiteralPath release) { throw 'Unexpected packaging output' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e1c4-trial-entry-hold-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
