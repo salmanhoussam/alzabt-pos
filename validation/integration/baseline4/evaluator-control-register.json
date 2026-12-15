@@ -1,0 +1,125 @@
+{
+  "status": "EVALUATOR AND CONTROL COLLECTION / BASELINE4 NOT ACCEPTED",
+  "parent": "8733490d6f9d81c1fc02681ce034380131c67062",
+  "parentTree": "8af10f57df94f97dda49df6d97a693fb5f460dcd",
+  "previousDeferred": {
+    "run": 49651024153,
+    "commit": "8733490d6f9d81c1fc02681ce034380131c67062",
+    "artifacts": [
+      {
+        "id": 16933040035,
+        "name": "b4-deferred-user-profile-pwsh",
+        "sha256": "d062645feab0a50ead829225735464f04797faf68ed65f90892c596b5731af6e",
+        "expired": false
+      },
+      {
+        "id": 16933040029,
+        "name": "b4-deferred-historical",
+        "sha256": "e15a5b024f2bea604394a6b9c54dda9ef2e8ffb0dad4790762e19731860420d7",
+        "expired": false
+      },
+      {
+        "id": 16932097374,
+        "name": "b4-deferred-gate",
+        "sha256": "42ef379e11d9e5f2dd1af212e4f1e4455d2f8384cc0c675224ac6cc8d9aa263c",
+        "expired": false
+      },
+      {
+        "id": 16932046192,
+        "name": "b4-deferred-user-profile-ps51",
+        "sha256": "302d23b081979d431d675fbddfa38a68de55ea4b209201a0757361b8e97ef02f",
+        "expired": false
+      },
+      {
+        "id": 16932001283,
+        "name": "b4-deferred-phone-privacy",
+        "sha256": "4273a4defbfd7d05c50b45ebba1ba1308f3dd7e4fa9f594b84b827b79db9d278",
+        "expired": false
+      },
+      {
+        "id": 16931977214,
+        "name": "b4-deferred-dialog-harness",
+        "sha256": "bdd7774daa56275e8db44d3d50a75eb18fe16eeb26fb55ea924a03a555b394b2",
+        "expired": false
+      },
+      {
+        "id": 16931009188,
+        "name": "b4-deferred-restore-hold",
+        "sha256": "6b6dad998611b0f3c8d1155e74d91b581feb232e8cf67d9d088421c8bbae073f",
+        "expired": false
+      },
+      {
+        "id": 16930863953,
+        "name": "b4-deferred-upgrade-inventory",
+        "sha256": "a93306d61f03d9e2ef2ec21c524889bc4501228f03c3ef76446020a09d3fc93a",
+        "expired": false
+      },
+      {
+        "id": 16930729682,
+        "name": "b4-deferred-restart-batch",
+        "sha256": "233adc21d07a0f76b3d38739d8913586b4045adc87efb2e11832538935f9822d",
+        "expired": false
+      },
+      {
+        "id": 16930729470,
+        "name": "b4-deferred-uninstall-plan-ps51",
+        "sha256": "922cf391caf2c0cc5d322e2f66ff6e9dfeb892f40e5a11bc4fba5057ab168f82",
+        "expired": false
+      },
+      {
+        "id": 16930504476,
+        "name": "b4-deferred-crash-refusal",
+        "sha256": "3d48d8e9c5bd0f60c32650ebd83918c0330944e8b12d52d4b95b69895f5281e1",
+        "expired": false
+      },
+      {
+        "id": 16930489810,
+        "name": "b4-deferred-native-backup",
+        "sha256": "c43e4a0642b870043a58d1bcebd95cb8a8953e4af2392979ffd68d31a4dfe98f",
+        "expired": false
+      },
+      {
+        "id": 16930434650,
+        "name": "b4-deferred-process-containment",
+        "sha256": "3ee07ba716cd2dd4e10648fdf9be297290677111dea34b9d619f1138cb130292",
+        "expired": false
+      }
+    ]
+  },
+  "historicalBaseline3": {
+    "run": 49547296581,
+    "commit": "3080c39369908b6fcd13424f716528562c5ea89c",
+    "artifacts": [
+      {
+        "id": 16884259626,
+        "name": "m5-regression-comparison",
+        "sha256": "26553431e2915ca245152ecc37d69ecf84581c352d357d466b97ce400b0a10be",
+        "expired": false
+      },
+      {
+        "id": 16882738215,
+        "name": "integration-typecheck",
+        "sha256": "8d6886be5dba5830ba6e6b7871ee4127acddd5f097f3f606edf98432b43661a4",
+        "expired": false
+      },
+      {
+        "id": 16882623204,
+        "name": "integration-windows-recovery",
+        "sha256": "ac063025ad18a6a8ad02e74344f1e76c0686cec0a222be607749299447341757",
+        "expired": false
+      }
+    ]
+  },
+  "historicalRecoveryJob": 152552142579,
+  "originalWorkflow": {
+    "path": ".github/workflows/alzabt-integration-ci.yml",
+    "blob": "3cd0751105016b619439dd64fd5154f946b3a55f",
+    "historicalBlob": "3cd0751105016b619439dd64fd5154f946b3a55f"
+  },
+  "knownHolds": [
+    "7 known application skips",
+    "4 workflow audit refusals",
+    "OCR Migration fixes separate"
+  ],
+  "counting": "57 evaluator TAP tests; 71 focused and 22 restart observations; observer controls and fixture inventory evidence are not additive tests. Real short alias diagnostic may be unavailable on a fresh runner and must remain explicitly not exercised."
+}

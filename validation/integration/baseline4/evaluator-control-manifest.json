@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "lanes": [
+    {
+      "id": "report-integrity",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/check-report.test.cjs",
+          "blob": "42d5868e3fcb414a0d7d812293143163a1db5dd4",
+          "historicalBlob": "42d5868e3fcb414a0d7d812293143163a1db5dd4"
+        }
+      ],
+      "expected": 10,
+      "support": [
+        {
+          "path": "validation/integration/check-report.cjs",
+          "blob": "59bcf14c306d4ac45e64f5437cfc9c28d968b985",
+          "historicalBlob": "59bcf14c306d4ac45e64f5437cfc9c28d968b985"
+        }
+      ]
+    },
+    {
+      "id": "service-summary",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/services/summarize.test.cjs",
+          "blob": "8a7e464298be425945f91954c0960b15cc41e140",
+          "historicalBlob": "8a7e464298be425945f91954c0960b15cc41e140"
+        }
+      ],
+      "expected": 10,
+      "support": [
+        {
+          "path": "validation/integration/services/summarize.cjs",
+          "blob": "0ff9071017ac9194d3d1e92ef35fa4198c64d5eb",
+          "historicalBlob": "0ff9071017ac9194d3d1e92ef35fa4198c64d5eb"
+        }
+      ]
+    },
+    {
+      "id": "experiment-evaluator",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/experiment-04d2/check-experiment.test.cjs",
+          "blob": "a3fc8ad396f8cda0ad20a9a4e9aab7ac01446d15",
+          "historicalBlob": "a3fc8ad396f8cda0ad20a9a4e9aab7ac01446d15"
+        }
+      ],
+      "expected": 11,
+      "support": [
+        {
+          "path": "validation/integration/experiment-04d2/check-experiment.cjs",
+          "blob": "6b89d7cfbea50f9400c2dec08351fce83a58c239",
+          "historicalBlob": "6b89d7cfbea50f9400c2dec08351fce83a58c239"
+        }
+      ]
+    },
+    {
+      "id": "w4-evaluator",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/experiment-w4/check.test.cjs",
+          "blob": "a359fbf5981bf877754538f2d1fbeedb460640b3",
+          "historicalBlob": "a359fbf5981bf877754538f2d1fbeedb460640b3"
+        }
+      ],
+      "expected": 7,
+      "support": [
+        {
+          "path": "validation/integration/experiment-w4/check.cjs",
+          "blob": "3bc9ccfc2bb88b4ab8823af430bc1bd4a813afbd",
+          "historicalBlob": "3bc9ccfc2bb88b4ab8823af430bc1bd4a813afbd"
+        }
+      ]
+    },
+    {
+      "id": "m5-comparator",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/m5/compare.test.cjs",
+          "blob": "5df04a61db2ef0040df185803faccdcce3bd799f",
+          "historicalBlob": "5df04a61db2ef0040df185803faccdcce3bd799f"
+        }
+      ],
+      "expected": 11,
+      "support": [
+        {
+          "path": "validation/integration/m5/compare.cjs",
+          "blob": "b747bacb9c1eb6a9b52e659ecf395e539c8207da",
+          "historicalBlob": "b747bacb9c1eb6a9b52e659ecf395e539c8207da"
+        }
+      ]
+    },
+    {
+      "id": "baseline4-matrix",
+      "kind": "tap",
+      "files": [
+        {
+          "path": "validation/integration/baseline4/matrix-check.test.cjs",
+          "blob": "ce2ca1799b1673d11341cee7bba2d5746cc040bc",
+          "historicalBlob": null
+        }
+      ],
+      "expected": 8,
+      "support": [
+        {
+          "path": "validation/integration/baseline4/matrix-check.cjs",
+          "blob": "90704862aac10fd4d946a6e7ebe305bdbe4be76f",
+          "historicalBlob": null
+        }
+      ]
+    },
+    {
+      "id": "r2d-recovery",
+      "kind": "recovery",
+      "files": [
+        {
+          "path": "tests/main/earlyAccessLedgerPreflight.test.ts",
+          "blob": "3fc59c9f52f0948ac42b3bf6f810b33e473cab36",
+          "historicalBlob": "3fc59c9f52f0948ac42b3bf6f810b33e473cab36"
+        },
+        {
+          "path": "tests/main/earlyAccessLedgerTransientObserver.test.ts",
+          "blob": "774666d1d2b7c17fef15a943ce7837d16b1ddb2f",
+          "historicalBlob": "774666d1d2b7c17fef15a943ce7837d16b1ddb2f"
+        },
+        {
+          "path": "tests/main/earlyAccessStartupProtocol.test.ts",
+          "blob": "285e2d905885efc33f7fdef8f4d307595c992667",
+          "historicalBlob": "285e2d905885efc33f7fdef8f4d307595c992667"
+        },
+        {
+          "path": "tests/main/early-access-ambiguous-restart.test.cjs",
+          "blob": "7e441ae1e8c1d9a1686a75b861317086dc440024",
+          "historicalBlob": "7e441ae1e8c1d9a1686a75b861317086dc440024"
+        },
+        {
+          "path": "tests/main/early-access-committed-crash.test.cjs",
+          "blob": "5b15a7898bfb7fd09805c42614622a4315316a3c",
+          "historicalBlob": "5b15a7898bfb7fd09805c42614622a4315316a3c"
+        },
+        {
+          "path": "tests/main/early-access-restart-candidate.test.cjs",
+          "blob": "67071f7bb2e28e92cfd7aecee6b9c68323bbbe81",
+          "historicalBlob": "67071f7bb2e28e92cfd7aecee6b9c68323bbbe81"
+        }
+      ],
+      "expected": {
+        "focused": 71,
+        "restart": 22,
+        "observerScenarios": 7,
+        "verifiedPerScenario": 20,
+        "phaseControls": 5,
+        "reverseControls": 5,
+        "junctionAssertions": 3
+      },
+      "support": [
+        {
+          "path": "vitest.config.mts",
+          "blob": "da19ec8b843299bf9a435bcc1b1a4f467d9f7ad1",
+          "historicalBlob": "da19ec8b843299bf9a435bcc1b1a4f467d9f7ad1"
+        },
+        {
+          "path": "src/main/earlyAccessLedgerPreflight.ts",
+          "blob": "9430e484a98f59f0e79afff8da9abe729f85405f",
+          "historicalBlob": "9430e484a98f59f0e79afff8da9abe729f85405f"
+        }
+      ],
+      "overlap": "Existing regression and deferred restart observations; not additive unique tests"
+    }
+  ],
+  "scope": "Evaluator and synthetic recovery collection only. Counts overlap prior execution; do not add to unique application tests.",
+  "pending": [
+    "Toolchain, application build, payload evidence collection.",
+    "Historical installed phases and E5/F/G/H outside this synthetic collection."
+  ]
+}
