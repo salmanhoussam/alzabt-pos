@@ -1,0 +1,67 @@
+name: EXPERIMENT - Baseline 3 W4 Upgrade G R1 - synthetic only
+'on':
+  push:
+    branches: [experiment/baseline3-w4-upgrade-g-r1-20261215]
+permissions:
+  contents: read
+  id-token: none
+env:
+  BASE: f09ddf759107f9d9891f500bb5da2e36715f13ca
+  LOCK: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  w4-upgrade-g:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact experiment scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline3-w4-upgrade-g-r1-20261215' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Unexpected runner or ref' }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse 'HEAD^') -cne $env:BASE) { throw 'Unexpected source or parent' }
+          $delta = @(git diff --name-status $env:BASE HEAD)
+          $expected = @("A`t.github/workflows/baseline3-w4-upgrade-g-r1.yml","A`ttests/persistence/w4UpgradeG.test.ts")
+          if ($LASTEXITCODE -ne 0 -or ($delta -join ',') -cne ($expected -join ',')) { throw 'Unexpected delta' }
+          if ((Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Unexpected lock' }
+          New-Item -ItemType Directory evidence | Out-Null
+          "$env:GITHUB_SHA $(git rev-parse 'HEAD^{tree}') $env:BASE $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT" | Set-Content evidence/identity.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          if ((node -v) -cne 'v22.23.4') { throw 'Wrong Node version' }
+          npm.cmd ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Dependency installation failed or lock changed' }
+      - name: Typecheck
+        shell: pwsh
+        run: |
+          npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+          if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+      - name: Focused synthetic G test
+        shell: pwsh
+        run: |
+          'tests/persistence/w4UpgradeG.test.ts' | Set-Content evidence/files.txt
+          node node_modules/vitest/vitest.mjs run tests/persistence/w4UpgradeG.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=evidence/report.json *>&1 | Tee-Object evidence/tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'Focused tests failed' }
+          node validation/integration/check-report.cjs evidence/report.json evidence/files.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Incomplete report' }
+          $report = Get-Content evidence/report.json -Raw | ConvertFrom-Json
+          $names = @($report.testResults[0].assertionResults | ForEach-Object { $_.title })
+          $expected = @('W4-UPGRADE-G preserves v7 ledger, operator identities and invoice link without granting ownership')
+          if ($report.numTotalTests -ne 1 -or $report.numPassedTests -ne 1 -or @($names | Where-Object { $_ -cnotin $expected }).Count -ne 0 -or $names.Count -ne 1 -or @($expected | Where-Object { $_ -cnotin $names }).Count -ne 0) { throw 'Incorrect test identities or totals' }
+          git diff --exit-code HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Tracked files changed' }
+          'Synthetic G data and entry state only; no signed owner recovery, historical EXE, installer, or cumulative acceptance.' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: baseline3-w4-upgrade-g-r1-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
