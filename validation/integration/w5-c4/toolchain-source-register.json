@@ -1,0 +1,105 @@
+{
+  "status": "EXPERIMENT ONLY / NO ADMISSION",
+  "base": "c3eefa2c80d8c22364af7343dde629327beb4844",
+  "tree": "46954b7590993e8792cbc6eb039b4f12561f958f",
+  "packages": [
+    {
+      "key": "node_modules/electron",
+      "version": "44.10.0",
+      "resolved": "https://registry.npmjs.org/electron/-/electron-44.10.0.tgz",
+      "integrity": "sha512-ss4pCfrQKV4TWkuVYtWB4HmeysPZgB96cSYNKYZv1UVCRP4vQMGNW5oopFbvx6Bbfce1XtP5pm5RDuKehp0svQ=="
+    },
+    {
+      "key": "node_modules/@electron/get",
+      "version": "5.1.0",
+      "resolved": "https://registry.npmjs.org/@electron/get/-/get-5.1.0.tgz",
+      "integrity": "sha512-3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA=="
+    },
+    {
+      "key": "node_modules/app-builder-lib/node_modules/@electron/get",
+      "version": "3.1.0",
+      "resolved": "https://registry.npmjs.org/@electron/get/-/get-3.1.0.tgz",
+      "integrity": "sha512-F+nKc0xW+kVbBRhFzaMgPy3KwmuNTYX1fx6+FxxoSnNgwYX6LD7AKBTWkU0MQ6IBoe7dz069CNkR673sPAgkCQ=="
+    },
+    {
+      "key": "node_modules/electron-builder",
+      "version": "26.15.3",
+      "resolved": "https://registry.npmjs.org/electron-builder/-/electron-builder-26.15.3.tgz",
+      "integrity": "sha512-a1KM5heqS3gQCZzizXEI8RjJy3QVogULPdeSknt76uLDpBIW/HDGsMg/XgP0riP6PI9COsRvFITKKGDqA8fJxA=="
+    },
+    {
+      "key": "node_modules/app-builder-lib",
+      "version": "26.15.3",
+      "resolved": "https://registry.npmjs.org/app-builder-lib/-/app-builder-lib-26.15.3.tgz",
+      "integrity": "sha512-2VnyWkqsP5v5XbBhL3tD5Syx8iNPBYsoU7kY4S2fz7wg8Rj/nztWKCUzGKaFRTv0Xwf3/H058CR1Kvtd/3lRow=="
+    },
+    {
+      "key": "node_modules/builder-util",
+      "version": "26.15.3",
+      "resolved": "https://registry.npmjs.org/builder-util/-/builder-util-26.15.3.tgz",
+      "integrity": "sha512-q2hn7Mbo2nFNkVekPiHFx6Nfo3hURmES3tfBn+k5Pqxl2RkmP3QGqZUhH/q9Pch/4G05NRhPjDlVj1O8q4Txvw=="
+    },
+    {
+      "key": "node_modules/builder-util-runtime",
+      "version": "9.7.0",
+      "resolved": "https://registry.npmjs.org/builder-util-runtime/-/builder-util-runtime-9.7.0.tgz",
+      "integrity": "sha512-g/kR520giAFYkSXTzcmF3kqQq7wi8F6N6SzeDgZrqTBN+VHdmgWOyTdD1yD7AATDId/yXLvuP34CxW46/BwCdw=="
+    },
+    {
+      "key": "node_modules/@electron/asar",
+      "version": "3.4.1",
+      "resolved": "https://registry.npmjs.org/@electron/asar/-/asar-3.4.1.tgz",
+      "integrity": "sha512-i4/rNPRS84t0vSRa2HorerGRXWyF4vThfHesw0dmcWHp+cspK743UanA0suA5Q5y8kzY2y6YKrvbIUn69BCAiA=="
+    },
+    {
+      "key": "node_modules/@electron/rebuild",
+      "version": "4.2.0",
+      "resolved": "https://registry.npmjs.org/@electron/rebuild/-/rebuild-4.2.0.tgz",
+      "integrity": "sha512-RKL/O+jGoXJMxrx/5771y1n0xTKmFuOYGO3gMmwypBM6rsH0kou0mswwdXA2JrhIkE4xyC7v9vGk0n6NPzgOxQ=="
+    }
+  ],
+  "existingEvidence": [
+    {
+      "stage": "C1",
+      "run": 49560951034,
+      "artifact": 16890556269,
+      "sha256": "49ceac29c6b1ebfa635afc0545f2e1b1a30bb8bcb7e2c6ea49a8f86427ce0af4",
+      "scope": "Windows hosted Node environment"
+    },
+    {
+      "stage": "C2",
+      "run": 49560951034,
+      "artifact": 16890570225,
+      "sha256": "f12eb1f6c197c2d36b73d7ea785e36c8ed91459f57f2b79fae69b30d0350f7ac",
+      "scope": "Node native SQLite and real symlink fixture"
+    },
+    {
+      "stage": "C3",
+      "run": 49564540884,
+      "artifact": 16892462819,
+      "sha256": "59b5aabd2d8a8ea59efb2cea83d52a96104b53d81f831b4f5f46b1c9736076d2",
+      "scope": "standalone historical NSIS and hosted extractor probe"
+    },
+    {
+      "stage": "C5",
+      "run": 49578230676,
+      "artifact": 16901125476,
+      "sha256": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68",
+      "scope": "same lock, application compile and tests"
+    }
+  ],
+  "purpose": "Check exact locked distribution sources and identify secondary input mechanisms; do not execute downloaded modules or build tools.",
+  "deferred": {
+    "E2": "actual builder-selected tools, effective configuration and unpacked output, subject to separate admission",
+    "E3": "actual ASAR/native layout",
+    "E4": "match actual payload bytes",
+    "E5": "Electron runtime and native ABI inside authorized environment",
+    "F": "actual compiler and installer build"
+  },
+  "limits": [
+    "No independent approval; no npm ci, electron-builder, NSIS, Electron, installer, signing or data access.",
+    "The npm package hashes are lock references, not independent provenance.",
+    "Embedded Electron checksum is a candidate pin; if absent report NOT AVAILABLE, not verified. No Electron binary download in this run.",
+    "Source observation is not proof of which secondary inputs the actual builder selects."
+  ]
+}

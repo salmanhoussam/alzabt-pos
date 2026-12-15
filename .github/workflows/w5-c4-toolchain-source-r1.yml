@@ -1,0 +1,136 @@
+# W5 C4 locked source evidence, no packaging or runtime execution.
+name: W5 C4 toolchain source evidence R1
+'on':
+  push:
+    branches:
+    - experiment/w5-c4-toolchain-source-r1-20261215
+permissions:
+  contents: read
+  id-token: none
+env:
+  C5_BASE: c3eefa2c80d8c22364af7343dde629327beb4844
+  C5_TREE: 46954b7590993e8792cbc6eb039b4f12561f958f
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  c4-toolchain-source:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind C5 and toolchain-only evidence delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c4-toolchain-source-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:C5_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:C5_TREE) { throw 'C5 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/w5-c4-toolchain-source-r1.yml","A`tvalidation/integration/w5-c4/toolchain-source-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify locked packaging tool archives and collect secondary input source
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-observation.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock drift check failed' }
+        $script = @'
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import crypto from 'node:crypto';
+        import {execFileSync} from 'node:child_process';
+        const r=JSON.parse(fs.readFileSync('validation/integration/w5-c4/toolchain-source-register.json','utf8'));
+        const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+        assert.equal(r.base,process.env.C5_BASE);
+        assert.equal(r.packages.length,9);
+        const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'w5-toolchain-source-'));
+        const records=[];
+        const wanted=/^package\/(?:package\.json|install\.js|checksums\.json|SHASUMS256\.txt|(?:out|dist|lib)\/(?:.*\/)?(?:NsisTarget|nsisUtil|binDownload|electronDownload|electronVersion|ElectronFramework|electronGet|artifact-utils|checksum|index|rebuild|builderExecutable|appBuilder|AppBuilder|archive|7za|7zip)\.(?:js|cjs|mjs))$/i;
+        for(const [i,p] of r.packages.entries()){
+          const l=lock.packages[p.key];
+          for(const f of ['version','resolved','integrity'])assert.equal(l[f],p[f],p.key+' '+f);
+          const url=new URL(p.resolved);
+          assert.equal(url.origin,'https://registry.npmjs.org');
+          assert.match(url.pathname,/\.tgz$/);
+          const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(90000)});
+          assert.equal(res.status,200,p.key);
+          const bytes=Buffer.from(await res.arrayBuffer());
+          assert(bytes.length>0&&bytes.length<64*1024*1024,p.key+' archive size');
+          assert.equal('sha512-'+crypto.createHash('sha512').update(bytes).digest('base64'),p.integrity,p.key+' archive integrity');
+          const id=String(i+1).padStart(2,'0'),archive=path.join(root,id+'.tgz');
+          fs.writeFileSync(archive,bytes,{flag:'wx'});
+          const list=execFileSync('tar.exe',['-tf',archive],{encoding:'utf8',maxBuffer:16*1024*1024}).split(/\r?\n/).filter(Boolean);
+          fs.writeFileSync('evidence/'+id+'-members.txt',list.join('\n')+'\n');
+          const selected=list.filter(x=>wanted.test(x));
+          assert(selected.includes('package/package.json'),p.key);
+          const sources=[];
+          for(const [j,m] of selected.entries()){
+            assert.equal(list.filter(x=>x===m).length,1,'duplicate selected member');
+            const content=execFileSync('tar.exe',['-xOf',archive,m],{maxBuffer:8*1024*1024});
+            const file='evidence/'+id+'-'+String(j+1).padStart(2,'0')+'-'+path.posix.basename(m);
+            fs.writeFileSync(file,content,{flag:'wx'});
+            sources.push({member:m,file,bytes:content.length,sha256:crypto.createHash('sha256').update(content).digest('hex')});
+            if(m==='package/package.json'){
+              const meta=JSON.parse(content.toString('utf8'));
+              assert.equal(meta.version,p.version,p.key);
+              assert.equal(meta.name,p.key.split('/node_modules/').at(-1).replace(/^node_modules\//,''),p.key);
+            }
+          }
+          records.push({...p,archiveSha256:crypto.createHash('sha256').update(bytes).digest('hex'),members:list.length,sources});
+          fs.writeFileSync('evidence/toolchain-source-inventory.json',JSON.stringify(records,null,2)+'\n');
+        }
+        assert.equal(records.length,9);
+        const by=k=>records.find(x=>x.key===k);
+        const src=(k,m)=>by(k).sources.find(x=>x.member===m);
+        assert(src('node_modules/app-builder-lib','package/out/targets/nsis/NsisTarget.js'),'NSIS selection source missing');
+        assert(src('node_modules/electron','package/install.js'),'Electron install source missing');
+        const secondary=[];
+        for(const p of records)for(const f of p.sources){
+          if(!/\.(js|cjs|mjs)$/.test(f.member))continue;
+          const lines=fs.readFileSync(f.file,'utf8').split(/\r?\n/).map((text,i)=>({line:i+1,text})).filter(x=>/downloadArtifact|downloadElectron|SHASUMS|checksums|nsis-3\.|NSIS_PATH|ELECTRON_MIRROR|ELECTRON_OVERRIDE_DIST_PATH|7zip|7za|app-builder|winCodeSign|binaryMirror|checksum|customDir/i.test(x.text));
+          if(lines.length)secondary.push({package:p.key,member:f.member,lines});
+        }
+        fs.writeFileSync('evidence/secondary-input-source-lines.json',JSON.stringify(secondary,null,2)+'\n');
+        const c=src('node_modules/electron','package/checksums.json');
+        const filename='electron-v'+by('node_modules/electron').version+'-win32-x64.zip';
+        let embedded=null;
+        if(c){const obj=JSON.parse(fs.readFileSync(c.file,'utf8'));const value=obj[filename];if(typeof value==='string'&&/^[a-f0-9]{64}$/i.test(value))embedded=value.toLowerCase();}
+        const report={status:'LOCKED-SOURCE-COLLECTED / NO ADMISSION',verifiedNpmTarballs:records.length,secondarySourceFiles:secondary.length,electronZip:{filename,embeddedSha256:embedded,downloaded:false,verified:false},actualBuilderSelection:'NOT RUN',electronRuntime:'NOT RUN',installer:'NOT BUILT',approval:false};
+        fs.writeFileSync('evidence/toolchain-verdict.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
+        '@
+        $script | node --input-type=module | Tee-Object evidence/toolchain-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Toolchain source verification failed' }
+        foreach ($p in @('dist','release','node_modules')) { if (Test-Path -LiteralPath $p) { throw "Unexpected output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c4-toolchain-source-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
