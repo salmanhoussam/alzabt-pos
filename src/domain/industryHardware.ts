@@ -3,8 +3,8 @@ import { normalizeForSearch } from "./arabic";
 
 export const HARDWARE_PACK = {
   id: "alzabt.hardware",
-  version: "0.1.0-dev",
-  source: "Architecture R2 synthetic development vocabulary",
+  version: "0.2.0-dev",
+  source: "HW-01 candidate 28db2ba; synthetic development terminology; Architecture R2 corpus",
   reviewStatus: "unreviewed" as const,
   entries: [
     { id: "bolt", category: "fasteners", terms: ["برغي", "مسمار", "boulon", "bolt"] },
@@ -21,6 +21,21 @@ export const HARDWARE_PACK = {
     { id: "pack", category: "packaging", terms: ["كيس", "paquet", "pack"] },
   ],
 } as const;
+
+/** A pack hit is vocabulary evidence only, never a product, price or catalog mutation. */
+export type HardwareHit = Readonly<{ id: string; category: string; matched: string; packId: string; packVersion: string; source: string; reviewStatus: "unreviewed" }>;
+export function retrieveHardwareVocabulary(description: string): readonly HardwareHit[] {
+  if (typeof description !== "string" || description.length > 512) return [];
+  const words = new Set(normalizeForSearch(description).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const hits: HardwareHit[] = [];
+  for (const entry of HARDWARE_PACK.entries) {
+    for (const term of entry.terms) {
+      const normalized = normalizeForSearch(term);
+      if (words.has(normalized)) hits.push({ id: entry.id, category: entry.category, matched: term, packId: HARDWARE_PACK.id, packVersion: HARDWARE_PACK.version, source: HARDWARE_PACK.source, reviewStatus: HARDWARE_PACK.reviewStatus });
+    }
+  }
+  return hits;
+}
 
 /** Exact term lookup supplies vocabulary candidates, never a catalog identity. */
 export function lookupHardwareTerm(term: string): ReadonlyArray<(typeof HARDWARE_PACK.entries)[number]> {
@@ -41,9 +56,30 @@ export function compareHardwareSpecifications(left: HardwareSpecification, right
     const a = left[key];
     const b = right[key];
     if (!a || !b) continue;
+    if (!a.value.trim() || !a.unit.trim() || !b.value.trim() || !b.unit.trim()) return "insufficient";
     if (a.unit !== b.unit) { incomparableUnits = true; continue; }
     if (a.value !== b.value) return "conflict";
   }
   if (incomparableUnits || leftKeys.length !== rightKeys.length || leftKeys.some((key, i) => key !== rightKeys[i])) return "insufficient";
   return "compatible"; // compatible observed fields do not prove two products are identical.
+}
+
+/** Strictly observed tokens; this intentionally does not infer missing dimensions or convert units. */
+export function observeHardwareSpecifications(text: string): HardwareSpecification {
+  if (typeof text !== "string" || text.length > 512) return {};
+  const value = normalizeForSearch(text);
+  const found: Record<string, { value: string; unit: string }> = {};
+  const patterns: ReadonlyArray<readonly [string, RegExp, string]> = [
+    ["thread", /(?:^|[^\p{L}\p{N}])m\s*(\d+)(?![\p{L}\p{N}])/gu, "mm"],
+    ["voltage", /(?:^|[^\p{L}\p{N}])(\d+)\s*v(?![\p{L}\p{N}])/gu, "V"],
+    ["current", /(?:^|[^\p{L}\p{N}])(\d+)\s*a(?![\p{L}\p{N}])/gu, "A"],
+    ["standard", /(?:^|[^\p{L}\p{N}])din\s*(\d+)(?![\p{L}\p{N}])/gu, "DIN"],
+    ["code", /(?:^|[^\p{L}\p{N}])(\d{4}(?:-(?:2rs|zz))?)(?![\p{L}\p{N}])/gu, "code"],
+  ];
+  for (const [dimension, pattern, unit] of patterns) {
+    const matches = [...value.matchAll(pattern)].map((match) => match[1]);
+    if (matches.length > 1) return {}; // Multiple observations require review, even if equal.
+    if (matches.length === 1) found[dimension] = { value: matches[0]!, unit };
+  }
+  return found;
 }
