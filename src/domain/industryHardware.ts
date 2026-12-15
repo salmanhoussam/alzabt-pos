@@ -3,7 +3,7 @@ import { normalizeForSearch } from "./arabic";
 
 export const HARDWARE_PACK = {
   id: "alzabt.hardware",
-  version: "0.2.0-dev",
+  version: "0.2.1-dev",
   source: "HW-01 candidate 28db2ba; synthetic development terminology; Architecture R2 corpus",
   reviewStatus: "unreviewed" as const,
   entries: [
@@ -47,6 +47,16 @@ export function lookupHardwareTerm(term: string): ReadonlyArray<(typeof HARDWARE
 
 /** Values must already be explicitly observed; no unit conversion or missing-value inference. */
 export type HardwareSpecification = Readonly<Record<string, Readonly<{ value: string; unit: string }>>>;
+
+/** Exact rational micrometres for a strictly bounded decimal scalar; never float arithmetic. */
+function linearMicrometres(value: string, unit: string): readonly [bigint, bigint] | null {
+  if (!/^\d{1,9}(?:\.\d{1,6})?$/.test(value) || (unit !== "mm" && unit !== "inch")) return null;
+  const [whole, fraction = ""] = value.split(".");
+  const denominator = 10n ** BigInt(fraction.length);
+  const numerator = BigInt(whole!) * denominator + BigInt(fraction || "0");
+  if (numerator === 0n) return null;
+  return [numerator * (unit === "mm" ? 1000n : 25400n), denominator];
+}
 export function compareHardwareSpecifications(left: HardwareSpecification, right: HardwareSpecification): "conflict" | "insufficient" | "compatible" {
   const leftKeys = Object.keys(left).sort();
   const rightKeys = Object.keys(right).sort();
@@ -57,6 +67,12 @@ export function compareHardwareSpecifications(left: HardwareSpecification, right
     const b = right[key];
     if (!a || !b) continue;
     if (!a.value.trim() || !a.unit.trim() || !b.value.trim() || !b.unit.trim()) return "insufficient";
+    if (key === "length") {
+      const av = linearMicrometres(a.value, a.unit), bv = linearMicrometres(b.value, b.unit);
+      if (!av || !bv) { incomparableUnits = true; continue; }
+      if (av[0] * bv[1] !== bv[0] * av[1]) return "conflict";
+      continue;
+    }
     if (a.unit !== b.unit) { incomparableUnits = true; continue; }
     if (a.value !== b.value) return "conflict";
   }
@@ -64,7 +80,7 @@ export function compareHardwareSpecifications(left: HardwareSpecification, right
   return "compatible"; // compatible observed fields do not prove two products are identical.
 }
 
-/** Strictly observed tokens; this intentionally does not infer missing dimensions or convert units. */
+/** Strictly observed tokens. A bare size does not identify length, width, or diameter. */
 export function observeHardwareSpecifications(text: string): HardwareSpecification {
   if (typeof text !== "string" || text.length > 512) return {};
   const value = normalizeForSearch(text);

@@ -17,6 +17,18 @@ describe("hardware starter pack: development controls", () => {
     expect(compareHardwareSpecifications({ size: { value: "", unit: "mm" } }, { size: { value: "", unit: "mm" } })).toBe("insufficient");
     expect(observeHardwareSpecifications("bolt M8 M10 220 V")).toEqual({});
   });
+  it("compares explicitly typed decimal lengths with exact millimetre/inch arithmetic", () => {
+    const length = (value: string, unit: string) => ({ length: { value, unit } });
+    expect(compareHardwareSpecifications(length("5", "mm"), length("5", "inch"))).toBe("conflict");
+    expect(compareHardwareSpecifications(length("25.4", "mm"), length("1", "inch"))).toBe("compatible");
+    expect(compareHardwareSpecifications(length("25.400001", "mm"), length("1", "inch"))).toBe("conflict");
+    expect(compareHardwareSpecifications(length("-5", "mm"), length("5", "inch"))).toBe("insufficient");
+    expect(compareHardwareSpecifications(length("0", "mm"), length("0", "mm"))).toBe("insufficient");
+    expect(compareHardwareSpecifications(length("1/2", "inch"), length("5", "mm"))).toBe("insufficient");
+    expect(compareHardwareSpecifications(length("5", "cm"), length("5", "inch"))).toBe("insufficient");
+    // H19 lacks an explicit dimension: 5 mm could be diameter and 5 inch length.
+    expect(compareHardwareSpecifications(observeHardwareSpecifications("5 mm cable"), observeHardwareSpecifications("5 inch cable"))).toBe("insufficient");
+  });
   it("measures all 24 original development pairs without claiming product identity", () => {
     const lines = readFileSync("tests/fixtures/hardware/development-24.csv", "utf8").trim().split(/\r?\n/).slice(1);
     expect(lines).toHaveLength(24);
