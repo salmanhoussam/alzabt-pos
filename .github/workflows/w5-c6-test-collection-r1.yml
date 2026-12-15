@@ -1,0 +1,214 @@
+# W5-C6: collection only. No workflow admission, packaging, Electron or installer.
+name: W5 C6 collect supplementary tests R1
+'on':
+  push:
+    branches:
+    - experiment/w5-c6-test-collection-r1-20261215
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  C5_BASE: c3eefa2c80d8c22364af7343dde629327beb4844
+  C5_TREE: 46954b7590993e8792cbc6eb039b4f12561f958f
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  windows-components:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact W5-C5 parent and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c6-test-collection-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:C5_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:C5_TREE) { throw 'C5 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/w5-c6-test-collection-r1.yml","A`tvalidation/integration/w5-c6/test-collection-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify original C5 test evidence without re-executing Vitest
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $run = Invoke-RestMethod -Uri "$api/actions/runs/49578230676" -Headers $headers
+        if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $env:C5_BASE) { throw 'C5 run mismatch' }
+        $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/16901125476" -Headers $headers
+        $expected = 'be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68'
+        if ($meta.expired -ne $false -or $meta.digest -cne "sha256:$expected" -or [string]$meta.workflow_run.id -cne '49578230676' -or $meta.workflow_run.head_sha -cne $env:C5_BASE) { throw 'C5 artifact mismatch' }
+        $zip = Join-Path $env:RUNNER_TEMP 'w5-c5-evidence.zip'
+        $dir = Join-Path $env:RUNNER_TEMP 'w5-c5-evidence'
+        Invoke-WebRequest -Uri "$api/actions/artifacts/16901125476/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw 'C5 archive digest mismatch' }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        $v = Get-Content -Raw (Join-Path $dir 'cumulative-verdict.json') | ConvertFrom-Json
+        $id = Get-Content -Raw (Join-Path $dir 'identity.json') | ConvertFrom-Json
+        if ($id.commit -cne $env:C5_BASE -or $id.tree -cne $env:C5_TREE -or $v.counts.passed -ne 4232 -or $v.counts.skipped -ne 7 -or $v.counts.failed -ne 0 -or $v.suites -ne 321 -or $v.strict -cne 'FAIL-KNOWN-SKIPS' -or $v.packaging -cne 'HELD') { throw 'C5 result mismatch' }
+        [ordered]@{base=$env:C5_BASE;artifact=16901125476;sha256=$expected;passed=4232;skipped=7;files=321;reexecuted=$false;approval=$false} | ConvertTo-Json | Tee-Object evidence/c5-reused-evidence.json
+    - name: Record unchanged workflow guard's expected refusal (not admission)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const file='tests/main/stage-b-synthetic-workflow.test.cjs';
+        const baseline=cp.execFileSync('git',['show',process.env.C5_BASE+':'+file]);
+        assert.deepEqual(fs.readFileSync(file),baseline,'Guard must remain byte-identical');
+        const r=cp.spawnSync(process.execPath,['--test','--test-reporter=tap',file],{encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});
+        const log=(r.stdout||'')+(r.stderr||'');
+        fs.writeFileSync('evidence/workflow-guard.log',log);
+        console.log(log);
+        assert.ifError(r.error);assert.equal(r.signal,null);assert.equal(r.status,1);
+        const lines=log.split(/\r?\n/).map(s=>s.trim());
+        for(const [name,n] of Object.entries({tests:7,pass:3,fail:4,cancelled:0,skipped:0,todo:0}))assert(lines.includes('# '+name+' '+n),'Unexpected TAP total '+name);
+        const outcomes=[...log.matchAll(/^(ok|not ok) (\d+) - (.+)\r?$/gm)].map(m=>({status:m[1],number:Number(m[2]),name:m[3].trim()}));
+        assert.deepEqual(outcomes.map(x=>[x.number,x.status]),[[1,'ok'],[2,'ok'],[3,'ok'],[4,'not ok'],[5,'not ok'],[6,'not ok'],[7,'not ok']]);
+        const segments=log.split(/(?=^not ok \d+ - )/m);
+        for(const [n,msg] of [[4,'Audit required for new or removed workflows'],[5,'Audit required for changed workflow: preview-installed-windows.yml'],[6,'Audit required for changed workflow: preview-installed-windows.yml'],[7,'Audit required for changed workflow: preview-installed-windows.yml']]){
+          const segment=segments.find(s=>s.startsWith('not ok '+n+' - '));
+          assert(segment&&segment.includes(msg),'Unexpected refusal reason for test '+n);
+        }
+        const verdict={status:'EXPECTED-REFUSAL / PACKAGING-HELD',guardByteIdentical:true,childExit:r.status,tests:7,passed:3,expectedRefusals:4,admitted:false,outcomes};
+        fs.writeFileSync('evidence/workflow-guard-verdict.json',JSON.stringify(verdict,null,2)+'\n');
+        console.log(JSON.stringify(verdict));
+        '@
+        $script | node | Tee-Object evidence/workflow-guard-verdict.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Expected-refusal verification failed' }
+    - name: Install locked dependencies for synthetic tests only
+      shell: pwsh
+      run: |
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock mismatch' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Collect component tests by exact source file
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $env:STAGE_B_NSIS_SOURCE = (Resolve-Path 'node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js').Path
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const r=JSON.parse(fs.readFileSync('validation/integration/w5-c6/test-collection-register.json'));
+        a.equal(r.base,process.env.C5_BASE);
+        const git=(...x)=>cp.execFileSync('git',x,{encoding:'utf8'}).trim();
+        const all=[...r.selection.componentBatch,r.selection.guard,r.selection.worker];
+        a.equal(all.length,29);a.equal(new Set(all.map(x=>x.path)).size,29);
+        for(const f of all)a.equal(git('rev-parse','HEAD:'+f.path),f.blob,f.path);
+        const results=[];
+        function run(f){
+          const child=cp.spawnSync(process.execPath,['--experimental-sqlite','--test','--test-reporter=tap',f.path],{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,windowsHide:true});
+          const log=(child.stdout||'')+(child.stderr||'');
+          const out='evidence/component-'+String(results.length+1).padStart(2,'0')+'.log';
+          fs.writeFileSync(out,log);
+          console.log(f.path+'\n'+log);
+          a.ifError(child.error);a.equal(child.signal,null);a.equal(child.status,0,f.path);
+          const lines=log.split(/\r?\n/).map(x=>x.trim());
+          const ns=lines.filter(x=>/^# tests \d+$/.test(x));a.equal(ns.length,1,f.path);
+          const n=Number(ns[0].slice(8));a(n>0,f.path);
+          for(const [k,v] of Object.entries({pass:n,fail:0,cancelled:0,skipped:0,todo:0}))a.deepEqual(lines.filter(x=>x.startsWith('# '+k+' ')),['# '+k+' '+v],f.path+' '+k);
+          results.push({path:f.path,blob:f.blob,tests:n,passed:n,log:out});
+          fs.writeFileSync('evidence/component-results.json',JSON.stringify(results,null,2)+'\n');
+        }
+        for(const f of r.selection.componentBatch)run(f);
+        a.equal(results.reduce((s,x)=>s+x.passed,0),r.selection.expectedBatchTests);
+        console.log(JSON.stringify({status:'COMPONENT-COLLECTION-PASS',files:results.length,passed:r.selection.expectedBatchTests,scope:'synthetic component tests only'}));
+        '@
+        $script | node | Tee-Object evidence/components.log
+        if ($LASTEXITCODE -ne 0) { throw 'Component collection failed' }
+    - name: Isolated synthetic worker boundary tests
+      shell: pwsh
+      run: |
+        node --experimental-sqlite --test --test-reporter=tap tests/main/stage-b-worker-boundary.test.cjs *>&1 | Tee-Object evidence/worker-isolated.log
+        if ($LASTEXITCODE -ne 0) { throw 'Worker fixture failed' }
+        $lines = Get-Content evidence/worker-isolated.log
+        foreach ($expected in @('# tests 3','# pass 3','# fail 0','# cancelled 0','# skipped 0','# todo 0')) { if ($lines -cnotcontains $expected) { throw "Unexpected worker inventory: $expected" } }
+    - name: Mandatory real symlink in synthetic backup fixture
+      shell: pwsh
+      run: |
+        npx.cmd --no-install vitest run --config vitest.privileged.config.mts --reporter=default --reporter=json --outputFile.json=evidence/symlink.json *>&1 | Tee-Object evidence/symlink.log
+        if ($LASTEXITCODE -ne 0) { throw 'Symlink test failed' }
+        node tests-privileged/assertVitestResult.mjs evidence/symlink.json
+        if ($LASTEXITCODE -ne 0) { throw 'Symlink proof missing' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Unexpected app output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c6-components-collection-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  s1-synthetic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind C5 successor and collect frozen S1 synthetic suite
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-c6-test-collection-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Wrong scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Wrong source' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $env:C5_BASE") { throw 'Wrong parent' }
+        $delta = @(git diff --name-status $env:C5_BASE HEAD)
+        $expected = @("A`t.github/workflows/w5-c6-test-collection-r1.yml","A`tvalidation/integration/w5-c6/test-collection-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected delta' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        python -B validation/integration/s1-regression/test-runner.py *>&1 | Tee-Object evidence/runner-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'S1 controls failed' }
+        python -B validation/integration/s1-regression/run-synthetic.py --evidence evidence/s1
+        if ($LASTEXITCODE -ne 0) { throw 'S1 collection failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-c6-s1-${{ matrix.os }}-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
