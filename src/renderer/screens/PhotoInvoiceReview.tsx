@@ -17,7 +17,10 @@
  * MANUAL ENTRY FROM THE PHOTO (handwritten invoices): «+ سطر يدوي», and Enter in the last field of the last row
  * adds the next row and puts the cursor in its name — typing a whole invoice needs no mouse.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { TableDesignation } from "../../domain/ocrRegion";
+import type { InvoicePhotoRegionResultDto } from "../../shared/ipcContract";
+import { type DragRect, designationFromDrag, manualPrefill, newDesignationId, type ReadImage } from "../photoRegion";
 import { formatDecimal, parseDecimal } from "../../domain/money";
 import { useT } from "../i18n";
 import { dirFor } from "../../shared/i18n";
@@ -105,6 +108,10 @@ export function PhotoInvoiceReview({
   onPlan,
   onCancel,
   onEdit,
+  image = null,
+  onDesignate,
+  regionResult = null,
+  regionState = "idle",
 }: {
   rows: readonly ExtractedRow[];
   meta?: Readonly<Record<string, RowMeta>>;
@@ -118,6 +125,11 @@ export function PhotoInvoiceReview({
   onCancel: () => void;
   /** PHONE-INVOICE-ORIENTATION-01: told on the operator's edits, so a re-read never silently replaces them. */
   onEdit?: () => void;
+  /** OCR R4 / Viewer V2: the read image's identity and size; absent = designation not offered. */
+  image?: ReadImage | null;
+  onDesignate?: (designation: TableDesignation) => void;
+  regionResult?: InvoicePhotoRegionResultDto | null;
+  regionState?: "idle" | "reading" | "unavailable" | "failed";
 }) {
   const [rows, setRows] = useState<ReviewRow[]>(() => startReview(mode === "photo-only" && extracted.length === 0 ? [manualRow()] : extracted));
   const [saleText, setSaleText] = useState<Record<string, string>>({});
@@ -131,6 +143,23 @@ export function PhotoInvoiceReview({
   const [linkQuery, setLinkQuery] = useState<Record<string, string>>({});
   const [focusId, setFocusId] = useState<string | null>(() => (mode === "photo-only" ? rows[0]?.extracted.id ?? null : null));
   const listRef = useRef<HTMLDivElement>(null);
+  // OCR R4 / Viewer V2: drawing a table region on the shown photo (image-element pixels).
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [designating, setDesignating] = useState(false);
+  const [drag, setDrag] = useState<DragRect | null>(null);
+  const canDesignate = !!(image && onDesignate && preview && mode === "read");
+  const at = (e: ReactPointerEvent) => {
+    const r = imgRef.current?.getBoundingClientRect();
+    return r ? { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height) } : null;
+  };
+  const dragStart = (e: ReactPointerEvent) => { const p = at(e); if (p) setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); };
+  const dragMove = (e: ReactPointerEvent) => { const p = at(e); if (p && drag) setDrag({ ...drag, x1: p.x, y1: p.y }); };
+  const dragEnd = () => {
+    const width = imgRef.current?.getBoundingClientRect().width ?? 0;
+    const d = drag && image ? designationFromDrag(drag, width, image, newDesignationId()) : null;
+    setDrag(null);
+    if (d && onDesignate) { setDesignating(false); onDesignate(d); }
+  };
   const set = (id: string, f: (r: ReviewRow) => ReviewRow) => {
     onEdit?.();
     setRows((rs) => rs.map((r) => (r.extracted.id === id ? f(r) : r)));
@@ -233,9 +262,54 @@ export function PhotoInvoiceReview({
               </button>
             ))}
           </div>
+          {canDesignate && (
+            <div className="pir-photo-tools">
+              <button type="button" className={`btn small${designating ? " primary" : " ghost"}`} onClick={() => { setDesignating((v) => !v); setDrag(null); }} data-testid="photo-region-designate">
+                {designating ? "إلغاء تحديد الجدول" : "حدّد جدول الأصناف على الصورة"}
+              </button>
+              {designating && <span className="small muted" data-testid="photo-region-hint">اسحب مستطيلاً حول جدول الأصناف فقط. تُقرأ هذه المنطقة وحدها، ولا يُضاف شيء قبل قرارك.</span>}
+            </div>
+          )}
           <div className={`pir-photo-view${zoom === 1 ? " fit" : ""}`}>
-            <img src={preview} alt="صورة الفاتورة" style={zoom === 1 ? undefined : { width: `${zoom * 100}%` }} />
+            <div className="pir-photo-stage">
+              <img ref={imgRef} src={preview} alt="صورة الفاتورة" style={zoom === 1 ? undefined : { width: `${zoom * 100}%` }} />
+              {designating && (
+                <div className="pir-region-overlay" data-testid="photo-region-overlay" onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerLeave={() => setDrag(null)}>
+                  {drag && (
+                    <div className="pir-region-rect" data-testid="photo-region-rect"
+                      style={{ left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) }} />
+                  )}
+                </div>
+              )}
+            </div>
           </div>
+          {canDesignate && regionState === "reading" && <p className="small muted" data-testid="photo-region-reading">تُقرأ المنطقة المحدّدة…</p>}
+          {canDesignate && regionState === "unavailable" && <p className="small" data-testid="photo-region-unavailable">قراءة المنطقة غير متاحة هنا. أدخل الأسطر يدوياً من الصورة.</p>}
+          {canDesignate && regionState === "failed" && <p className="small" data-testid="photo-region-failed">لم تُقرأ المنطقة المحدّدة. حدّدها من جديد أو أدخل الأسطر يدوياً.</p>}
+          {canDesignate && regionResult && (
+            <div className="pir-region-result" data-testid="photo-region-result" data-status={regionResult.status}>
+              {regionResult.status === "items" && regionResult.items.length > 0 ? (
+                <>
+                  <p className="small muted">قراءة المنطقة المحدّدة — اقتراح فقط. يُضاف الاسم وحده؛ الكمية والسعر تكتبهما أنت من الصورة.</p>
+                  <ul>
+                    {regionResult.items.map((item, i) => (
+                      <li key={i} data-testid="photo-region-item">{manualPrefill(item).text}</li>
+                    ))}
+                  </ul>
+                  <button type="button" className="btn small" data-testid="photo-region-add"
+                    onClick={() => { for (const item of regionResult.items) { const p = manualPrefill(item); addManual(null, p.text, p.name); } }}>
+                    أضف هذه الأسطر يدوياً للمراجعة
+                  </button>
+                </>
+              ) : (
+                <p className="small" data-testid="photo-region-empty">
+                  {regionResult.status === "no-header" ? "لم يُعثر على عنوان أعمدة داخل المنطقة. حدّد المنطقة مع سطر العناوين."
+                    : regionResult.status === "multiple-headers" ? "في المنطقة أكثر من سطر عناوين. حدّد جدولاً واحداً."
+                    : "لم يُقرأ أيّ سطر بثقة داخل المنطقة. أدخل الأسطر يدوياً."}
+                </p>
+              )}
+            </div>
+          )}
         </section>
       )}
 

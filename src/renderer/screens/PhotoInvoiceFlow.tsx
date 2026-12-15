@@ -15,11 +15,13 @@
  * without a photo; every refusal in Arabic AND English on separate lines (never one mixed sentence); the
  * confirmation is a clean table of what will happen — no engine text in it.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError, call, errorText, pos } from "../api";
 import { formatDecimal } from "../../domain/money";
 import type { ExtractedRow, ReviewPlan } from "../../domain/photoInvoiceReview";
-import type { AdminProductDto, ReadInvoicePhotoResponse } from "../../shared/ipcContract";
+import type { AdminProductDto, InvoicePhotoRegionResultDto, ReadInvoicePhotoResponse } from "../../shared/ipcContract";
+import type { TableDesignation } from "../../domain/ocrRegion";
+import { acceptRegionResult, regionRequest } from "../photoRegion";
 import { PhotoInvoiceReview, type RowMeta } from "./PhotoInvoiceReview";
 
 type Read = Extract<ReadInvoicePhotoResponse, { status: "read" }>;
@@ -102,6 +104,26 @@ export function PhotoInvoiceFlow({
   const [rotating, setRotating] = useState(false);
   /** The same photo again: the queued phone invoice, or the desktop file just read (no picker). */
   const again = phoneInvoice ? { phoneInvoice } : { reuseLast: true };
+  // OCR R4 / Viewer V2: the operator's table designation and its region result. The ref is the
+  // CURRENT designation, so a result that arrives after a redraw is refused (acceptRegionResult).
+  const designationRef = useRef<TableDesignation | null>(null);
+  const [regionResult, setRegionResult] = useState<InvoicePhotoRegionResultDto | null>(null);
+  const [regionState, setRegionState] = useState<"idle" | "reading" | "unavailable" | "failed">("idle");
+  const designate = async (d: TableDesignation) => {
+    designationRef.current = d;
+    setRegionResult(null);
+    setRegionState("reading");
+    try {
+      const r = await call(pos().readInvoicePhoto({ mode: "read", region: regionRequest(d) }));
+      if (designationRef.current !== d) return; // a newer drawing replaced this one
+      if (r.status !== "region") return setRegionState("unavailable");
+      if (!acceptRegionResult({ designation: designationRef.current, image: read?.status === "read" ? read.image ?? null : null }, r.region)) return setRegionState("failed");
+      setRegionResult(r.region);
+      setRegionState("idle");
+    } catch {
+      if (designationRef.current === d) setRegionState("failed");
+    }
+  };
 
   const start = async (mode: Mode) => {
     setStage("reading");
@@ -111,6 +133,9 @@ export function PhotoInvoiceFlow({
       const r = await call(pos().readInvoicePhoto(phoneInvoice ? { mode, phoneInvoice } : mode === "read" ? undefined : { mode }));
       if (r.status !== "read") return setStage("start");
       setRead(r);
+      designationRef.current = null;
+      setRegionResult(null);
+      setRegionState("idle");
       setTurns(r.orientation?.quarterTurns ?? 0);
       setEdited(false);
       setStage("review");
@@ -284,6 +309,10 @@ export function PhotoInvoiceFlow({
                 meta={meta}
                 currency={read.currency}
                 preview={read.preview}
+                image={read.mode === "read" ? read.image ?? null : null}
+                onDesignate={(d) => void designate(d)}
+                regionResult={regionResult}
+                regionState={regionState}
                 unexplained={read.unexplained}
                 mode={read.mode ?? "read"}
                 products={active}

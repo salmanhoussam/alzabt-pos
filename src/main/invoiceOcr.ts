@@ -11,6 +11,7 @@
  * 🔴 RELEASE GATE (not yet verified): inside the packaged app the WASM core and the language files must
  * be reachable outside the asar (asarUnpack / extraResources). Verified here in the dev build only.
  */
+import { type RegionEngine, tesseractRegionEngine } from "./invoiceRegionReread";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -169,4 +170,20 @@ export async function readInvoiceImage(path: string, userData: string): Promise<
     clearTimeout(timer);
     if (worker) await worker.terminate().catch(() => undefined);
   }
+}
+
+/**
+ * OCR R4 / Viewer V2: a worker for ONE designated-region reread of an image already read. Same
+ * language data and cache as `readInvoiceImage`. NOT EXECUTED in this candidate's tests (engine
+ * execution is outside the current authorization); the region logic is tested with an injected engine.
+ */
+export async function openRegionEngine(image: Buffer, userData: string): Promise<{ readonly engine: RegionEngine; readonly dispose: () => Promise<void> }> {
+  const { createWorker } = req("tesseract.js") as typeof import("tesseract.js");
+  let failure: unknown = null;
+  const worker = await createWorker(["ara", "eng"], 1, { cachePath: languageCache(userData), cacheMethod: "readOnly", logger: () => undefined, errorHandler: (e: unknown) => { failure = failure ?? e; } });
+  const engine = tesseractRegionEngine(worker, image, "tesseract.js@5.1.1/ara+eng/psm6/rectangle");
+  return {
+    engine: { ...engine, async recognize(rect) { const data = await engine.recognize(rect); if (failure) throw new DomainError("OCR_FAILED", "Invoice region reading failed"); return data; } },
+    dispose: async () => { await worker.terminate().catch(() => undefined); },
+  };
 }

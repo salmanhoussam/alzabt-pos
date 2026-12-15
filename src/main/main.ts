@@ -63,7 +63,8 @@ import { allowPackagedAutostart, effectiveUserDataOverride } from "./syntheticEn
 import { invokeWithPreviewPolicy } from "./previewPolicy";
 import { ledgerEmptiness } from "../persistence/ledgerEmptiness";
 import { toInvoiceViewDto } from "../shared/dto";
-import { loadInvoicePhoto, readInvoiceImage } from "./invoiceOcr";
+import { loadInvoicePhoto, openRegionEngine, readInvoiceImage } from "./invoiceOcr";
+import { RegionReadSession } from "./invoiceRegionReread";
 import { renderInvoiceDocument } from "./invoiceDocument";
 import {
   type InvoiceIssuerLogo,
@@ -132,6 +133,8 @@ let syntheticEnvironment: ReturnType<typeof import("./demoDevEntry").openSynthet
  * Created by `startTill` (it needs the profile path) and read through a getter, like the service.
  */
 let phoneInvoiceStaging: PhoneInvoiceStaging | null = null;
+/** OCR R4 / Viewer V2: the image last read, in memory only, for a designated-region reread. */
+const regionSession = new RegionReadSession();
 
 const phoneSessions = new PhoneSessionBridge({
   get service() {
@@ -1193,6 +1196,8 @@ function startTill(): void {
     saveCollectionReceiptPdf: saveCollectionPdfFile,
     pickInvoiceLogo,
     // PHOTO-INVOICE-TO-ITEMS: picker + OFFLINE OCR in main; returns lines only, writes nothing.
+    // OCR R4 / Viewer V2: region rereads use the image LAST read, held in memory and bound to its hash.
+    readInvoicePhotoRegion: (designation) => regionSession.reread(designation, (image) => openRegionEngine(image, userData)),
     readInvoicePhoto: async (mode, phoneInvoice, orient) => {
       // DEC-35z16: a photo from the phone-invoice queue goes through the SAME readers as a picked file.
       // PHONE-INVOICE-ORIENTATION-01: every source is read UPRIGHT — its EXIF orientation applied, then
@@ -1215,16 +1220,24 @@ function startTill(): void {
         if (!picked?.[0]) return null;
         file = picked[0];
       }
-      const up = uprightForReading(readFileSync(file), turns ?? 0, electronCodec(nativeImage));
+      const original = readFileSync(file);
+      const up = uprightForReading(original, turns ?? 0, electronCodec(nativeImage));
       const read = (path: string) => (mode === "photo-only" ? loadInvoicePhoto(path) : readInvoiceImage(path, userData));
       const orientation = { exif: up.exifOrientation, quarterTurns: up.turns };
-      if (!up.jpeg) return { ...(await read(file)), orientation };
+      // The exact upright bytes the coordinates refer to; kept for a region reread (read mode only).
+      const uprightBytes = up.jpeg ?? original;
+      const remember = () => {
+        if (mode !== "read") { regionSession.clear(); return {}; }
+        const size = nativeImage.createFromBuffer(uprightBytes).getSize();
+        return { image: regionSession.remember(uprightBytes, size.width, size.height) };
+      };
+      if (!up.jpeg) return { ...(await read(file)), orientation, ...remember() };
       const dir = join(userData, "reading-tmp");
       mkdirSync(dir, { recursive: true });
       const copy = join(dir, `${randomBytes(12).toString("hex")}.jpg`);
       writeFileSync(copy, up.jpeg);
       try {
-        return { ...(await read(copy)), orientation };
+        return { ...(await read(copy)), orientation, ...remember() };
       } finally {
         rmSync(copy, { force: true });
       }

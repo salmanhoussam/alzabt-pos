@@ -10,6 +10,7 @@
  * when it arrives late (ocrRegion.decideReread), and it is reconstructed only through the
  * designated path.
  */
+import { createHash } from "node:crypto";
 import type { createWorker } from "tesseract.js";
 import { engineStructure, positionedLines, type EngineLineStructure, type PositionedLine, type TesseractLikeData } from "../domain/ocrLayout";
 import { type DesignatedReconstruction, reconstructDesignatedItems } from "../domain/ocrPartialReview";
@@ -71,15 +72,47 @@ type Worker = Awaited<ReturnType<typeof createWorker>>;
  * 5.1.1 reports rectangle results in absolute coordinates is declared here and must be verified on
  * the pinned engine before wiring (see DEF.md).
  */
-export function tesseractRegionEngine(worker: Worker, path: string, recipe: string): RegionEngine {
+export function tesseractRegionEngine(worker: Worker, image: string | Buffer, recipe: string): RegionEngine {
   return {
     recipe,
     coordinates: "absolute",
     async recognize(rect) {
       await worker.setParameters({ preserve_interword_spaces: "1", tessedit_pageseg_mode: "6" as never });
-      const result = await worker.recognize(path, { rectangle: { left: Math.floor(rect.x0), top: Math.floor(rect.y0),
+      const result = await worker.recognize(image, { rectangle: { left: Math.floor(rect.x0), top: Math.floor(rect.y0),
         width: Math.ceil(rect.x1 - rect.x0), height: Math.ceil(rect.y1 - rect.y0) } }, { text: true, blocks: true });
       return result.data as unknown as TesseractLikeData;
     },
   };
+}
+
+/**
+ * The image LAST read, kept in main memory only (never on disk, never sent to the renderer), bound
+ * to its SHA-256. A region reread is accepted only for that exact image; reading another photo
+ * replaces it, and `clear()` forgets it. Holds no ledger or merchant data.
+ */
+export class RegionReadSession {
+  private last: { readonly bytes: Buffer; readonly sha256: string; readonly width: number; readonly height: number } | null = null;
+
+  remember(bytes: Buffer, width: number, height: number): { readonly sha256: string; readonly width: number; readonly height: number } {
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0 || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+      throw new DomainError("INVALID_INPUT", "Region source image refused");
+    }
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    this.last = { bytes: Buffer.from(bytes), sha256, width, height };
+    return { sha256, width, height };
+  }
+
+  clear(): void { this.last = null; }
+
+  /** null when nothing was read yet or the designation names another image. */
+  async reread(designation: TableDesignation, engineFor: (image: Buffer) => Promise<{ readonly engine: RegionEngine; readonly dispose: () => Promise<void> }>): Promise<RegionReread | null> {
+    const last = this.last;
+    if (!last || designation.imageSha256 !== last.sha256) return null;
+    const { engine, dispose } = await engineFor(last.bytes);
+    try {
+      return await rereadRegion(engine, { designation, imageSha256: last.sha256, image: { width: last.width, height: last.height } });
+    } finally {
+      await dispose();
+    }
+  }
 }

@@ -40,6 +40,8 @@ import type { AdvanceCorrectionDto, AdvanceDto, AdvanceRefundDto, CollectionDocu
 import { rowsFromPositioned } from "../domain/invoiceOcrRows";
 import { classifyReviewEvidence, observationId, reconstructPartialItems } from "../domain/ocrPartialReview";
 import type { PositionedLine } from "../domain/ocrLayout";
+import { type TableDesignation, validateDesignation } from "../domain/ocrRegion";
+import type { RegionReread } from "./invoiceRegionReread";
 import type { BackupRestoreActions } from "./backupRestore";
 import type { RestoreLock } from "./restoreLock";
 import type { PartyRow } from "../persistence/partyRepository";
@@ -251,7 +253,14 @@ export interface IpcHandlerOptions {
     readonly preview: string | null;
     readonly crop: (y: number, h: number) => string | null;
     readonly orientation?: { readonly exif: number; readonly quarterTurns: number };
+    /** OCR R4: identity and size of the upright image the coordinates refer to. */
+    readonly image?: { readonly sha256: string; readonly width: number; readonly height: number };
   } | null>;
+  /**
+   * OCR R4 / Viewer V2: reread one designated region of the image LAST read (main keeps it in
+   * memory, bound to its SHA-256). null = nothing to reread. Never writes anything.
+   */
+  readonly readInvoicePhotoRegion?: (designation: TableDesignation) => Promise<RegionReread | null>;
   /**
    * Native photo picker for a product. Main shows the dialog, reads the file and NORMALIZES it
    * (decode, re-encode, bound the dimensions), then returns the bytes it produced — so the only
@@ -694,7 +703,14 @@ export async function readInvoicePhotoService(service: PosService, options: IpcH
   let phoneInvoice: { batchId: string; id: string } | undefined;
   const orient: { quarterTurns?: number; reuseLast?: boolean } = {};
   if (p !== undefined && p !== null) {
-    const o = objectWithOptional(p, [], ["mode", "phoneInvoice", "quarterTurns", "reuseLast"]);
+    const o = objectWithOptional(p, [], ["mode", "phoneInvoice", "quarterTurns", "reuseLast", "region"]);
+    // OCR R4 / Viewer V2: a region reread is its own request — no picker, no rotation, read mode only.
+    if ("region" in o && o.region !== undefined) {
+      if (Object.keys(o).some((k) => k !== "region" && k !== "mode") || (o.mode !== undefined && o.mode !== "read")) {
+        invalid("'region' is a read-mode request on its own");
+      }
+      return readInvoicePhotoRegionService(options, regionDesignation(o.region), log);
+    }
     // PHONE-INVOICE-ORIENTATION-01: an operator rotation (0..3 clockwise quarter-turns) and "read the same file again".
     if ("quarterTurns" in o && o.quarterTurns !== undefined) {
       if (typeof o.quarterTurns !== "number" || !Number.isInteger(o.quarterTurns) || o.quarterTurns < 0 || o.quarterTurns > 3) invalid("'quarterTurns' must be 0, 1, 2 or 3");
@@ -792,6 +808,48 @@ export async function readInvoicePhotoService(service: PosService, options: IpcH
     ms: reading.ms,
     preview: reading.preview,
     ...(reading.orientation ? { orientation: reading.orientation } : {}),
+    ...(reading.image ? { image: { sha256: reading.image.sha256, width: reading.image.width, height: reading.image.height } } : {}),
+  };
+}
+
+/** Structural check of a renderer designation (main re-validates against the actual image). */
+function regionDesignation(v: unknown): TableDesignation {
+  const o = objectWithOptional(v, ["designationId", "imageSha256", "region"], ["columns"]);
+  const r = objectWithOptional(o.region, ["x0", "y0", "x1", "y1"], []);
+  const columns = o.columns === undefined ? undefined : (Array.isArray(o.columns) ? o.columns : invalid("'columns' must be a list"))
+    .map((c) => { const x = objectWithOptional(c, ["role", "x0", "x1"], []); return { role: x.role, x0: x.x0, x1: x.x1 }; });
+  const d = { id: o.designationId, imageSha256: o.imageSha256, region: { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 },
+    ...(columns ? { columns } : {}), origin: "human" } as TableDesignation;
+  if (validateDesignation(d, { width: Number.MAX_SAFE_INTEGER, height: Number.MAX_SAFE_INTEGER }) !== null) invalid("'region' is not a valid designation");
+  return d;
+}
+
+/** Internal region reread logic. Like readInvoicePhotoService, the IPC entry keeps its refusal before this. */
+async function readInvoicePhotoRegionService(options: IpcHandlerOptions, designation: TableDesignation, log: Logger) {
+  if (!options.readInvoicePhotoRegion) return { status: "unavailable" as const };
+  let result: RegionReread | null;
+  try {
+    result = await options.readInvoicePhotoRegion(designation);
+  } catch (e) {
+    if (e instanceof DomainError) {
+      log.warn("invoice-photo-region-refused", { code: e.code });
+      throw new DomainError(e.code, "Invoice photo region could not be read");
+    }
+    throw new Error("Invoice photo region reader failed");
+  }
+  if (result === null) return { status: "unavailable" as const };
+  if (result.designationId !== designation.id || result.imageSha256 !== designation.imageSha256) {
+    log.warn("invoice-photo-region-refused", { code: "OCR_FAILED", detail: "region result identity mismatch" });
+    throw new DomainError("OCR_FAILED", "Invoice photo region could not be read");
+  }
+  const rec = result.reconstruction;
+  log.info("invoice-photo-region-read", { status: rec.status, items: rec.items.length, excluded: rec.excluded.length });
+  return {
+    status: "region" as const,
+    region: { designationId: result.designationId, imageSha256: result.imageSha256, recipe: result.recipe, status: rec.status,
+      items: rec.items.map((i) => ({ description: { ...i.description, values: [...i.description.values] }, quantity: { ...i.quantity, values: [...i.quantity.values] },
+        unitPrice: { ...i.unitPrice, values: [...i.unitPrice.values] }, lineTotal: { ...i.lineTotal, values: [...i.lineTotal.values] }, evidenceIds: [...i.evidenceIds] })),
+      excluded: rec.excluded.map((e) => ({ id: e.id, reason: e.reason })) },
   };
 }
 
