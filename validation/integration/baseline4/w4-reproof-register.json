@@ -1,0 +1,184 @@
+{
+  "status": "W4 FRESH REPROOF / BASELINE4 CANDIDATE NOT ACCEPTED",
+  "parent": "902c209cf54e545968f0bd998359ce08395f2c8c",
+  "parentTree": "d8eda5ed9f4c87c1b4909b8c7bb2aa01dad62d05",
+  "m5": {
+    "run": 49632182989,
+    "commit": "902c209cf54e545968f0bd998359ce08395f2c8c",
+    "artifacts": [
+      {
+        "id": 16924680146,
+        "name": "m5-pure-schema",
+        "sha256": "820000e53f234845157d2c6e835688764975d454a92375f83d52c48b0ed92d59"
+      },
+      {
+        "id": 16924618389,
+        "name": "m5-regression-comparison",
+        "sha256": "b4ae9a2c6dfb8bb5176949a3ca86dd38f0781c8343b648db7f01085842e397c5"
+      },
+      {
+        "id": 16924490280,
+        "name": "m5-mutation",
+        "sha256": "b7eb232ad8f692ea73808129c8ecce632ab41cd2f44b07115891f03cbc81741b"
+      },
+      {
+        "id": 16924291850,
+        "name": "m5-series-sqlite",
+        "sha256": "6ee1c9ce9e4120010e9409b9893382dfeb194faddb36fe412b40de3e878cac63"
+      },
+      {
+        "id": 16924112609,
+        "name": "integration-regression",
+        "sha256": "580ea90365abbfcfe54a9f36f6a1507e8ad6305a8defa9a4eafeafa99e6f2092"
+      },
+      {
+        "id": 16923851975,
+        "name": "b4-m5-identity",
+        "sha256": "ccacba300e3cd3442a7763231809e375f1b73a8043f234b145a167338a73e715"
+      },
+      {
+        "id": 16923042696,
+        "name": "integration-database",
+        "sha256": "641109d00e8e5575332a826b284fd96fea2c50c104ab7390d50ee087bf714d39"
+      },
+      {
+        "id": 16923024405,
+        "name": "m5-paired-baseline",
+        "sha256": "d715ec3c47aa0dd09e70d3414080b5a5f999218af21225faccbbe94d2ec5807f"
+      },
+      {
+        "id": 16922919199,
+        "name": "b4-m5-gate",
+        "sha256": "883d149aac541e9626cb2807f48994ca53e9aba1f092abb914b680dc917add1a"
+      },
+      {
+        "id": 16922708446,
+        "name": "m5-scanner-evidence",
+        "sha256": "ff0183e217d22f01430609619c4abe1a4da76773bce72675db82eeea82273106"
+      },
+      {
+        "id": 16922592955,
+        "name": "m5-collection-race",
+        "sha256": "8ed33ce8abaf470acd508ae5edc1c794800410fb14ade6a3cce6a67310ee506f"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "schema-series",
+      "files": [
+        {
+          "path": "tests/persistence/w4LegacyUpgrade.test.ts",
+          "blob": "9872b18e6978e688745b061a181c6af7baf5a9c1",
+          "commit": "f2517bedd2a5fe29519172acb079eea4be4b3c6b",
+          "run": 49427477476,
+          "group": "schema-series",
+          "titles": [
+            "W4-A-DATA-01 preserves two sales, one void, receipt identity and net on upgrade",
+            "W4-A-DATA-02 preserves the same facts on independent reopen without pending migration"
+          ]
+        },
+        {
+          "path": "tests/persistence/w4V17Comparison.test.ts",
+          "blob": "096afde5811eb367946a5ee6d58506f56a864eea",
+          "commit": "fe055e9c2b97e90975d63108403aabd66b1934f8",
+          "run": 49429463846,
+          "group": "schema-series",
+          "titles": [
+            "W4-V17-01 intermediate v17 does not claim populated v2 history",
+            "W4-V17-02 claimed v17 shop signs in and sells after v22 upgrade and reopen"
+          ]
+        },
+        {
+          "path": "tests/persistence/w4UpgradeBCD.test.ts",
+          "blob": "d4f0884c0c1743375e5e73d3cdbdc02dc9b3e9cf",
+          "commit": "fbdd65a2cb4e19f405918a3090c6a4c0369dcb69",
+          "run": 49431831692,
+          "group": "schema-series",
+          "titles": [
+            "W4-UPGRADE-B preserves imported v3 catalog, import history and legacy sales",
+            "W4-UPGRADE-C preserves manual v3 product unit without inventing historical sale units",
+            "W4-UPGRADE-D preserves v4 fractional quantity, explicit sale unit and price"
+          ]
+        },
+        {
+          "path": "tests/persistence/w4UpgradeEF.test.ts",
+          "blob": "7831b34b78ed04550f8b1445e1a36ba4c597007f",
+          "commit": "3644c804da17eea5238bc54f47346ae76333958e",
+          "run": 49433113736,
+          "group": "schema-series",
+          "titles": [
+            "W4-UPGRADE-E preserves v5 audit and sales while new invoice tables start empty",
+            "W4-UPGRADE-F preserves v6 final invoice and review without synthesizing a sale"
+          ]
+        },
+        {
+          "path": "tests/persistence/w4UpgradeG.test.ts",
+          "blob": "a65185cf991397cd6276880dbe6164fc60a22dd0",
+          "commit": "39cb3327cde2fd621f261ffdc6d2ab617b974df2",
+          "run": 49437288219,
+          "group": "schema-series",
+          "titles": [
+            "W4-UPGRADE-G preserves v7 ledger, operator identities and invoice link without granting ownership"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "identity-audit",
+      "files": [
+        {
+          "path": "tests/persistence/w4LegacyOwnership.test.ts",
+          "blob": "5a7b7a24fe1115672f981292670ba1353315462c",
+          "commit": "15543d816a74a3e05c39732c62e14f95070f13b7",
+          "run": 49428136661,
+          "group": "identity-audit",
+          "titles": [
+            "W4-B-OWNER-01 routes a genuinely upgraded v2 ledger with history to login, not new-shop enrollment",
+            "W4-B-OWNER-02 refuses new-shop enrollment on migrated history and preserves it across reopen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recovery",
+      "files": [
+        {
+          "path": "tests/persistence/w4LegacyRecovery.test.ts",
+          "blob": "ad1555cbf40243bdb6c79e036690b084c5525570",
+          "commit": "5e1c61042b4c2b2877c0a880f6031b5061135cbd",
+          "run": 49428770297,
+          "group": "recovery",
+          "titles": [
+            "W4-C-RECOVERY-01 preserves the pre-migration snapshot and re-upgrades a disposable copy",
+            "W4-C-RECOVERY-02 restores a populated v2 package through startup and keeps its pre-migration snapshot"
+          ]
+        },
+        {
+          "path": "tests/persistence/w4Rollback.test.ts",
+          "blob": "650d6d4de7889de34083c0e5c2f9256d59bfe848",
+          "commit": "6fe3196ba7a97c1240feca2adad34e73c796433a",
+          "run": 49440192531,
+          "group": "recovery",
+          "titles": [
+            "W4-ROLLBACK-01 old schema refuses populated v22 without changing bytes or backups",
+            "W4-ROLLBACK-02 restores v7 snapshot separately and accounts for post-upgrade changes"
+          ]
+        }
+      ]
+    }
+  ],
+  "css": {
+    "path": "src/renderer/styles.css",
+    "blob": "1ef6339488141ce8b8fbd097da69833c42fadbf6",
+    "commit": "a4910372e0a52e453bdfe994128b3ce34abfc3ac",
+    "run": 49429806715
+  },
+  "timeout": {
+    "commit": "f34b96e8151ba4c80b69fb039be643af07e28b66",
+    "run": 49430426579,
+    "existingTests": 80,
+    "executions": 160
+  },
+  "scope": "Fresh W4 synthetic data/recovery/ownership proof, renderer static CSS tests and original timeout replay. Same application/test sources as M5 R2. No installed upgrade, Electron launch, real data or installer. No approval; 7 skips and historical holds stay open."
+}

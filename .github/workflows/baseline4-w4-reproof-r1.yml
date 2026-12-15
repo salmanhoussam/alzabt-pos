@@ -1,0 +1,338 @@
+# W4 fresh synthetic reproof on M5 R2 candidate. Not accepted.
+name: Baseline4 W4 service reproof R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-w4-reproof-r1-20261215]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  B4_PARENT: 902c209cf54e545968f0bd998359ce08395f2c8c
+  B4_PARENT_TREE: d8eda5ed9f4c87c1b4909b8c7bb2aa01dad62d05
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  LOCK: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  NODE_VERSION: '22.23.4'
+jobs:
+  identity:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind exact candidate identity and test inventory
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-w4-reproof-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA -or $parent -cne $env:B4_PARENT -or (git rev-parse "$parent^{tree}").Trim() -cne $env:B4_PARENT_TREE) { throw 'Source identity mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-w4-reproof-r1.yml","A`tvalidation/integration/baseline4/w4-reproof-register.json")
+        if (($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected candidate delta' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        [ordered]@{commit=$head;tree=(git rev-parse 'HEAD^{tree}').Trim();parent=$parent;parentTree=$env:B4_PARENT_TREE;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        node validation/integration/baseline4/matrix-check.cjs inventory evidence/expected-files.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Inventory failed' }
+    - name: Verify original W4 source identities
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+        const r=require('./validation/integration/baseline4/w4-reproof-register.json');
+        const inputs=require('./validation/integration/experiment-w4/inputs.json');
+        const git=(...x)=>cp.execFileSync('git',x,{encoding:'utf8'}).trim();
+        a.equal(r.parent,process.env.B4_PARENT);
+        const files=r.groups.flatMap(g=>g.files);
+        a.equal(files.length,8);a.equal(files.flatMap(f=>f.titles).length,16);
+        a.deepEqual(files.slice().sort((x,y)=>x.path.localeCompare(y.path)),inputs.files.slice().sort((x,y)=>x.path.localeCompare(y.path)));
+        for(const f of [...files,r.css])a.equal(git('rev-parse','HEAD:'+f.path),f.blob,f.path);
+        fs.writeFileSync('evidence/w4-inputs.json',JSON.stringify(r,null,2));
+        '@
+        $script | node
+        if ($LASTEXITCODE -ne 0) { throw 'W4 identity failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-w4-identity
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  services:
+    name: W4 service (${{ matrix.service }})
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [schema-series, identity-audit, recovery]
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      SERVICE: ${{ matrix.service }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind source and install locked dependencies
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source' }
+        if ((Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Install failed or lock changed' }
+    - name: Run exact W4 service selection
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $r = Get-Content -Raw validation/integration/baseline4/w4-reproof-register.json | ConvertFrom-Json
+        $g = @($r.groups | Where-Object id -CEQ $env:SERVICE)
+        if ($g.Count -ne 1) { throw 'Unknown service' }
+        $files = @($g[0].files | ForEach-Object path)
+        $files | Set-Content -Encoding utf8 evidence/files.txt
+        npx.cmd --no-install vitest run @files --reporter=verbose --reporter=json --outputFile.json=evidence/report.json *>&1 | Tee-Object evidence/tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'W4 selected tests failed' }
+        node validation/integration/check-report.cjs evidence/report.json evidence/files.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Strict W4 report failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs');
+        const r=require('./validation/integration/baseline4/w4-reproof-register.json');
+        const g=r.groups.find(x=>x.id===process.env.SERVICE);
+        const v=JSON.parse(fs.readFileSync('evidence/report.json','utf8'));
+        for(const f of g.files){
+          const suites=v.testResults.filter(x=>x.name.replaceAll('\\','/').endsWith('/'+f.path));
+          a.equal(suites.length,1);a.deepEqual(suites[0].assertionResults.map(x=>x.title).sort(),f.titles.slice().sort(),f.path);
+          a(suites[0].assertionResults.every(x=>x.status==='passed'),f.path);
+        }
+        a.equal(v.numPassedTests,g.files.flatMap(f=>f.titles).length);
+        fs.writeFileSync('evidence/verdict.json',JSON.stringify({service:g.id,files:g.files.length,passed:v.numPassedTests,commit:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,approval:false},null,2));
+        '@
+        $script | node
+        if ($LASTEXITCODE -ne 0) { throw 'W4 assertion identity failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-w4-service-${{ matrix.service }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  product-css:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind source and install locked dependencies
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source' }
+        if ((Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Install failed or lock changed' }
+    - name: Typecheck
+      shell: pwsh
+      run: |
+        npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: Verify exact reviewed CSS
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $actual = (git rev-parse 'HEAD:src/renderer/styles.css').Trim()
+        if ($LASTEXITCODE -ne 0 -or $actual -cne '1ef6339488141ce8b8fbd097da69833c42fadbf6') { throw 'CSS differs from W4-R3 reviewed candidate' }
+        $actual | Set-Content evidence/css-blob.txt
+    - name: Existing focused renderer suites
+      shell: pwsh
+      run: |
+        @('tests/renderer/stylesheetHygiene.test.ts','tests/renderer/productMasterForm.test.ts') | Set-Content evidence/files.txt
+        node node_modules/vitest/vitest.mjs run tests/renderer/stylesheetHygiene.test.ts tests/renderer/productMasterForm.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=evidence/report.json *>&1 | Tee-Object evidence/tests.log
+        if ($LASTEXITCODE -ne 0) { throw 'Focused tests failed' }
+        node validation/integration/check-report.cjs evidence/report.json evidence/files.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Incomplete report' }
+        $report = Get-Content evidence/report.json -Raw | ConvertFrom-Json
+        if ($report.numTotalTests -le 0 -or $report.numPassedTests -ne $report.numTotalTests -or $report.numFailedTests -ne 0 -or $report.numPendingTests -ne 0) { throw 'Incomplete test execution' }
+    - name: Build renderer
+      shell: pwsh
+      run: |
+        npm.cmd run build:renderer *>&1 | Tee-Object evidence/renderer-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked files changed' }
+        'Focused CSS admission: existing renderer tests and renderer build only. Installed layout evidence is separate W4-R3 run 49414870489; no fresh browser or installer claim.' >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-w4-product-css
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  timeout-replay:
+    name: W4 timeout (${{ matrix.workers }} workers)
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        workers: [1, 3]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind source and install locked dependencies
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { throw 'Wrong source' }
+        if ((Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Lock mismatch' }
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash package-lock.json).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'Install failed or lock changed' }
+    - name: Typecheck
+      shell: pwsh
+      run: |
+        npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: Replay three unchanged suites at original 30s budgets
+      shell: pwsh
+      env:
+        WORKERS: ${{ matrix.workers }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $files = @('tests/application/advanceRefund.test.ts','tests/application/operatorAccounts.test.ts','tests/main/phoneServiceR4.test.ts')
+        $files | Set-Content evidence/files.txt
+        $expectedBlobs = @('37729c223b541711fba54fd846f01f58dc56dc34','b2aa3f865fba3e3f1a7d382f30300580daa2901f','25677d965753c48309c71e45316f36f634e1221c')
+        for ($i=0; $i -lt $files.Count; $i++) {
+          $blob = (git rev-parse "HEAD:$($files[$i])").Trim()
+          if ($LASTEXITCODE -ne 0 -or $blob -cne $expectedBlobs[$i]) { throw 'Original suite changed' }
+        }
+        if ((git rev-parse 'HEAD:vitest.config.mts').Trim() -cne 'da19ec8b843299bf9a435bcc1b1a4f467d9f7ad1') { throw 'Original configuration changed' }
+        $flags = @("--maxWorkers=$env:WORKERS")
+        if ($env:WORKERS -eq '1') { $flags += '--no-file-parallelism' }
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        node node_modules/vitest/vitest.mjs run @files @flags --testTimeout=30000 --hookTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=evidence/report.json *>&1 | Tee-Object evidence/tests.log
+        $code = $LASTEXITCODE
+        $timer.Stop()
+        "workers=$env:WORKERS elapsedMs=$($timer.ElapsedMilliseconds) exit=$code" | Set-Content evidence/timing.txt
+        if ($code -ne 0) { throw 'Original suite replay failed' }
+        node validation/integration/check-report.cjs evidence/report.json evidence/files.txt
+        if ($LASTEXITCODE -ne 0) { throw 'Incomplete report' }
+        $report = Get-Content evidence/report.json -Raw | ConvertFrom-Json
+        $counts = @(25,38,17)
+        for ($i=0; $i -lt $files.Count; $i++) {
+          $suite = @($report.testResults | Where-Object { $_.name.Replace('\','/').EndsWith($files[$i]) })
+          if ($suite.Count -ne 1 -or $suite[0].assertionResults.Count -ne $counts[$i]) { throw 'Original suite count changed' }
+        }
+        if ($report.numTotalTests -ne 80 -or $report.numPassedTests -ne 80) { throw 'Incorrect baseline totals' }
+        $titles = @(
+          'refund rows are immutable and cannot be deleted',
+          'killed INSIDE the transaction (REF number issued): nothing survives, the counter is back; the retry refunds once as REF-000001',
+          'writes ONLY the reset when the operator kept the name — no empty rename',
+          'CONTROL: an ordinary desktop create still refreshes the catalog and mirrors IMMEDIATELY (no phone scope)',
+          'a post-commit effect that fails after a REAL commit is not ''not saved'': it is PhoneSaveCommittedEffectsFailed (non-domain)'
+        )
+        $all = @($report.testResults | ForEach-Object { $_.assertionResults })
+        $targets = @($all | Where-Object { $_.title -cin $titles })
+        if ($targets.Count -ne 5 -or @($titles | Where-Object { $_ -cnotin $targets.title }).Count -ne 0 -or @($targets | Where-Object { $_.status -ne 'passed' }).Count -ne 0) { throw 'Missing original timeout identities' }
+        $targets | Select-Object fullName,title,status,duration | ConvertTo-Json -Depth 4 | Set-Content evidence/five-targets.json
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked files changed' }
+        'Diagnostic replay only. Three original suites, five historical failures, no modified tests or timeout expansion, no full-suite contention reproduction or installer claim.' >> $env:GITHUB_STEP_SUMMARY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-w4-timeout-${{ matrix.workers }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  evidence-gate:
+    name: W4 cumulative evidence gate (not acceptance)
+    needs: [identity, services, product-css, timeout-replay]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.services.result == 'success' }}
+      with:
+        pattern: b4-w4-service-*
+        path: service-reports
+        merge-multiple: false
+    - name: Check exact W4 partition and retain open qualification
+      shell: bash
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        mkdir -p evidence
+        python - <<'PY'
+        import json,os,pathlib
+        results={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in results.values())
+        counts=[]
+        cfg=json.load(open('validation/integration/baseline4/w4-reproof-register.json'))
+        if ok:
+          for g in cfg['groups']:
+            p=pathlib.Path('service-reports')/('b4-w4-service-'+g['id'])/'verdict.json'
+            x=json.loads(p.read_text(encoding='utf-8-sig'))
+            assert x['service']==g['id'] and x['files']==len(g['files'])
+            assert x['passed']==sum(len(f['titles']) for f in g['files'])
+            assert x['commit']==os.environ['GITHUB_SHA'] and x['runId']==os.environ['GITHUB_RUN_ID'] and x['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+            assert x['approval'] is False
+            counts.append(x)
+          assert sum(x['passed'] for x in counts)==16
+          assert sum(x['files'] for x in counts)==8
+        report={'w4ReproofPass':ok,'jobs':results,'services':counts,'approval':False,'m5PriorRun':cfg['m5']['run'],'strictQualification':'FAIL-KNOWN-SKIPS','installedUpgrade':'NOT RUN','runtime':'NOT RUN'}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+          f.write('## W4 reproof — candidate only\n\n'+str(results)+'\n\nNo installed upgrade or release qualification.\n')
+        raise SystemExit(0 if ok else 1)
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-w4-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
