@@ -1,0 +1,56 @@
+{
+  "status": "STANDARD UNPACKED EXPERIMENT ONLY / NOT PRODUCT APPROVAL",
+  "parent": "db28fcfb0f10784590513c98e4202cb3281f7453",
+  "tree": "564c9181059b18dfea2ae290387c5728694b0236",
+  "authorization": "Owner agreed in conversation to Standard unpacked experiment only; independent review remains outstanding. Existing Early Access, Synthetic and Trial holds are unchanged. No authorization for app launch, installer, signing, publication or installed testing.",
+  "source": {
+    "commit": "c3eefa2c80d8c22364af7343dde629327beb4844",
+    "tree": "46954b7590993e8792cbc6eb039b4f12561f958f",
+    "packageBlob": "bcf36d94a5641073f38fdbdc8cb1fad7f77867f6",
+    "lockBlob": "4f9001452ed7e79cda0a1fa2213d83bcb544c660",
+    "compiledFiles": 329,
+    "compiledBytes": 6673995
+  },
+  "artifacts": [
+    {
+      "role": "c5-evidence",
+      "run": 49578230676,
+      "id": 16901125476,
+      "sha256": "be13c04114f682c311c2c6efb838e35afe4e29f944abf939afd2f62693dbff68"
+    },
+    {
+      "role": "c5-dist",
+      "run": 49578230676,
+      "id": 16901330336,
+      "sha256": "44fad51eaa386ef079365405f82ce79b2eebd8cf91e8748ddcc8b8888f9640c1"
+    }
+  ],
+  "electron": {
+    "version": "44.10.0",
+    "filename": "electron-v44.10.0-win32-x64.zip",
+    "sha256": "64c2d874fea1bd4c8d2e1f2df3a547497044159a6b853dee7fcdff357ff0e3cd",
+    "bytes": 157979095
+  },
+  "native": {
+    "path": "node_modules/better-sqlite3/prebuilds/win32-x64.node",
+    "sha256": "e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a"
+  },
+  "builder": {
+    "version": "26.15.3",
+    "target": "dir",
+    "architecture": "x64",
+    "publish": "never",
+    "electronDist": "exact verified ZIP",
+    "npmRebuild": false,
+    "signAndEditExecutable": false,
+    "dependencyInstall": "npm ci --ignore-scripts --no-audit --no-fund",
+    "output": "release/standard/win-unpacked"
+  },
+  "limits": [
+    "Unsigned and executable resource editing disabled for this experiment; not identical to eventual release executable metadata.",
+    "npm lifecycle scripts disabled; effective dependency completeness and native layout need E3/E4 inspection.",
+    "No modifications to package.json, lock, application or existing workflows.",
+    "Hosted runner is not runtime qualification; do not launch the output. No product approval or independent review claimed.",
+    "Retain actual unpacked output and inventory for E3/E4, not a setup executable."
+  ]
+}

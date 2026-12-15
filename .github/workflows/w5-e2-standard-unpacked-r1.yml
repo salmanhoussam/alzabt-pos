@@ -1,0 +1,194 @@
+# Owner-scoped Standard unpacked experiment. Not product qualification.
+name: W5 E2 Standard unpacked experiment R1
+'on':
+  push:
+    branches:
+    - experiment/w5-e2-standard-unpacked-r1-20261215
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  E5_REGISTER_BASE: db28fcfb0f10784590513c98e4202cb3281f7453
+  E5_REGISTER_TREE: 564c9181059b18dfea2ae290387c5728694b0236
+  C5_SOURCE: c3eefa2c80d8c22364af7343dde629327beb4844
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+jobs:
+  standard-unpacked:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact evidence parent and Standard experiment delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/w5-e2-standard-unpacked-r1-20261215' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:E5_REGISTER_BASE) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:E5_REGISTER_TREE) { throw 'Evidence parent tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/w5-e2-standard-unpacked-r1.yml","A`tvalidation/integration/w5-e2/standard-unpacked-experiment-register.json")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Restore and verify exact C5 compile and Electron ZIP
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $r = Get-Content -Raw validation/integration/w5-e2/standard-unpacked-experiment-register.json | ConvertFrom-Json
+        if ($r.parent -cne $env:E5_REGISTER_BASE -or $r.source.commit -cne $env:C5_SOURCE) { throw 'Experiment register mismatch' }
+        foreach ($f in @('package.json','package-lock.json','src/main/main.ts','src/main/ledgerGuard.ts','.github/workflows/stage-b-synthetic-packaging.yml','build/trial.electron-builder.cjs','build/early-access.electron-builder.cjs','build/synthetic-validation.electron-builder.cjs')) {
+          if ((git rev-parse "HEAD:$f").Trim() -cne (git rev-parse "$($env:C5_SOURCE):$f").Trim()) { throw "Source drift: $f" }
+        }
+        if ((git rev-parse 'HEAD:package.json').Trim() -cne $r.source.packageBlob -or (git rev-parse 'HEAD:package-lock.json').Trim() -cne $r.source.lockBlob) { throw 'Package identity mismatch' }
+        $root = Join-Path $env:RUNNER_TEMP 'w5-standard-inputs'
+        New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $receipts = @()
+        foreach ($a in $r.artifacts) {
+          $run = Invoke-RestMethod -Uri "$api/actions/runs/$($a.run)" -Headers $headers
+          $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $env:C5_SOURCE -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$a.run -or $meta.workflow_run.head_sha -cne $env:C5_SOURCE) { throw "Artifact mismatch: $($a.role)" }
+          $zip = Join-Path $root "$($a.role).zip"
+          Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -cne $a.sha256) { throw 'Artifact digest mismatch' }
+          $receipts += [ordered]@{role=$a.role;artifact=$a.id;sha256=$hash}
+        }
+        $receipts | ConvertTo-Json | Set-Content -Encoding utf8 evidence/verified-inputs.json
+        function Read-ZipJson($archive,[string]$name) {
+          $entries = @($archive.Entries | Where-Object { $_.FullName -ceq $name })
+          if ($entries.Count -ne 1 -or $entries[0].Length -gt 16MB) { throw "Bad metadata: $name" }
+          $reader = [IO.StreamReader]::new($entries[0].Open())
+          try { return ($reader.ReadToEnd() | ConvertFrom-Json -AsHashtable) } finally { $reader.Dispose() }
+        }
+        $ev = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'c5-evidence.zip'))
+        try {
+          $manifest = Read-ZipJson $ev 'build-manifest.json'
+          $id = Read-ZipJson $ev 'identity.json'
+          $v = Read-ZipJson $ev 'cumulative-verdict.json'
+          if ($manifest.commit -cne $env:C5_SOURCE -or $id.commit -cne $env:C5_SOURCE -or $id.tree -cne $r.source.tree -or $manifest.files.Count -ne 329 -or $v.counts.passed -ne 4232 -or $v.counts.skipped -ne 7 -or $v.qualification -cne 'NOT-APPROVED') { throw 'C5 evidence mismatch' }
+        } finally { $ev.Dispose() }
+        $manifest | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/source-build-manifest.json
+        if (Test-Path dist) { throw 'Fresh dist required' }
+        $dist = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'c5-dist.zip'))
+        try {
+          if ($dist.Entries.Count -ne 329) { throw 'Unexpected compiled inventory' }
+          $index = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+          $fold = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in $dist.Entries) {
+            if (!$fold.Add($entry.FullName)) { throw 'Duplicate member' }
+            $index.Add($entry.FullName,$entry)
+          }
+          $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          $sum = 0L
+          foreach ($f in $manifest.files) {
+            if ($f.path -cnotmatch '^dist/[A-Za-z0-9_./-]+$' -or @($f.path.Split('/') | Where-Object { !$_ -or $_ -eq '.' -or $_ -eq '..' }).Count -ne 0) { throw 'Unsafe compiled path' }
+            $name = $f.path.Substring(5)
+            if (!$seen.Add($name) -or !$index.ContainsKey($name)) { throw 'Missing or duplicate compiled member' }
+            $entry = $index[$name]
+            if ($entry.Length -ne $f.size) { throw 'Compiled size mismatch' }
+            $target = Join-Path $env:GITHUB_WORKSPACE $f.path
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+            $input = $entry.Open()
+            $output = [IO.File]::Open($target,[IO.FileMode]::CreateNew)
+            try { $input.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
+            if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $f.sha256) { throw "Compiled hash mismatch: $($f.path)" }
+            $sum += $entry.Length
+          }
+          if ($seen.Count -ne 329 -or $sum -ne 6673995) { throw 'Compiled total mismatch' }
+        } finally { $dist.Dispose() }
+        $zip = Join-Path $root 'electron-v44.10.0-win32-x64.zip'
+        Invoke-WebRequest -Uri 'https://github.com/electron/electron/releases/download/v44.10.0/electron-v44.10.0-win32-x64.zip' -OutFile $zip -MaximumRedirection 5
+        if ((Get-Item -LiteralPath $zip).Length -ne $r.electron.bytes -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.electron.sha256) { throw 'Electron distribution mismatch' }
+        "W5_ELECTRON_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        [ordered]@{compiledFiles=$seen.Count;compiledBytes=$sum;electronSha256=$r.electron.sha256;source=$env:C5_SOURCE} | ConvertTo-Json | Tee-Object evidence/restored-inputs.json
+    - name: Build Standard unpacked only and inventory actual output
+      id: unpacked
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or (npm.cmd --version).Trim() -cne '10.9.9') { throw 'Unexpected Node/npm' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock check failed' }
+        npm.cmd ci --ignore-scripts --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Dependency install failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+        $r = Get-Content -Raw validation/integration/w5-e2/standard-unpacked-experiment-register.json | ConvertFrom-Json
+        if ((Get-FileHash -LiteralPath $r.native.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.native.sha256) { throw 'Native input mismatch' }
+        $builder = Get-Content -Raw node_modules/electron-builder/package.json | ConvertFrom-Json
+        $lib = Get-Content -Raw node_modules/app-builder-lib/package.json | ConvertFrom-Json
+        $electron = Get-Content -Raw node_modules/electron/package.json | ConvertFrom-Json
+        if ($builder.version -cne '26.15.3' -or $lib.version -cne '26.15.3' -or $electron.version -cne '44.10.0') { throw 'Tool version mismatch' }
+        $pkg = Get-Content -Raw package.json | ConvertFrom-Json
+        if ($pkg.name -cne 'alzabt-pos' -or $pkg.main -cne 'dist/main/main/main.js' -or $pkg.build.appId -cne 'com.alzabt.pos' -or $pkg.build.directories.output -cne 'release/standard' -or $pkg.build.npmRebuild -ne $false -or $null -ne $pkg.build.publish) { throw 'Wrong Standard configuration' }
+        if (Test-Path release) { throw 'Fresh output required' }
+        if ((Get-FileHash -LiteralPath $env:W5_ELECTRON_ZIP -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.electron.sha256) { throw 'Electron input drift' }
+        foreach ($secret in @('CSC_LINK','CSC_KEY_PASSWORD','WIN_CSC_LINK','WIN_CSC_KEY_PASSWORD','GH_TOKEN','GITHUB_TOKEN','AZURE_CLIENT_SECRET')) {
+          if (Test-Path "Env:$secret") { throw "Unexpected signing/publishing environment: $secret" }
+        }
+        $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+        $args = @('node_modules/electron-builder/cli.js','--win','--x64','--dir','--publish','never',"-c.electronDist=$env:W5_ELECTRON_ZIP",'-c.win.signAndEditExecutable=false')
+        [ordered]@{node=(node --version);builder=$builder.version;command=$args;scope='Standard unpacked only; unsigned; no resource edit; no installer; no launch'} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/builder-command.json
+        node @args *>&1 | Tee-Object evidence/builder.log
+        if ($LASTEXITCODE -ne 0) { throw 'Standard unpacked build failed' }
+        $payload = Join-Path $env:GITHUB_WORKSPACE 'release/standard/win-unpacked'
+        if (!(Test-Path -LiteralPath (Join-Path $payload 'Alzabt POS.exe') -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $payload 'resources/app.asar') -PathType Leaf)) { throw 'Unpacked output missing' }
+        $outside = @(Get-ChildItem -LiteralPath release -Recurse -File | Where-Object { !$_.FullName.StartsWith($payload+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Extension -in @('.exe','.msi','.msix','.appx') })
+        if ($outside.Count -ne 0) { throw 'Unexpected installer or executable outside payload' }
+        foreach ($dir in @(Get-ChildItem -LiteralPath release -Directory)) { if ($dir.Name -cne 'standard') { throw 'Unexpected flavor output' } }
+        node scripts/stage-b-generator-capture/payload-inventory.cjs $payload | Set-Content -Encoding utf8 evidence/unpacked-manifest.json
+        if ($LASTEXITCODE -ne 0) { throw 'Payload inventory failed' }
+        $m = Get-Content -Raw evidence/unpacked-manifest.json | ConvertFrom-Json
+        $files = @($m.entries | Where-Object kind -eq 'file')
+        if ($files.Count -eq 0) { throw 'Empty payload' }
+        $asar = Get-FileHash -LiteralPath (Join-Path $payload 'resources/app.asar') -Algorithm SHA256
+        $source = Get-Content -Raw evidence/source-build-manifest.json | ConvertFrom-Json
+        foreach ($f in $source.files) {
+          if ((Get-FileHash -LiteralPath $f.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $f.sha256) { throw 'Compiled source drift' }
+        }
+        if ((Get-FileHash -LiteralPath $env:W5_ELECTRON_ZIP -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.electron.sha256) { throw 'Electron archive drift' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+        [ordered]@{status='STANDARD-UNPACKED-EXPERIMENT / NOT-APPROVED';source=$env:C5_SOURCE;commit=$env:GITHUB_SHA;files=$files.Count;bytes=($files | Measure-Object bytes -Sum).Sum;asarSha256=$asar.Hash.ToLowerInvariant();runtime='NOT RUN';installer=$false;signAndEditExecutable=$false;approval=$false} | ConvertTo-Json -Compress | Tee-Object evidence/unpacked-verdict.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: w5-e2-standard-unpacked-evidence-r1
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ steps.unpacked.outcome == 'success' }}
+      with:
+        name: w5-e2-standard-unpacked-NOT-INSTALLER-r1
+        path: release/standard/win-unpacked/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 1
