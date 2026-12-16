@@ -69,6 +69,7 @@ import {
   toVoidDto,
 } from "../shared/dto";
 import type { CatalogUpdateSelection, InvoiceLineDraft, InvoiceService } from "../application/invoiceService";
+import type { MerchantMemoryService } from "../application/merchantMemoryService";
 import { MAX_CUSTOMER_FIELD, MAX_DESCRIPTION, MAX_NOTES } from "../domain/invoice";
 import { MAX_UNIT_LABEL } from "../domain/invoiceUnits";
 import type { ReconciliationRow } from "../persistence/reconciliationRepository";
@@ -213,6 +214,13 @@ export interface IpcHandlerOptions {
    * channel answers NOT_AVAILABLE rather than silently doing nothing.
    */
   readonly invoices?: InvoiceService;
+  /**
+   * MI-01 R6 (G-11): merchant memory over the SAME ledger connection. Absent (Demo, an older wiring,
+   * a headless test) means its three channels answer NOT_AVAILABLE.
+   */
+  readonly merchantMemory?: MerchantMemoryService;
+  /** MI-01 R6: told after a link is confirmed, so catch-up runs soon. Must not throw. */
+  readonly afterMerchantLink?: () => void;
   /**
    * Prints a FINALIZED invoice. Main is handed only an invoice id by the renderer; this callback
    * loads the frozen document itself and owns the print dialog. There is deliberately no channel
@@ -1828,12 +1836,13 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     ),
     resolveLinkProduct: wrap("resolveLinkProduct", (p) => {
       const o = exactObject(p, ["reconciliationId", "productId"]);
-      return reconciliationDto(
-        invoices().linkExistingProduct(
-          str(o.reconciliationId, "reconciliationId", 100),
-          str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH),
-        ),
+      const row = invoices().linkExistingProduct(
+        str(o.reconciliationId, "reconciliationId", 100),
+        str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH),
       );
+      // MI-01 R6: the link is committed; a new source exists for merchant memory. Never fails the link.
+      try { options.afterMerchantLink?.(); } catch { /* optional intelligence */ }
+      return reconciliationDto(row);
     }),
     resolveCreateProduct: wrap("resolveCreateProduct", (p) => {
       const o = exactObject(p, ["reconciliationId", "nameAr", "nameEn", "sku", "baseUnit"]);
@@ -1868,6 +1877,57 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       });
       log.info("reconciliation-updated-catalog", { id: row.id, fields });
       return reconciliationDto(row);
+    }),
+    // ── MI-01 R6 (G-11): merchant memory ──────────────────────────────────────────────────────
+    // Owner-only (channelPolicy) and Demo deny (demoPolicy). The service re-checks access and the
+    // owner itself, and binds every amendment to the ledger session minted at this ledger's open.
+    suggestMerchantMemory: wrap("suggestMerchantMemory", (p) => {
+      const r = merchantMemory().suggest(reconciliationId(p));
+      if (r.status !== "suggestions") return { status: r.status, candidates: [], ...(r.reason ? { reason: r.reason } : {}) };
+      return { status: "suggestions", ambiguous: r.ambiguous, candidateCount: r.candidateCount,
+        candidates: r.candidates.map((c) => ({ productId: c.productId, sourceIds: [...c.sourceIds], sourceCount: c.sourceCount })) };
+    }),
+    inspectMerchantMemory: wrap("inspectMerchantMemory", (p) => {
+      const o = p === undefined ? {} : objectWithOptional(p, [], ["after", "limit"]);
+      const after = o.after === undefined ? undefined : str(o.after, "after", 128);
+      const limit = o.limit === undefined ? undefined : count(o.limit, "limit", 1, 200);
+      const page = merchantMemory().inspect({ ...(after !== undefined ? { after } : {}), ...(limit !== undefined ? { limit } : {}) });
+      return {
+        session: page.session,
+        integrity: { ...page.integrity },
+        sources: page.sources.map((x) => ({ sourceId: x.sourceId, eligible: x.eligible, reason: x.reason, description: x.description,
+          productId: x.productId, digest: x.digest, revision: x.revision, state: x.state, replacementProductId: x.replacementProductId })),
+        nextAfter: page.nextAfter,
+      };
+    }),
+    amendMerchantMemory: wrap("amendMerchantMemory", (p) => {
+      const o = objectWithOptional(p, ["session", "sourceId", "sourceDigest", "expectedRevision", "operationId", "action"], ["replacementProductId"]);
+      if (o.action !== "disabled" && o.action !== "revoked" && o.action !== "corrected") invalid("'action' must be 'disabled', 'revoked' or 'corrected'");
+      const input = {
+        session: str(o.session, "session", 128),
+        sourceId: str(o.sourceId, "sourceId", 128),
+        sourceDigest: str(o.sourceDigest, "sourceDigest", 64),
+        expectedRevision: count(o.expectedRevision, "expectedRevision", 0, 1_000_000),
+        operationId: str(o.operationId, "operationId", 128),
+        action: o.action as "disabled" | "revoked" | "corrected",
+        ...(o.replacementProductId !== undefined ? { replacementProductId: str(o.replacementProductId, "replacementProductId", MAX_PRODUCT_ID_LENGTH) } : {}),
+      };
+      try {
+        const revision = merchantMemory().amend(input);
+        log.info("merchant-memory-amended", { sourceId: input.sourceId, action: input.action, revision });
+        return { revision };
+      } catch (e) {
+        if (e instanceof DomainError) throw e;
+        // The service's own refusals carry fixed text; map them to codes, never echo anything else.
+        const m = e instanceof Error ? e.message : "";
+        if (m === "merchant memory: idempotency conflict") throw new DomainError("IDEMPOTENCY_CONFLICT", "This change was already made with different details");
+        if (m === "merchant memory: invalid request") throw new DomainError("INVALID_INPUT", "The merchant memory change is not valid");
+        if (m === "merchant memory: inactive product") throw new DomainError("INVALID_INPUT", "The replacement product is not active");
+        if (m === "merchant memory: stale session" || m === "merchant memory: stale revision" || m === "merchant memory: source changed or missing") {
+          throw new DomainError("INVALID_INPUT", "Merchant memory changed since it was shown; refresh and try again");
+        }
+        throw e;
+      }
     }),
 
     // ── Print / PDF ─────────────────────────────────────────────────────────────────────────────
@@ -2519,6 +2579,11 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       throw new DomainError("NOT_AVAILABLE", "The customer directory is not available on this terminal");
     }
     return options.parties;
+  }
+
+  function merchantMemory(): MerchantMemoryService {
+    if (!options.merchantMemory) throw new DomainError("NOT_AVAILABLE", "Merchant memory is not available on this terminal");
+    return options.merchantMemory;
   }
 
   function invoices(): InvoiceService {

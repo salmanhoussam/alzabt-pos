@@ -49,6 +49,7 @@ import { OperatorRepository } from "../persistence/operatorRepository";
 import { CATALOG_CHANGED_EVENT, CHANNELS } from "../shared/ipcContract";
 import { invokeWithDemoPolicy, restrictDemoIpcOptions } from "./demoPolicy";
 import { createLedgerServices } from "./ledgerServices";
+import { MerchantMemoryCatchUp } from "../application/merchantMemoryCatchUp";
 import { probeEntryData, readRealEntryState } from "./entryState";
 import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
 import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
@@ -1175,9 +1176,22 @@ function startTill(): void {
   // banner shows. Independent of the DEMO-FALLBACK decision above, which it cannot influence.
   const showcaseProfile = readShowcaseMarker(userData);
   log.info("showcase", { showcaseProfile });
+  // MI-01 R6 (G-11): keep the merchant-memory projection caught up in the background — bounded
+  // batches, never on the startup path, never able to fail a core action (merchantMemoryCatchUp.ts).
+  const merchantMemoryCatchUp = new MerchantMemoryCatchUp({
+    run: assembled.merchantMemoryBatch,
+    setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    now: () => Date.now(),
+    log: { info: (event, data) => log.info(event, { ...data }), warn: (event, data) => log.warn(event, { ...data }) },
+  });
+  merchantMemoryCatchUp.start();
+  app.once("will-quit", () => merchantMemoryCatchUp.stop());
   registerIpc(service, {
     showcaseProfile,
     invoices,
+    merchantMemory: assembled.merchantMemory,
+    afterMerchantLink: () => merchantMemoryCatchUp.nudge(),
     parties,
     ledger: ledgerService,
     advances: advanceService,

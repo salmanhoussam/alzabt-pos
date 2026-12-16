@@ -129,6 +129,10 @@ export const CHANNELS = {
   resolveLinkProduct: "pos:resolveLinkProduct",
   resolveCreateProduct: "pos:resolveCreateProduct",
   resolveUpdateCatalog: "pos:resolveUpdateCatalog",
+  // MI-01 R6 (G-11): merchant memory. Owner-only like the reconciliation queue it serves; Demo deny.
+  suggestMerchantMemory: "pos:suggestMerchantMemory",
+  inspectMerchantMemory: "pos:inspectMerchantMemory",
+  amendMerchantMemory: "pos:amendMerchantMemory",
   pickInvoiceLogo: "pos:pickInvoiceLogo",
   printInvoice: "pos:printInvoice",
   saveInvoicePdf: "pos:saveInvoicePdf",
@@ -1779,6 +1783,51 @@ export interface ResolveCreateProductRequest {
 }
 
 /**
+ * MI-01 R6 (G-11). Suggestions learned from the shop's OWN confirmed outgoing links. Read-only: a
+ * suggestion is never applied by this channel; the operator still links through
+ * `resolveLinkProduct`. `candidates` and each `sourceIds` are bounded samples; `candidateCount` and
+ * `sourceCount` are exact. `unavailable` means "not complete enough to say", never "no match".
+ */
+export type MerchantSuggestionDto =
+  | { readonly status: "unavailable" | "none"; readonly candidates: readonly [];
+      readonly reason?: "catch-up-required" | "source-missing" | "error" }
+  | { readonly status: "suggestions"; readonly ambiguous: boolean; readonly candidateCount: number;
+      readonly candidates: ReadonlyArray<{ readonly productId: string; readonly sourceIds: readonly string[]; readonly sourceCount: number }> };
+export interface InspectMerchantMemoryRequest {
+  readonly after?: string;
+  readonly limit?: number;
+}
+/** One owner-visible source. `digest` and `revision` are echoed back on amend. */
+export interface MerchantSourceDto {
+  readonly sourceId: string;
+  readonly eligible: boolean;
+  readonly reason: string;
+  readonly description: string | null;
+  readonly productId: string | null;
+  readonly digest: string | null;
+  readonly revision: number;
+  readonly state: string | null;
+  readonly replacementProductId: string | null;
+}
+export interface InspectMerchantMemoryDto {
+  /** The ledger-open session minted by main. The renderer only echoes it on amend. */
+  readonly session: string;
+  readonly integrity: { readonly missing: number; readonly stale: number; readonly rekey: number };
+  readonly sources: readonly MerchantSourceDto[];
+  readonly nextAfter: string | null;
+}
+export interface AmendMerchantMemoryRequest {
+  readonly session: string;
+  readonly sourceId: string;
+  readonly sourceDigest: string;
+  readonly expectedRevision: number;
+  /** Idempotency key: the same request repeated returns the same revision. */
+  readonly operationId: string;
+  readonly action: "disabled" | "revoked" | "corrected";
+  readonly replacementProductId?: string;
+}
+
+/**
  * The ONE channel that copies invoice values into the catalog — for a price, a unit, a name, any
  * combination of them, and a retry of a failed attempt. They are one act with a selection, not five
  * endpoints: a second vocabulary for the same operation would let the UI and the service disagree
@@ -2206,6 +2255,9 @@ export interface PosApi {
   resolveLinkProduct(req: ResolveLinkProductRequest): Promise<IpcResult<ReconciliationDto>>;
   resolveCreateProduct(req: ResolveCreateProductRequest): Promise<IpcResult<ReconciliationDto>>;
   resolveUpdateCatalog(req: ResolveUpdateCatalogRequest): Promise<IpcResult<ReconciliationDto>>;
+  suggestMerchantMemory(req: ReconciliationIdRequest): Promise<IpcResult<MerchantSuggestionDto>>;
+  inspectMerchantMemory(req: InspectMerchantMemoryRequest): Promise<IpcResult<InspectMerchantMemoryDto>>;
+  amendMerchantMemory(req: AmendMerchantMemoryRequest): Promise<IpcResult<{ readonly revision: number }>>;
 
   pickInvoiceLogo(): Promise<IpcResult<PickInvoiceLogoResponse>>;
   /** The renderer sends an INVOICE ID. Main loads the frozen invoice and owns the print. */

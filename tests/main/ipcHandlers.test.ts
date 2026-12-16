@@ -229,6 +229,12 @@ describe("IPC surface", () => {
         "getSaleReceipt",
         "printSaleReceipt",
         "saveSaleReceiptPdf",
+        // 🔴 TRANSITION (MI-01 R6, G-11): merchant memory — owner-only, Demo deny. A suggestion READ, the
+        // owner's keyset-paged inspection, and an amendment bound to the ledger session. None of them
+        // links a product: the link is still resolveLinkProduct. Old list: without them.
+        "suggestMerchantMemory",
+        "inspectMerchantMemory",
+        "amendMerchantMemory",
       ].sort(),
     );
     // 45 -> 46 (addInvoiceLines) -> 53 (operator accounts, migration 8) -> 63 (Product Master,
@@ -277,7 +283,9 @@ describe("IPC surface", () => {
     // TRANSITION (M5 LBP display): 106 -> 108 — setDisplayCurrency, setLbpRate (settings.json only). The old value was 106.
     // TRANSITION (O-1 Phase 1, owner R9, 2026-11-25): 108 -> 109 — enrollOwner (public, refused unless unclaimed AND empty). The old value was 108.
     // PHONE-SERVICE r5: three named catalog-state/recovery/review channels (109 -> 112).
-    expect(CHANNEL_NAMES).toHaveLength(112);
+    // 🔴 TRANSITION (MI-01 R6, G-11): 112 -> 115 — suggestMerchantMemory, inspectMerchantMemory,
+    // amendMerchantMemory, all owner-classified and Demo-denied. The old value was 112.
+    expect(CHANNEL_NAMES).toHaveLength(115);
     for (const ch of Object.values(CHANNELS)) expect(ch).toMatch(/^pos:[a-zA-Z]+$/);
 
     // Still nothing that would let the renderer speak SQL, name a path or invoke anything generic.
