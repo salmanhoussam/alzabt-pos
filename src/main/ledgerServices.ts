@@ -232,22 +232,21 @@ export function createLedgerServices(db: Db, ports: LedgerServicePorts) {
     if (!cashier) throw new Error("not signed in");
     return { id: cashier.id, name: cashier.name, tier: "owner" as const };
   };
+  const merchantMemorySession = newLedgerSession();
   const merchantMemory = new MerchantMemoryService({
     db,
     requireAccess: () => { liveOwner(); },
     requireOwner: liveOwner,
-    ledgerSession: newLedgerSession(),
+    ledgerSession: merchantMemorySession,
     now: () => new Date(),
     timeZone: FIXTURE_TERMINAL.timeZone,
     appVersion: ports.appVersion,
     schemaVersion: MIGRATIONS.length,
   });
-  /** One catch-up batch for the scheduler: only on the current, open ledger. */
-  const merchantMemoryBatch = (limit: number) => {
-    if (!ports.isCurrentLedger()) throw new Error("ledger is not open");
-    ports.assertOpen();
-    return merchantMemory.catchUp(limit);
-  };
-
-  return { service, invoices, parties, ledgerService, advanceService, saleReceiptService, dailyMoney, merchantMemory, merchantMemoryBatch };
+  // R7 (OD-MI-1): no merchant-memory batch runs on this (main) connection any more. Retrieval,
+  // projection and catch-up run in the worker thread on its own connection (main.ts); main keeps
+  // `merchantMemory` for amend only, and exposes the session and the live-owner check the worker
+  // port needs. `merchantMemoryOwner` is the same check as above: current, open ledger + live owner.
+  return { service, invoices, parties, ledgerService, advanceService, saleReceiptService, dailyMoney, merchantMemory,
+    merchantMemorySession, merchantMemoryOwner: liveOwner };
 }

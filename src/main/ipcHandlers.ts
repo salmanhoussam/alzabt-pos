@@ -69,7 +69,18 @@ import {
   toVoidDto,
 } from "../shared/dto";
 import type { CatalogUpdateSelection, InvoiceLineDraft, InvoiceService } from "../application/invoiceService";
-import type { MerchantMemoryService } from "../application/merchantMemoryService";
+import type { MerchantMemoryService, MerchantSuggestion } from "../application/merchantMemoryService";
+
+/**
+ * MI-01 R7 (OD-MI-1): what the merchant-memory channels need. In the app, suggest and inspect are
+ * answered by the worker thread (main.ts merchantMemoryPort: live owner checked before and after);
+ * amend stays on main's connection. A MerchantMemoryService satisfies it directly (tests).
+ */
+export interface MerchantMemoryPort {
+  suggest(reconciliationId: string): MerchantSuggestion | Promise<MerchantSuggestion>;
+  inspect(page: { readonly after?: string; readonly limit?: number }): ReturnType<MerchantMemoryService["inspect"]> | Promise<ReturnType<MerchantMemoryService["inspect"]>>;
+  amend(input: Parameters<MerchantMemoryService["amend"]>[0]): number;
+}
 import { MAX_CUSTOMER_FIELD, MAX_DESCRIPTION, MAX_NOTES } from "../domain/invoice";
 import { MAX_UNIT_LABEL } from "../domain/invoiceUnits";
 import type { ReconciliationRow } from "../persistence/reconciliationRepository";
@@ -218,7 +229,7 @@ export interface IpcHandlerOptions {
    * MI-01 R6 (G-11): merchant memory over the SAME ledger connection. Absent (Demo, an older wiring,
    * a headless test) means its three channels answer NOT_AVAILABLE.
    */
-  readonly merchantMemory?: MerchantMemoryService;
+  readonly merchantMemory?: MerchantMemoryPort;
   /** MI-01 R6: told after a link is confirmed, so catch-up runs soon. Must not throw. */
   readonly afterMerchantLink?: () => void;
   /**
@@ -1881,17 +1892,24 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     // ── MI-01 R6 (G-11): merchant memory ──────────────────────────────────────────────────────
     // Owner-only (channelPolicy) and Demo deny (demoPolicy). The service re-checks access and the
     // owner itself, and binds every amendment to the ledger session minted at this ledger's open.
-    suggestMerchantMemory: wrap("suggestMerchantMemory", (p) => {
-      const r = merchantMemory().suggest(reconciliationId(p));
+    // R7: answered off the main thread (worker); the handler only awaits.
+    suggestMerchantMemory: wrapAsync("suggestMerchantMemory", async (p) => {
+      const r = await merchantMemory().suggest(reconciliationId(p));
       if (r.status !== "suggestions") return { status: r.status, candidates: [], ...(r.reason ? { reason: r.reason } : {}) };
       return { status: "suggestions", ambiguous: r.ambiguous, candidateCount: r.candidateCount,
         candidates: r.candidates.map((c) => ({ productId: c.productId, sourceIds: [...c.sourceIds], sourceCount: c.sourceCount })) };
     }),
-    inspectMerchantMemory: wrap("inspectMerchantMemory", (p) => {
+    inspectMerchantMemory: wrapAsync("inspectMerchantMemory", async (p) => {
       const o = p === undefined ? {} : objectWithOptional(p, [], ["after", "limit"]);
       const after = o.after === undefined ? undefined : str(o.after, "after", 128);
       const limit = o.limit === undefined ? undefined : count(o.limit, "limit", 1, 200);
-      const page = merchantMemory().inspect({ ...(after !== undefined ? { after } : {}), ...(limit !== undefined ? { limit } : {}) });
+      let page: ReturnType<MerchantMemoryService["inspect"]>;
+      try {
+        page = await merchantMemory().inspect({ ...(after !== undefined ? { after } : {}), ...(limit !== undefined ? { limit } : {}) });
+      } catch (e) {
+        if (e instanceof Error && e.message === "merchant memory: unavailable") throw new DomainError("NOT_AVAILABLE", "Merchant memory is busy or unavailable; try again");
+        throw e;
+      }
       return {
         session: page.session,
         integrity: { ...page.integrity },
@@ -2581,7 +2599,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     return options.parties;
   }
 
-  function merchantMemory(): MerchantMemoryService {
+  function merchantMemory(): MerchantMemoryPort {
     if (!options.merchantMemory) throw new DomainError("NOT_AVAILABLE", "Merchant memory is not available on this terminal");
     return options.merchantMemory;
   }

@@ -49,7 +49,9 @@ import { OperatorRepository } from "../persistence/operatorRepository";
 import { CATALOG_CHANGED_EVENT, CHANNELS } from "../shared/ipcContract";
 import { invokeWithDemoPolicy, restrictDemoIpcOptions } from "./demoPolicy";
 import { createLedgerServices } from "./ledgerServices";
-import { MerchantMemoryCatchUp } from "../application/merchantMemoryCatchUp";
+import { Worker } from "node:worker_threads";
+import { MerchantMemoryWorkerHost } from "./merchantMemoryWorkerHost";
+import type { MerchantMemoryPort } from "./ipcHandlers";
 import { probeEntryData, readRealEntryState } from "./entryState";
 import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
 import { holdSyntheticRestoreActions, runWithSyntheticRestoreHold } from "./syntheticRestoreHold";
@@ -1176,22 +1178,43 @@ function startTill(): void {
   // banner shows. Independent of the DEMO-FALLBACK decision above, which it cannot influence.
   const showcaseProfile = readShowcaseMarker(userData);
   log.info("showcase", { showcaseProfile });
-  // MI-01 R6 (G-11): keep the merchant-memory projection caught up in the background — bounded
-  // batches, never on the startup path, never able to fail a core action (merchantMemoryCatchUp.ts).
-  const merchantMemoryCatchUp = new MerchantMemoryCatchUp({
-    run: assembled.merchantMemoryBatch,
+  // MI-01 R7 (OD-MI-1): merchant-memory retrieval, projection and catch-up run in a WORKER THREAD on
+  // its own connection to this same ledger (merchantMemoryWorker.ts). The main thread only sends
+  // requests and awaits; authorization (live owner) is checked here before sending and again on the
+  // reply. REAL ledger only: this is startTill; the Demo path never starts it and its channel options
+  // drop merchant memory (demoPolicy.restrictDemoIpcOptions). Amend stays on main's connection.
+  const merchantMemoryHost = new MerchantMemoryWorkerHost({
+    spawn: () => new Worker(join(__dirname, "merchantMemoryWorker.js"), {
+      workerData: { ledgerPath: plan.ledgerPath, session: assembled.merchantMemorySession, timeZone: FIXTURE_TERMINAL.timeZone, appVersion: app.getVersion() },
+    }),
+    session: assembled.merchantMemorySession,
     setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
-    now: () => Date.now(),
     log: { info: (event, data) => log.info(event, { ...data }), warn: (event, data) => log.warn(event, { ...data }) },
   });
-  merchantMemoryCatchUp.start();
-  app.once("will-quit", () => merchantMemoryCatchUp.stop());
+  merchantMemoryHost.start();
+  app.once("will-quit", () => { void merchantMemoryHost.stop(); });
+  const merchantMemoryPort: MerchantMemoryPort = {
+    suggest: async (reconciliationId) => {
+      assembled.merchantMemoryOwner();
+      const r = await merchantMemoryHost.suggest(reconciliationId);
+      assembled.merchantMemoryOwner(); // still the live owner, on this ledger, when the answer arrives
+      return r;
+    },
+    inspect: async (page) => {
+      assembled.merchantMemoryOwner();
+      const r = await merchantMemoryHost.inspect(page) as Awaited<ReturnType<MerchantMemoryPort["inspect"]>>;
+      assembled.merchantMemoryOwner();
+      if (r.session !== assembled.merchantMemorySession) throw new Error("merchant memory: unavailable");
+      return r;
+    },
+    amend: (input) => assembled.merchantMemory.amend(input),
+  };
   registerIpc(service, {
     showcaseProfile,
     invoices,
-    merchantMemory: assembled.merchantMemory,
-    afterMerchantLink: () => merchantMemoryCatchUp.nudge(),
+    merchantMemory: merchantMemoryPort,
+    afterMerchantLink: () => merchantMemoryHost.nudge(),
     parties,
     ledger: ledgerService,
     advances: advanceService,
