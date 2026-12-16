@@ -1,0 +1,39 @@
+# Exact archived offline comparison tool, no product execution.
+name: Baseline4 Windows Hybrid Phase 2B-2 R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-windows-hybrid-phase2b2-r1-20261216]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  windows-engine:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact inputs and replay archived engine controls on Windows
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        python -B validation/integration/baseline4/hybrid-phase2b2-r1/qualify.py
+        if ($LASTEXITCODE -ne 0) { throw 'Engine qualification failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: hybrid-phase2b2-verdict
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
