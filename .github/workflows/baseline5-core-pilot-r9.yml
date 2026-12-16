@@ -1,0 +1,244 @@
+# Isolated cross-phase pilot; no full B5 qualification, packaging or release.
+name: B5 R9 cross-phase core pilot - NOT ACCEPTED
+'on':
+  push:
+    branches: [codex/baseline5-core-pilot-r9-20261216]
+    paths: ['.github/workflows/baseline5-core-pilot-r9.yml']
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  NODE_VERSION: '22.23.4'
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  LOCK: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+jobs:
+  identity:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Bind exact experiment and validate frozen partition
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        function Git-Checked {
+          $value = & git @args
+          if ($LASTEXITCODE -ne 0) { throw "Git identity command failed: $args" }
+          return $value
+        }
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/codex/baseline5-core-pilot-r9-20261216' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'Wrong R9 scope' }
+        $head = (Git-Checked rev-parse HEAD).Trim()
+        if ($head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong checkout or workflow SHA' }
+        $base = 'd6c4000da5f935ece8a5cc6c50e55a24f2909528'
+        if ((Git-Checked rev-list --parents -n 1 HEAD).Trim() -cne "$head $base") { throw 'Wrong pilot parent' }
+        $delta = @(Git-Checked diff --name-status --no-renames $base HEAD)
+        if ($delta.Count -ne 1 -or $delta[0] -cne ('A' + [char]9 + '.github/workflows/baseline5-core-pilot-r9.yml')) { throw 'Unexpected pilot source delta' }
+        $frozen = '44c35c7fa77452ff55cf3c69071064f6a894a9df'
+        git merge-base --is-ancestor $frozen $base
+        if ($LASTEXITCODE -ne 0) { throw 'Missing frozen ancestry' }
+        $pins = [ordered]@{'src'='7b64905f5889500a1b2da5827d89ed347aa05f8c';'tests'='688fc5a925d19db30c635cb918da10494038152f';'tests-privileged'='f0fe9492d7c65a99c66fe722bcebc8d547303c19';'package.json'='bcf36d94a5641073f38fdbdc8cb1fad7f77867f6';'package-lock.json'='4f9001452ed7e79cda0a1fa2213d83bcb544c660'}
+        foreach ($p in $pins.Keys) {
+          if ((Git-Checked rev-parse "HEAD:$p").Trim() -cne $pins[$p] -or (Git-Checked rev-parse "$($frozen):$p").Trim() -cne $pins[$p]) { throw "Frozen input drift: $p" }
+        }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        if ((Git-Checked rev-parse 'HEAD:validation/integration/baseline5/inventory-r1/source-inventory.json').Trim() -cne 'c87a31970d692c43848b23a671ee18a3737e5a44') { throw 'Inventory mismatch' }
+        if ((Git-Checked rev-parse 'af746babf5d54a776b357fada4d1b2acdef06ef2:.github/workflows/baseline4-windows-hybrid-r1.yml').Trim() -cne '496842a1c04e34d9004f084cd3ac2d3b7250bcb1') { throw 'C source workflow mismatch' }
+        if ((Git-Checked rev-parse 'e29cddf039a6ebe3a9b3074fc5f87671806514ad:.github/workflows/baseline4-windows-hybrid-phase2b-r1.yml').Trim() -cne '98f0ea4c8197a05c20b826c371a2a7c33493273e') { throw '2B1 source workflow mismatch' }
+        if (@(Git-Checked status --porcelain=v1 --untracked-files=all).Count -ne 0) { throw 'Dirty source' }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        node validation/integration/baseline4/matrix-check.cjs inventory evidence/expected-files.txt | Tee-Object evidence/inventory.json
+        if ($LASTEXITCODE -ne 0) { throw 'Inventory failed' }
+        node --test validation/integration/baseline4/matrix-check.test.cjs | Tee-Object evidence/controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'Matrix controls failed' }
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;node=(node --version);npm=(npm.cmd --version)} | ConvertTo-Json | Set-Content evidence/identity.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: ab-identity
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  typecheck:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Install without lifecycle scripts and typecheck
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci --ignore-scripts *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        npm run typecheck *>&1 | Tee-Object evidence/typecheck.log; if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: Validate report checker
+      shell: pwsh
+      run: node --test validation/integration/check-report.test.cjs
+    - name: Validate service reporting
+      shell: pwsh
+      run: node --test validation/integration/services/summarize.test.cjs
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-typecheck
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  database-integrity:
+    needs: [identity, typecheck]
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: SQLite migrations, document series, collections, backup and restore
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $files = @(Get-Content validation/integration/database-suites.txt | Where-Object { $_.Trim() -ne '' })
+        $files += @('tests/persistence/w4LegacyUpgrade.test.ts','tests/persistence/w4LegacyOwnership.test.ts','tests/persistence/w4LegacyRecovery.test.ts','tests/persistence/w4V17Comparison.test.ts','tests/persistence/w4UpgradeBCD.test.ts','tests/persistence/w4UpgradeEF.test.ts','tests/persistence/w4UpgradeG.test.ts','tests/persistence/w4Rollback.test.ts')
+        if ($files.Count -eq 0) { throw 'Empty database suite inventory' }
+        $tracked = @(git ls-files tests); if ($LASTEXITCODE -ne 0) { throw 'Cannot read tracked files' }
+        foreach ($f in $files) { if ($f -cnotin $tracked -or !(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing required suite: $f" } }
+        $files | Set-Content -Encoding utf8 evidence/expected-files.txt
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        $report = Join-Path $PWD 'evidence/database.json'
+        npx --no-install vitest run @files --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/database.log
+        $testExit = $LASTEXITCODE
+        $testExit | Set-Content evidence/database.exit.txt
+        node validation/integration/check-report.cjs evidence/database.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
+        $checkExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 0) { throw 'Database gate failed; inspect raw evidence' }
+        $r = Get-Content -Raw evidence/database.json | ConvertFrom-Json
+        if ($r.numPassedTests -ne 532 -or $r.numFailedTests -ne 0 -or $r.numPendingTests -ne 0 -or $r.numTodoTests -ne 0) { throw 'Database assertion inventory differs from historical proof' }
+        [ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;passed=$r.numPassedTests;scope='synthetic database proof only'} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/database-verdict.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-database
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  p2b1-application-regression:
+    name: Fresh current regression for M5 paired comparison
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Install application test dependencies and run full Vitest
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $head = (git rev-parse HEAD).Trim(); if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Candidate source mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim(); if ($LASTEXITCODE -ne 0) { throw 'Candidate tree unavailable' }
+        [ordered]@{commit=$head; tree=$tree; runId=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; image=$env:ImageVersion; node=(node --version)} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/report-identity.json
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log; if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+        if ((Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APPROVED_LOCK_SHA256) { throw 'Reviewed lock mismatch' }
+        git diff --exit-code -- package.json package-lock.json; if ($LASTEXITCODE -ne 0) { throw 'Dependency inputs changed' }
+        git ls-files tests | Where-Object { $_ -match '\.test\.ts$' } | Set-Content -Encoding utf8 evidence/expected-files.txt
+        $report = Join-Path $PWD 'evidence/full.json'
+        npx --no-install vitest run --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/full.log
+        $testExit = $LASTEXITCODE
+        $testExit | Set-Content evidence/full.exit.txt
+        node validation/integration/check-report.cjs evidence/full.json evidence/expected-files.txt *>&1 | Tee-Object evidence/report-check.log
+        $checkExit = $LASTEXITCODE
+        if ($testExit -ne 0 -or $checkExit -ne 1) { throw 'Unexpected Vitest or strict checker result' }
+        node --test validation/integration/experiment-04d2/check-experiment.test.cjs *>&1 | Tee-Object evidence/experiment-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'Experiment controls failed' }
+        node --test validation/integration/experiment-w4/check.test.cjs *>&1 | Tee-Object evidence/w4-controls.log
+        if ($LASTEXITCODE -ne 0) { throw 'W4 controls failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs');
+        const {evaluate,projection}=require('./validation/integration/experiment-w4/check.cjs');
+        const {summarize}=require('./validation/integration/services/summarize.cjs');
+        const {check}=require('./validation/integration/check-report.cjs');
+        const r=JSON.parse(fs.readFileSync('evidence/full.json','utf8').replace(/^\uFEFF/,''));
+        const inv=fs.readFileSync('evidence/expected-files.txt','utf8').replace(/^\uFEFF/,'');
+        const m=require('./validation/integration/baseline4/service-manifest.json'),old=require('./validation/integration/services/manifest-w4.json');
+        const s=summarize(r,inv,m);
+        a.equal(r.success,true);a.equal(s.files,321);
+        a.deepEqual(s.counts,{passed:4232,failed:0,skipped:7,pending:0,todo:0});
+        const extra=r.testResults.filter(x=>x.name.replaceAll('\\','/').endsWith('/tests/main/trialHeldEntry.test.ts'));
+        a.equal(extra.length,1);
+        a.deepEqual(check(projection(r,extra),'tests/main/trialHeldEntry.test.ts'),{suites:1,tests:2});
+        a.equal(evaluate(projection(r,r.testResults.filter(x=>!extra.includes(x))),old.groups.flatMap(g=>g.files).join('\n'),old).strict,'FAIL-KNOWN-SKIPS');
+        a.throws(()=>check(r,inv),/Non-passing assertions:/);
+        fs.writeFileSync('evidence/current-verdict.json',JSON.stringify({status:'REGRESSION-PASS-STRICT-RED',counts:s.counts,suites:s.files,approval:false},null,2));
+        '@
+        $script | node
+        if ($LASTEXITCODE -ne 0) { throw 'Current candidate verification failed' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: integration-regression
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  pilot-gate:
+    needs: [identity, typecheck, database-integrity, p2b1-application-regression]
+    if: ${{ always() }}
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - name: Record scoped pilot results only
+      shell: pwsh
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $r = ConvertFrom-Json -InputObject $env:RESULTS -AsHashtable
+        $expected = @('identity','typecheck','database-integrity','p2b1-application-regression')
+        $pass = $r.Count -eq $expected.Count
+        foreach ($k in $expected) { if (!$r.ContainsKey($k) -or $r[$k].result -cne 'success') { $pass = $false } }
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        [ordered]@{pilotPass=$pass;scope='C identity/typecheck/database plus 2B1 independent current regression';fullMasterQualified=$false;strictQualification='FAIL-KNOWN-SKIPS';m5EnvironmentParity='NOT_EVALUATED';approval=$false;releaseAuthorized=$false;runtime='NOT RUN';installer='NOT BUILT';commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;jobs=$r} | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 evidence/pilot-verdict.json
+        if (!$pass) { throw 'One or more required pilot jobs did not succeed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b5-r9-pilot-verdict
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
