@@ -1,0 +1,889 @@
+# Compile and offline historical payload reproof; no packaging or runtime.
+name: Baseline4 Windows Hybrid Phase 2C R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-windows-hybrid-phase2c-r1-20261216]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  B4_PARENT: cd307eeb4c94eb584041df0d57202327129fa6e2
+  B4_PARENT_TREE: a2e8a5d9f2873c3d991c103e85a8767ca275cb43
+  HISTORICAL_E2_BUILD: 73c0a8da8d2dd20848c58288640576a25122671c
+  ALZABT_APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+jobs:
+  identity:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify exact prior Windows engine result and experiment admission
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python -B validation/integration/baseline4/hybrid-phase2c-r1/admission.py admission
+        if ($LASTEXITCODE -ne 0) { throw 'Phase 2C admission failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: phase2c-admission
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  application-build:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact candidate and evidence-only delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-windows-hybrid-phase2c-r1-20261216' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'W4 tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-windows-hybrid-phase2c-r1.yml","A`tvalidation/integration/baseline4/hybrid-phase2c-r1/ADMISSION.md","A`tvalidation/integration/baseline4/hybrid-phase2c-r1/admission.py")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $manifest = Get-Content -Raw validation/integration/baseline4/application-build-manifest.json | ConvertFrom-Json
+        foreach ($f in $manifest.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Install locked dependencies for compile
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ((node --version).Trim() -cne 'v22.23.4' -or $LASTEXITCODE -ne 0) { throw 'Node mismatch' }
+        if ((npm.cmd --version).Trim() -cne '10.9.9' -or $LASTEXITCODE -ne 0) { throw 'npm mismatch' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-before.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock check failed' }
+        npm.cmd ci --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed' }
+    - name: Preserve Trial packaging hold and require fresh outputs
+      shell: pwsh
+      run: |
+        node -e "require('node:assert/strict').throws(()=>require('./build/trial.electron-builder.cjs'),/W5 Trial packaging is held/)"
+        if ($LASTEXITCODE -ne 0) { throw 'Trial hold changed' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Fresh output required: $p" } }
+    - name: Full typecheck
+      shell: pwsh
+      run: |
+        npm.cmd run typecheck *>&1 | Tee-Object evidence/typecheck.log
+        if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+    - name: D1 compile Main and Preload with original TypeScript configuration
+      shell: pwsh
+      run: |
+        npm.cmd run build:main *>&1 | Tee-Object evidence/main-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Main compile failed' }
+        $main = 'dist/main/main/main.js'
+        if (!(Test-Path -LiteralPath $main -PathType Leaf) -or (Get-Item -LiteralPath $main).Length -eq 0) { throw 'Main output missing' }
+        if (!(Test-Path -LiteralPath "$main.map" -PathType Leaf)) { throw 'Main source map missing' }
+        node --check $main
+        if ($LASTEXITCODE -ne 0) { throw 'Main syntax check failed' }
+        Get-FileHash -Algorithm SHA256 $main,"$main.map" | ConvertTo-Json | Set-Content -Encoding utf8 evidence/main-entry.json
+    - name: D2 inspect compiled sandboxed Preload entries without executing them
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),crypto=require('node:crypto');
+        const paths=['dist/main/preload/preload.js','dist/main/preload/preload-demo.js'];
+        const results=[];
+        for(const file of paths){
+          const bytes=fs.readFileSync(file),text=bytes.toString('utf8');
+          a(bytes.length>0);a(fs.statSync(file+'.map').size>0);
+          const ast=ts.createSourceFile(file,text,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS);
+          a.equal(ast.parseDiagnostics.length,0);
+          const imports=[];
+          function walk(n){
+            if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&n.expression.text==='require'){
+              a.equal(n.arguments.length,1);a(ts.isStringLiteral(n.arguments[0]),'nonliteral require');
+              imports.push(n.arguments[0].text);
+            }
+            ts.forEachChild(n,walk);
+          }
+          walk(ast);a.deepEqual([...new Set(imports)].sort(),['electron']);
+          a(text.includes('exposeInMainWorld'),'bridge exposure missing');
+          results.push({file,bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),requires:imports,scope:'static emitted JS only'});
+        }
+        console.log(JSON.stringify(results,null,2));
+        '@
+        $script | node | Tee-Object evidence/preload-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Preload static inspection failed' }
+        foreach ($file in @('dist/main/preload/preload.js','dist/main/preload/preload-demo.js')) {
+          node --check $file
+          if ($LASTEXITCODE -ne 0) { throw "Preload syntax failed: $file" }
+        }
+    - name: D3 Renderer build and static local asset verification
+      shell: pwsh
+      run: |
+        npm.cmd run build:renderer *>&1 | Tee-Object evidence/renderer-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+        const html=fs.readFileSync('dist/renderer/index.html','utf8');
+        a(html.includes('Content-Security-Policy'));a(html.includes("connect-src 'none'"));
+        const refs=[...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+        a(refs.some(r=>r.endsWith('.js')));a(refs.some(r=>r.endsWith('.css')));
+        for(const r of refs){
+          a(/^\.\/assets\/[A-Za-z0-9._-]+$/.test(r),'unexpected renderer URL '+r);
+          a(fs.statSync(path.join('dist/renderer',r)).size>0);
+        }
+        console.log(JSON.stringify({html:'dist/renderer/index.html',localAssets:refs,cspPresent:true,scope:'static build; no rendered UI claim'},null,2));
+        '@
+        $script | node | Tee-Object evidence/renderer-inspection.json
+        if ($LASTEXITCODE -ne 0) { throw 'Renderer asset verification failed' }
+    - name: D4 build identity and complete output manifest
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $env:ALZABT_BUILD_SHA = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $env:ALZABT_BUILD_SHA -cne $env:GITHUB_SHA) { throw 'Build identity mismatch' }
+        npm.cmd run build:info *>&1 | Tee-Object evidence/build-info.log
+        if ($LASTEXITCODE -ne 0) { throw 'Build info failed' }
+        $script = @'
+        const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+        const info=JSON.parse(fs.readFileSync('dist/build-info.json','utf8'));
+        a.equal(info.version,require('./package.json').version);
+        a.equal(info.build,process.env.GITHUB_SHA.slice(0,7));
+        a(Number.isFinite(Date.parse(info.builtAt)));
+        const entries=[];
+        function walk(dir){
+          for(const name of fs.readdirSync(dir).sort()){
+            const p=path.join(dir,name),s=fs.lstatSync(p);
+            a(!s.isSymbolicLink(),'linked output');
+            if(s.isDirectory())walk(p);
+            else{a(s.isFile()&&s.size>0,'invalid output '+p);entries.push({path:p.split(path.sep).join('/'),size:s.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')});}
+          }
+        }
+        walk('dist');
+        a(entries.some(x=>x.path==='dist/main/main/trialHeldEntry.js'));
+        a(entries.some(x=>x.path==='dist/main/main/trialHeldEntry.js.map'));
+        a(entries.some(x=>x.path==='dist/main/main/main.js'));
+        a(entries.some(x=>x.path==='dist/main/preload/preload.js'));
+        a(entries.some(x=>x.path==='dist/renderer/index.html'));
+        a(!entries.some(x=>/\.(exe|dll|node|msi)$/i.test(x.path)),'unexpected binary output');
+        const manifest={scope:'compile-only; not a packaged application',commit:process.env.GITHUB_SHA,candidateParent:process.env.B4_PARENT,buildInfo:info,files:entries};
+        fs.writeFileSync('evidence/build-manifest.json',JSON.stringify(manifest,null,2)+'\n');
+        console.log(JSON.stringify({commit:manifest.commit,candidateParent:manifest.candidateParent,buildInfo:info,files:entries.length,bytes:entries.reduce((sum,x)=>sum+x.size,0)}));
+        '@
+        $script | node | Tee-Object evidence/build-summary.json
+        if ($LASTEXITCODE -ne 0) { throw 'Build manifest failed' }
+        if (Test-Path -LiteralPath release) { throw 'Unexpected packaging output' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-final.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock changed during build' }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-build-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: b4-build-compiled-dist-not-installer
+        path: dist/
+        if-no-files-found: error
+        retention-days: 90
+  build-history:
+    needs: identity
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify preceding and historical archive hashes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg=Get-Content -Raw validation/integration/baseline4/application-build-register.json | ConvertFrom-Json
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api='https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $records=@()
+        foreach ($source in (@($cfg.previousToolchain)+@($cfg.historicalBuild))) {
+          $run=Invoke-RestMethod -Uri "$api/actions/runs/$($source.run)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $source.commit) { throw 'Run mismatch' }
+          foreach ($a in $source.artifacts) {
+            $meta=Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+            if ($meta.expired -ne $false -or $meta.name -cne $a.name -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$source.run -or $meta.workflow_run.head_sha -cne $source.commit) { throw 'Metadata mismatch' }
+            $zip=Join-Path $env:RUNNER_TEMP "$($a.id).zip"
+            Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $a.sha256) { throw 'Archive mismatch' }
+            $records+=@{id=$a.id;name=$a.name;sha256=$a.sha256;run=$source.run;commit=$source.commit;reexecuted=$false}
+            if ($a.id -eq 16901125476) {
+              $out=Join-Path $env:RUNNER_TEMP 'b4-historical-c5-build-evidence'
+              Expand-Archive -LiteralPath $zip -DestinationPath $out
+              Copy-Item -LiteralPath (Join-Path $out 'build-manifest.json') -Destination evidence/c5-build-manifest.json
+              $old=Get-Content -Raw evidence/c5-build-manifest.json | ConvertFrom-Json
+              if ($old.commit -cne 'c3eefa2c80d8c22364af7343dde629327beb4844' -or @($old.files).Count -ne 329) { throw 'Historical C5 manifest mismatch' }
+            }
+            Remove-Item -LiteralPath $zip
+          }
+        }
+        if ($records.Count -ne 10) { throw 'Archive inventory mismatch' }
+        $records | ConvertTo-Json -Depth 5 | Set-Content evidence/historical.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-build-historical
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  build-gate:
+    name: Application build cumulative evidence gate (not acceptance)
+    needs: [application-build, build-history]
+    if: ${{ always() }}
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.application-build.result == 'success' && needs.build-history.result == 'success' }}
+      with:
+        pattern: b4-build-*
+        path: reports
+        merge-multiple: false
+    - name: Verify compiled artifact bytes and distinguish historical differences
+      shell: pwsh
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        @'
+        import json,os,pathlib,hashlib
+        jobs={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in jobs.values())
+        obs={}
+        if ok:
+          base=pathlib.Path('reports/b4-build-evidence')
+          hist=pathlib.Path('reports/b4-build-historical')
+          dist=pathlib.Path('reports/b4-build-compiled-dist-not-installer')
+          def read(p): return json.loads(p.read_text(encoding='utf-8-sig'))
+          ident=read(base/'identity.json')
+          assert ident['commit']==os.environ['GITHUB_SHA'] and ident['runId']==os.environ['GITHUB_RUN_ID'] and ident['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+          assert ident['parent']==os.environ['B4_PARENT'] and ident['parentTree']==os.environ['B4_PARENT_TREE'] and ident['lockSha256']=='03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+          m=read(base/'build-manifest.json')
+          assert m['commit']==ident['commit'] and m['candidateParent']==ident['parent']
+          assert m['buildInfo']['build']==ident['commit'][:7]
+          files={f['path']:f for f in m['files']}
+          assert len(files)==len(m['files'])
+          actual={'dist/'+p.relative_to(dist).as_posix():p for p in dist.rglob('*') if p.is_file()}
+          assert set(actual)==set(files)
+          for n,p in actual.items():
+            assert not p.is_symlink() and p.stat().st_size==files[n]['size']
+            assert hashlib.sha256(p.read_bytes()).hexdigest()==files[n]['sha256'],n
+          assert {'dist/main/main/main.js','dist/main/main/trialHeldEntry.js','dist/main/main/trialHeldEntry.js.map','dist/main/preload/preload.js','dist/main/preload/preload-demo.js','dist/renderer/index.html','dist/build-info.json'} <= set(files)
+          assert not any(pathlib.PurePosixPath(n).suffix.lower() in ['.exe','.dll','.node','.msi'] for n in files)
+          assert read(actual['dist/build-info.json'])==m['buildInfo']
+          pre=read(base/'preload-inspection.json')
+          assert len(pre)==2 and all(set(x['requires'])=={'electron'} for x in pre)
+          assert all(x['sha256']==files[x['file']]['sha256'] for x in pre)
+          renderer=read(base/'renderer-inspection.json')
+          assert renderer['cspPresent'] is True and all('dist/renderer/'+x.removeprefix('./') in files for x in renderer['localAssets'])
+          old=read(hist/'c5-build-manifest.json')
+          oldfiles={x['path']:x for x in old['files']}
+          assert old['commit']=='c3eefa2c80d8c22364af7343dde629327beb4844' and len(oldfiles)==329
+          same=sorted(n for n in files.keys()&oldfiles.keys() if files[n]['sha256']==oldfiles[n]['sha256'])
+          changed=sorted(n for n in files.keys()&oldfiles.keys() if files[n]['sha256']!=oldfiles[n]['sha256'])
+          archives=read(hist/'historical.json')
+          assert len(archives)==10 and all(x['reexecuted'] is False for x in archives)
+          obs={'compiledFiles':len(files),'compiledBytes':sum(x['size'] for x in files.values()),'artifactByteParity':True,'preloadEntries':len(pre),'rendererAssets':renderer['localAssets'],'historicalC5Files':len(oldfiles),'historicalSameBytes':len(same),'historicalChangedBytes':changed,'historicalAddedPaths':sorted(files.keys()-oldfiles.keys()),'historicalRemovedPaths':sorted(oldfiles.keys()-files.keys()),'archives':len(archives),'scope':'compile only; historical comparisons are observations, not reproducibility admission'}
+        report={'collectionPass':ok,'jobs':jobs,'observations':obs,'approval':False,'knownApplicationSkips':7,'expectedAuditRefusals':4,'runtime':'NOT RUN','installer':'NOT BUILT','pending':['Payload integrity','Unified evidence matrix','E5/F/G/H']}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        raise SystemExit(0 if ok else 1)
+        '@ | python -B -
+        if ($LASTEXITCODE -ne 0) { throw 'Evidence gate failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-build-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  actual-payload-verification:
+    needs: build-gate
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Bind exact current compile parent and offline evidence delta
+      shell: pwsh
+      env:
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence -ErrorAction Stop | Out-Null
+        if ($env:GITHUB_REPOSITORY -cne 'salmanhoussam/alzabt-pos' -or $env:GITHUB_REF -cne 'refs/heads/experiment/baseline4-windows-hybrid-phase2c-r1-20261216' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Wrong run scope' }
+        $head = (git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:WORKFLOW_SHA) { throw 'Wrong source identity' }
+        $parent = (git rev-parse 'HEAD^').Trim()
+        if ($LASTEXITCODE -ne 0 -or $parent -cne $env:B4_PARENT) { throw 'Wrong parent' }
+        $parents = (git rev-list --parents -n 1 HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $parents -cne "$head $parent") { throw 'Expected one parent' }
+        $baseTree = (git rev-parse "$parent^{tree}").Trim()
+        if ($LASTEXITCODE -ne 0 -or $baseTree -cne $env:B4_PARENT_TREE) { throw 'Evidence parent tree mismatch' }
+        $delta = @(git diff --name-status $parent HEAD)
+        $expected = @("A`t.github/workflows/baseline4-windows-hybrid-phase2c-r1.yml","A`tvalidation/integration/baseline4/hybrid-phase2c-r1/ADMISSION.md","A`tvalidation/integration/baseline4/hybrid-phase2c-r1/admission.py")
+        if ($LASTEXITCODE -ne 0 -or ($delta -join "`n") -cne ($expected -join "`n")) { throw 'Unexpected source delta' }
+        $cfg=Get-Content -Raw validation/integration/baseline4/payload-integrity-manifest.json | ConvertFrom-Json
+        foreach ($f in $cfg.inputs) {
+          if ((git rev-parse "HEAD:$($f.path)").Trim() -cne $f.blob -or $LASTEXITCODE -ne 0) { throw "Input blob drift: $($f.path)" }
+        }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+        $lock = (Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($lock -cne $env:ALZABT_APPROVED_LOCK_SHA256) { throw 'Lock mismatch' }
+        $tree = (git rev-parse 'HEAD^{tree}').Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Tree unavailable' }
+        [ordered]@{commit=$head;tree=$tree;parent=$parent;parentTree=$baseTree;lockSha256=$lock;runId=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;image=$env:ImageVersion;runner=$env:RUNNER_ENVIRONMENT;arch=$env:RUNNER_ARCH} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/identity.json
+        $delta | Set-Content -Encoding utf8 evidence/delta.txt
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22.23.4'
+    - name: Verify original artifact identities and every actual payload byte
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $r = Get-Content -Raw validation/integration/baseline4/payload-integrity-manifest.json | ConvertFrom-Json
+        if ($r.parent -cne 'd7d65cb87f16bc263483c322bbd3f00fd779f696' -or $r.parentTree -cne 'b2e7b83e0aaf8fa0f95b6d04b86c276fcf1a98c0') { throw 'Historical register mismatch' }
+        $root = Join-Path $env:RUNNER_TEMP 'w5-actual-payload-verification'
+        New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+        $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api = 'https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $receipts = @()
+        foreach ($a in $r.artifacts) {
+          $run = Invoke-RestMethod -Uri "$api/actions/runs/$($a.run)" -Headers $headers
+          $meta = Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $a.commit -or $meta.expired -ne $false -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$a.run -or $meta.workflow_run.head_sha -cne $a.commit) { throw "Artifact identity mismatch: $($a.role)" }
+          $zip = Join-Path $root "$($a.role).zip"
+          Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -cne $a.sha256) { throw "Artifact digest mismatch: $($a.role)" }
+          $receipts += [ordered]@{role=$a.role;id=$a.id;sha256=$hash}
+        }
+        $receipts | ConvertTo-Json | Set-Content -Encoding utf8 evidence/artifact-receipts.json
+        function Read-ZipJson($archive,[string]$name) {
+          $matches = @($archive.Entries | Where-Object { $_.FullName -ceq $name })
+          if ($matches.Count -ne 1 -or $matches[0].Length -gt 16MB) { throw "Invalid metadata: $name" }
+          $reader = [IO.StreamReader]::new($matches[0].Open())
+          try { return ($reader.ReadToEnd() | ConvertFrom-Json -AsHashtable) } finally { $reader.Dispose() }
+        }
+        $ev = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'e2-evidence.zip'))
+        try {
+          $m = Read-ZipJson $ev 'unpacked-manifest.json'
+          $v = Read-ZipJson $ev 'unpacked-verdict.json'
+          $src = Read-ZipJson $ev 'source-build-manifest.json'
+          if ($v.commit -cne $env:HISTORICAL_E2_BUILD -or $v.source -cne $r.source -or $v.files -ne 140 -or $v.bytes -ne 476166469 -or $v.asarSha256 -cne $r.expected.asarSha256 -or $v.runtime -cne 'NOT RUN' -or $v.installer -ne $false -or $v.approval -ne $false -or $src.commit -cne $r.source -or $src.files.Count -ne 329) { throw 'E2 verdict mismatch' }
+        } finally { $ev.Dispose() }
+        $m | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/reference-unpacked-manifest.json
+        $src | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/reference-compiled-manifest.json
+        $input = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'e2-inputs.zip'))
+        try { $electron = Read-ZipJson $input 'electron-file-manifest.json' } finally { $input.Dispose() }
+        $electron | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/reference-electron-manifest.json
+        $dep = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'e3e4-inputs.zip'))
+        try { $assets = Read-ZipJson $dep 'native-ocr-wasm-inputs.json'; $dv = Read-ZipJson $dep 'dependency-input-verdict.json'; if ($dv.packages -ne 22 -or $dv.windowsNativeMatchesEarlierNodeLoad -ne $true) { throw 'Dependency evidence mismatch' } } finally { $dep.Dispose() }
+        $assets | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 evidence/reference-assets.json
+        $payload = Join-Path $root 'payload'
+        New-Item -ItemType Directory -Path $payload -ErrorAction Stop | Out-Null
+        $z = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'e2-payload.zip'))
+        try {
+          $expected = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+          foreach ($f in @($m.entries | Where-Object kind -eq 'file')) { $expected.Add($f.path,$f) }
+          if ($expected.Count -ne 140) { throw 'Reference file count mismatch' }
+          $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          $count = 0; $sum = 0L
+          foreach ($entry in $z.Entries) {
+            $name = $entry.FullName
+            $trimmed = $name.TrimEnd('/')
+            if (!$trimmed -or $trimmed -match '[\\:\x00-\x1f]' -or $trimmed.StartsWith('/') -or @($trimmed.Split('/') | Where-Object { !$_ -or $_ -eq '.' -or $_ -eq '..' -or $_.EndsWith('.') -or $_.EndsWith(' ') }).Count -ne 0 -or !$seen.Add($trimmed)) { throw "Unsafe or duplicate member: $name" }
+            if ($name.EndsWith('/')) { if ($entry.Length -ne 0 -or @($m.entries | Where-Object { $_.kind -eq 'directory' -and $_.path -ceq $trimmed }).Count -ne 1) { throw 'Unexpected directory' }; continue }
+            if (!$expected.ContainsKey($name) -or $entry.Length -ne $expected[$name].bytes) { throw "Member mismatch: $name" }
+            $target = Join-Path $payload $name
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+            $ins = $entry.Open(); $outs = [IO.File]::Open($target,[IO.FileMode]::CreateNew)
+            try { $ins.CopyTo($outs) } finally { $outs.Dispose(); $ins.Dispose() }
+            if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected[$name].sha256) { throw "Payload digest mismatch: $name" }
+            $count++; $sum += $entry.Length
+          }
+          if ($count -ne 140 -or $sum -ne 476166469) { throw 'Payload inventory mismatch' }
+        } finally { $z.Dispose() }
+        "W5_PAYLOAD_ROOT=$payload" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        [ordered]@{files=$count;bytes=$sum;verified=$true;executed=$false} | ConvertTo-Json | Tee-Object evidence/outer-payload-verdict.json
+    - name: Prepare exact upstream Electron and locked offline verification helpers
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $root = Split-Path -Parent $env:W5_PAYLOAD_ROOT
+        $zip = Join-Path $root 'electron-original.zip'
+        Invoke-WebRequest -Uri 'https://github.com/electron/electron/releases/download/v44.10.0/electron-v44.10.0-win32-x64.zip' -OutFile $zip -MaximumRedirection 5
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne '64c2d874fea1bd4c8d2e1f2df3a547497044159a6b853dee7fcdff357ff0e3cd') { throw 'Original Electron hash mismatch' }
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+          $entries = @($archive.Entries | Where-Object FullName -CEQ 'electron.exe')
+          if ($entries.Count -ne 1 -or $entries[0].Length -ne 245775872) { throw 'Original executable identity mismatch' }
+          $original = Join-Path $root 'electron-original.exe'
+          $ins = $entries[0].Open(); $outs = [IO.File]::Open($original,[IO.FileMode]::CreateNew)
+          try { $ins.CopyTo($outs) } finally { $outs.Dispose(); $ins.Dispose() }
+        } finally { $archive.Dispose() }
+        if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant() -cne '4d313d128cb9d2412dc17a7beefb1d79269825e3a3ffa0af611c203c836a1ab6') { throw 'Original executable hash mismatch' }
+        "W5_ORIGINAL_EXE=$original" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        npm.cmd ci --ignore-scripts --no-audit --no-fund *>&1 | Tee-Object evidence/npm-ci.log
+        if ($LASTEXITCODE -ne 0) { throw 'Verification helper install failed' }
+        node scripts/stage-b-lock-admission.cjs | Tee-Object evidence/lock-after.json
+        if ($LASTEXITCODE -ne 0) { throw 'Lock drift' }
+        foreach ($f in @('out/electron/ElectronFramework.js','out/electron/electronWin.js','out/asar/integrity.js','out/platformPackager.js','out/node-module-collector/hoist.js','out/node-module-collector/nodeModulesCollector.js')) {
+          $source = Join-Path 'node_modules/app-builder-lib' $f
+          if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing helper source $f" }
+          Copy-Item -LiteralPath $source -Destination (Join-Path 'evidence' ('builder-'+[IO.Path]::GetFileName($f)))
+        }
+        if ((Get-Content -Raw node_modules/app-builder-lib/package.json | ConvertFrom-Json).version -cne '26.15.3') { throw 'Wrong builder helper version' }
+    - name: Inspect actual ASAR, dependencies and runtime inputs without execution
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $script = @'
+        import a from 'node:assert/strict';
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import crypto from 'node:crypto';
+        import {createRequire} from 'node:module';
+        import {execFileSync} from 'node:child_process';
+        const readJson=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
+        const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+        const root=process.env.W5_PAYLOAD_ROOT;
+        const r=readJson('validation/integration/baseline4/payload-integrity-manifest.json');
+        const manifest=readJson('evidence/reference-unpacked-manifest.json');
+        const compiled=readJson('evidence/reference-compiled-manifest.json').files;
+        const electron=readJson('evidence/reference-electron-manifest.json');
+        const assets=readJson('evidence/reference-assets.json');
+        const outer=new Map(manifest.entries.filter(x=>x.kind==='file').map(x=>[x.path,x]));
+        const archive=fs.readFileSync(path.join(root,'resources/app.asar'));
+        a.equal(hash(archive),r.expected.asarSha256);
+        // ASAR Chromium pickle: size pickle (8 bytes), header pickle, then file content.
+        a.equal(archive.readUInt32LE(0),4,'ASAR size pickle');
+        const headerSize=archive.readUInt32LE(4);
+        a(headerSize>=8&&headerSize<=16*1024*1024&&8+headerSize<=archive.length,'header bounds');
+        const headerPayload=archive.readUInt32LE(8),jsonSize=archive.readUInt32LE(12);
+        a.equal(headerPayload+4,headerSize,'header payload length');
+        a(jsonSize>0&&jsonSize<=headerSize-8,'header JSON length');
+        const header=JSON.parse(archive.subarray(16,16+jsonSize).toString('utf8'));
+        a(header.files&&typeof header.files==='object'&&!Array.isArray(header.files));
+        const start=8+headerSize,records=[],seen=new Set(),intervals=[];
+        const byPath=new Map();
+        function walk(files,prefix=''){
+          for(const [name,v] of Object.entries(files)){
+            a(name&&name!=='.'&&name!=='..'&&!/[\\/: \x00-\x1f]/.test(name.slice(-1))&&!/[\\/:\x00-\x1f]/.test(name),'unsafe ASAR member '+name);
+            const p=prefix+name;
+            a(!seen.has(p.toLowerCase()),'case collision '+p);seen.add(p.toLowerCase());
+            a(v&&typeof v==='object'&&!('link' in v),'unsupported ASAR link '+p);
+            if('files' in v){a(v.files&&typeof v.files==='object'&&!Array.isArray(v.files));walk(v.files,p+'/');continue;}
+            a(Number.isSafeInteger(v.size)&&v.size>=0,'bad size '+p);
+            let b,storage;
+            if(v.unpacked===true){
+              const n='resources/app.asar.unpacked/'+p,expected=outer.get(n);
+              a(expected&&expected.bytes===v.size,'unpacked entry missing '+p);
+              b=fs.readFileSync(path.join(root,...n.split('/')));storage='unpacked';
+              a.equal(hash(b),expected.sha256,p);
+            }else{
+              a(typeof v.offset==='string'&&/^\d+$/.test(v.offset),'bad offset '+p);
+              const off=Number(v.offset);
+              a(Number.isSafeInteger(off)&&off>=0&&off+v.size<=archive.length-start,'out of bounds '+p);
+              b=archive.subarray(start+off,start+off+v.size);storage='packed';
+              if(v.size)intervals.push([off,off+v.size,p]);
+            }
+            a.equal(b.length,v.size);
+            const h=hash(b);
+            if(v.integrity){
+              a.equal(v.integrity.algorithm,'SHA256',p);
+              a.equal(v.integrity.hash,h,p+' embedded integrity');
+              a(Number.isSafeInteger(v.integrity.blockSize)&&v.integrity.blockSize>0);
+              const blocks=[];for(let j=0;j<b.length;j+=v.integrity.blockSize)blocks.push(hash(b.subarray(j,j+v.integrity.blockSize)));
+              if(!b.length&&v.integrity.blocks.length===1)blocks.push(hash(b));
+              a.deepEqual(blocks,v.integrity.blocks,p+' block integrity');
+            }
+            const item={path:p,bytes:b.length,sha256:h,storage};records.push(item);byPath.set(p,item);
+          }
+        }
+        walk(header.files);
+        intervals.sort((x,y)=>x[0]-y[0]);let cursor=0;
+        for(const [lo,hi,p] of intervals){a.equal(lo,cursor,'ASAR overlap or gap '+p);cursor=hi;}
+        a.equal(cursor,archive.length-start,'unreferenced ASAR bytes');
+        for(const n of outer.keys())if(n.startsWith('resources/app.asar.unpacked/'))a(byPath.get(n.slice('resources/app.asar.unpacked/'.length))?.storage==='unpacked','unreferenced unpacked file '+n);
+        fs.writeFileSync('evidence/actual-asar-file-manifest.json',JSON.stringify(records,null,2)+'\n');
+        function bytesFor(p){
+          let v=header;for(const part of p.split('/'))v=v.files[part];
+          a(v&&!v.files&&!v.link);
+          return v.unpacked?fs.readFileSync(path.join(root,'resources','app.asar.unpacked',...p.split('/'))):archive.subarray(start+Number(v.offset),start+Number(v.offset)+v.size);
+        }
+        const pkg=JSON.parse(bytesFor('package.json'));
+        const source=readJson('package.json');
+        a.equal(pkg.name,source.name);a.equal(pkg.version,source.version);a.equal(pkg.main,source.main);
+        a(!pkg.alzabtFlavor||pkg.alzabtFlavor==='standard','unexpected flavor');
+        a(byPath.get(pkg.main)?.storage==='packed','missing packed Standard entry');
+        const patterns=source.build.files.filter(x=>x.startsWith('!')).map(x=>x.slice(1));
+        a(patterns.every(x=>x.endsWith('.*')));
+        const exclude=p=>patterns.some(x=>p.startsWith(x.slice(0,-1)));
+        const expected=compiled.filter(x=>!exclude(x.path)),excluded=compiled.filter(x=>exclude(x.path));
+        a.equal(expected.length,281);a.equal(excluded.length,48);
+        const findings=[];
+        for(const f of expected){const x=byPath.get(f.path);if(!x||x.sha256!==f.sha256||x.bytes!==f.size)findings.push({kind:'compiled-missing-or-changed',path:f.path,expected:f.sha256,actual:x?.sha256??null});}
+        for(const f of excluded)if(byPath.has(f.path))findings.push({kind:'excluded-demo-present',path:f.path});
+        const expectedPaths=new Set(expected.map(x=>x.path));
+        for(const x of records.filter(x=>x.path.startsWith('dist/')))if(!expectedPaths.has(x.path))findings.push({kind:'unexpected-dist-file',path:x.path});
+        const dep=readJson('validation/integration/w5-e3-e4/dependency-input-register.json');
+        const expectedPackages=new Map(dep.packages.map(x=>[x.key,x.version]));
+        const actualPackages=[];
+        for(const x of records.filter(x=>/^node_modules\/(?:@[^/]+\/)?[^/]+(?:\/node_modules\/(?:@[^/]+\/)?[^/]+)*\/package\.json$/.test(x.path))){
+          const p=x.path.slice(0,-'/package.json'.length),v=JSON.parse(bytesFor(x.path));actualPackages.push({path:p,name:v.name,version:v.version});
+          if(expectedPackages.get(p)!==v.version && !(p==='node_modules/type-fest'&&v.name==='type-fest'&&v.version==='5.10.0'&&expectedPackages.get('node_modules/zxing-wasm/node_modules/type-fest')===v.version))findings.push({kind:'unexpected-dependency-or-version',path:p,actual:v.version});
+        }
+        const actualSet=new Set(actualPackages.map(x=>x.path));
+        const missingDeclared=[...expectedPackages].filter(([p])=>!actualSet.has(p)).map(([path,version])=>({path,version}));
+        // Prove the one observed relocation, not a blanket allowance for dependency drift.
+        a.deepEqual(missingDeclared,[{path:'node_modules/zxing-wasm/node_modules/type-fest',version:'5.10.0'}]);
+        a.equal(actualPackages.length,22);
+        a(actualSet.has('node_modules/type-fest')&&!actualSet.has('node_modules/zxing-wasm/node_modules/type-fest'));
+        const lockedType=dep.packages.find(x=>x.key==='node_modules/zxing-wasm/node_modules/type-fest');
+        const tfUrl=new URL(lockedType.resolved);a.equal(tfUrl.origin,'https://registry.npmjs.org');
+        const tfResponse=await fetch(tfUrl,{redirect:'error',signal:AbortSignal.timeout(90000)});a.equal(tfResponse.status,200);
+        const tfBytes=Buffer.from(await tfResponse.arrayBuffer());a(tfBytes.length<16*1024*1024);
+        a.equal('sha512-'+crypto.createHash('sha512').update(tfBytes).digest('base64'),lockedType.integrity);
+        const tfArchive=path.join(path.dirname(root),'type-fest-locked.tgz');fs.writeFileSync(tfArchive,tfBytes,{flag:'wx'});
+        const tfMembers=execFileSync('tar.exe',['-tf',tfArchive],{encoding:'utf8'}).split(/\r?\n/);
+        const typeEvidence=[];
+        for(const item of records.filter(x=>x.path.startsWith('node_modules/type-fest/'))){
+          const member='package/'+item.path.slice('node_modules/type-fest/'.length);
+          a.equal(tfMembers.filter(x=>x===member).length,1,'type-fest member not in locked archive');
+          const expected=execFileSync('tar.exe',['-xOf',tfArchive,member],{maxBuffer:16*1024*1024});
+          const actual=bytesFor(item.path);
+          if(member==='package/package.json'){
+            const before=JSON.parse(expected),after=JSON.parse(actual);
+            a.equal(before.name,after.name);a.equal(before.version,after.version);
+            // Preserve differences as evidence, allowing only build-tool removal of development metadata.
+            const removed=Object.keys(before).filter(k=>!(k in after));
+            const added=Object.keys(after).filter(k=>!(k in before));
+            const changed=Object.keys(after).filter(k=>k in before&&JSON.stringify(before[k])!==JSON.stringify(after[k]));
+            typeEvidence.push({member,sourceSha256:hash(expected),actualSha256:hash(actual),removed,added,changed});
+            fs.writeFileSync('evidence/type-fest-metadata-comparison.json',JSON.stringify({before,after,removed,added,changed},null,2));
+            a.deepEqual(added,[]);a.deepEqual(changed,[]);a(removed.every(k=>['devDependencies','scripts','eslintConfig','keywords','files','engines','funding','repository','bugs','homepage','author','contributors','publishConfig'].includes(k)),'unexpected metadata removal');
+          }else{
+            a.equal(hash(expected),item.sha256,item.path+' exact locked source bytes');
+            typeEvidence.push({member,sourceSha256:hash(expected),actualSha256:hash(actual)});
+          }
+        }
+        a(typeEvidence.some(x=>x.member==='package/package.json'));
+        fs.writeFileSync('evidence/type-fest-relocation.json',JSON.stringify({from:lockedType.key,to:'node_modules/type-fest',version:lockedType.version,archiveSha256:hash(tfBytes),files:typeEvidence},null,2));
+
+        const assetMap=new Map(assets.map(x=>[x.package+'/'+x.member.replace(/^package\//,''),x]));
+        const actualAssets=[];
+        for(const x of records.filter(x=>/\.(?:node|wasm|traineddata(?:\.gz)?)$/i.test(x.path))){
+          const e=assetMap.get(x.path);
+          actualAssets.push({...x,sourceMatch:!!e&&e.sha256===x.sha256&&e.bytes===x.bytes});
+          if(!e||e.sha256!==x.sha256||e.bytes!==x.bytes)findings.push({kind:'asset-not-matched-to-input',path:x.path});
+        }
+        const missingAssets=[...assetMap.keys()].filter(p=>!byPath.has(p));
+        a.deepEqual(missingAssets,[],'missing locked assets');
+        const win=actualAssets.find(x=>x.path==='node_modules/better-sqlite3/prebuilds/win32-x64.node');
+        a(win&&win.sourceMatch&&win.storage==='unpacked','Windows native input mismatch');
+        a.equal(win.sha256,'e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a');
+        const pe=bytesFor(win.path);a.equal(pe.readUInt16LE(pe.readUInt32LE(60)+4),0x8664);
+        const runtimeComparisons=[];
+        const req=createRequire(path.join(process.cwd(),'package.json'));
+        const {computeData}=req('app-builder-lib/out/asar/integrity.js');
+        const {addWinAsarIntegrity}=req('app-builder-lib/out/electron/electronWin.js');
+        const resources=path.join(root,'resources');
+        const integrity=await computeData({resourcesPath:resources,resourcesRelativePath:'resources',resourcesDestinationPath:resources,resourcesFinalPath:resources,extraResourceMatchers:[]});
+        const keys=Object.keys(integrity);
+        fs.writeFileSync('evidence/builder-asar-integrity.json',JSON.stringify(integrity,null,2)+'\n');
+        // The locked custom electronDist ZIP intentionally preserves upstream default_app.asar.
+        const normalizedKeys=keys.map(k=>k.replace(/\\/g,'/'));
+        a.deepEqual(normalizedKeys.slice().sort(),['resources/app.asar','resources/default_app.asar'],'exact two expected resource archives');
+        const defaults=fs.readFileSync(path.join(resources,'default_app.asar'));
+        const originalDefault=electron.filter(x=>x.path==='resources/default_app.asar');
+        a.equal(originalDefault.length,1);
+        a.equal(defaults.length,110862);
+        a.equal(hash(defaults),'0eb2491b0a9ac94790389d39c09dd5005c6c1f0665842943829bbd0193f6cc4f');
+        a.equal(hash(defaults),originalDefault[0].sha256,'retained default ASAR must equal verified upstream input');
+        a.equal(defaults.length,originalDefault[0].bytes);
+        const archiveProof=[];
+        for(const [i,key] of keys.entries()){
+          const name=normalizedKeys[i],b=name==='resources/app.asar'?archive:defaults;
+          a(b.length>=16);
+          a.equal(b.readUInt32LE(0),4,name+' size pickle');
+          const hs=b.readUInt32LE(4),hp=b.readUInt32LE(8),js=b.readUInt32LE(12);
+          a(hs>=8&&hs<=16*1024*1024&&8+hs<=b.length&&hp+4===hs&&js>0&&js<=hs-8,name+' header bounds');
+          const headerBytes=b.subarray(16,16+js);
+          const parsed=JSON.parse(headerBytes.toString('utf8'));
+          a(parsed.files&&typeof parsed.files==='object'&&!Array.isArray(parsed.files),name+' header structure');
+          const digest=hash(headerBytes);
+          a.equal(integrity[key].algorithm,'SHA256',name);
+          a.equal(integrity[key].hash,digest,name+' independent header digest');
+          archiveProof.push({path:name,bytes:b.length,archiveSha256:hash(b),headerSha256:digest,builderHeaderSha256:integrity[key].hash,source:name==='resources/app.asar'?'verified E2 output':'byte-identical upstream Electron input'});
+        }
+        fs.writeFileSync('evidence/asar-integrity-input-proof.json',JSON.stringify(archiveProof,null,2)+'\n');
+        const original=process.env.W5_ORIGINAL_EXE,replay=path.join(path.dirname(root),'electron-integrity-replay.exe');
+        fs.copyFileSync(original,replay,fs.constants.COPYFILE_EXCL);
+        await addWinAsarIntegrity(replay,integrity);
+        const replayHash=hash(fs.readFileSync(replay));
+        const actualExe=outer.get('Alzabt POS.exe');
+        const exeProof={sourceSha256:hash(fs.readFileSync(original)),replaySha256:replayHash,actualSha256:actualExe.sha256,replayBytes:fs.statSync(replay).size,actualBytes:actualExe.bytes,integrity,exactMatch:replayHash===actualExe.sha256&&fs.statSync(replay).size===actualExe.bytes,executed:false};
+        fs.writeFileSync('evidence/executable-transformation-proof.json',JSON.stringify(exeProof,null,2));
+        a(exeProof.exactMatch,'ASAR integrity replay does not reproduce executable byte-for-byte');
+        for(const f of electron){
+          const target=f.path==='electron.exe'?'Alzabt POS.exe':f.path==='LICENSE'?'LICENSE.electron.txt':f.path;
+          const x=outer.get(target);const same=f.path==='electron.exe'?exeProof.exactMatch:!!x&&x.sha256===f.sha256&&x.bytes===f.bytes;
+          runtimeComparisons.push({source:f.path,target,match:same,transformation:f.path==='electron.exe'?'exact integrity replay':f.path==='LICENSE'?'rename only':'none'});
+          if(!same)findings.push({kind:'electron-distribution-difference',path:target});
+        }
+        const nonTargetNative=actualAssets.filter(x=>x.path.endsWith('.node')&&x.path!==win.path).map(x=>x.path);
+        const summary={status:findings.length?'PAYLOAD-DIFFERENCES-REQUIRE-REVIEW':'ACTUAL-PAYLOAD-BYTE-MATCH / NOT-APPROVED',outerFiles:outer.size,asarFiles:records.length,packed:records.filter(x=>x.storage==='packed').length,unpacked:records.filter(x=>x.storage==='unpacked').length,compiledExpected:expected.length,compiledMatched:expected.length-findings.filter(x=>x.kind==='compiled-missing-or-changed').length,excludedExpected:excluded.length,excludedPresent:findings.filter(x=>x.kind==='excluded-demo-present').length,actualPackages,missingDeclared,actualAssets,missingAssets,nonTargetNative,runtimeComparisons,findings,runtime:'NOT RUN',approval:false};
+        fs.writeFileSync('evidence/actual-payload-verdict.json',JSON.stringify(summary,null,2)+'\n');
+        console.log(JSON.stringify({status:summary.status,outerFiles:outer.size,asarFiles:records.length,packed:summary.packed,unpacked:summary.unpacked,compiledMatched:summary.compiledMatched,excludedPresent:summary.excludedPresent,actualPackages:actualPackages.length,missingDeclared:missingDeclared.length,nonTargetNative:nonTargetNative.length,findings:findings.length}));
+        a.equal(findings.length,0,'Payload differences require review; inspect evidence.');
+        '@
+        $script | node --input-type=module | Tee-Object evidence/actual-payload-verdict.log
+        if ($LASTEXITCODE -ne 0) { throw 'Actual ASAR/payload verification failed' }
+        foreach ($p in @('dist','release')) { if (Test-Path -LiteralPath $p) { throw "Unexpected repository output: $p" } }
+        git diff --exit-code HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Tracked drift' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-payload-offline-evidence
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  payload-history:
+    needs: build-gate
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify preceding and historical archive hashes
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        $cfg=Get-Content -Raw validation/integration/baseline4/payload-integrity-register.json | ConvertFrom-Json
+        $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+        $api='https://api.github.com/repos/salmanhoussam/alzabt-pos'
+        $records=@()
+        foreach ($source in (@($cfg.previousBuild)+@($cfg.historicalPayload))) {
+          $run=Invoke-RestMethod -Uri "$api/actions/runs/$($source.run)" -Headers $headers
+          if ($run.status -cne 'completed' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $source.commit) { throw 'Run mismatch' }
+          foreach ($a in $source.artifacts) {
+            $meta=Invoke-RestMethod -Uri "$api/actions/artifacts/$($a.id)" -Headers $headers
+            if ($meta.expired -ne $false -or $meta.name -cne $a.name -or $meta.digest -cne "sha256:$($a.sha256)" -or [string]$meta.workflow_run.id -cne [string]$source.run -or $meta.workflow_run.head_sha -cne $source.commit) { throw 'Metadata mismatch' }
+            $zip=Join-Path $env:RUNNER_TEMP "$($a.id).zip"
+            Invoke-WebRequest -Uri "$api/actions/artifacts/$($a.id)/zip" -Headers $headers -OutFile $zip -MaximumRedirection 5
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $a.sha256) { throw 'Archive mismatch' }
+            $records+=@{id=$a.id;name=$a.name;sha256=$a.sha256;run=$source.run;commit=$source.commit;reexecuted=$false}
+            if ($a.id -eq 16934330665) {
+              $out=Join-Path $env:RUNNER_TEMP 'b4-current-build-evidence'
+              Expand-Archive -LiteralPath $zip -DestinationPath $out
+              Copy-Item -LiteralPath (Join-Path $out 'build-manifest.json') -Destination evidence/current-build-manifest.json
+              $m=Get-Content -Raw evidence/current-build-manifest.json | ConvertFrom-Json
+              if ($m.commit -cne 'd7d65cb87f16bc263483c322bbd3f00fd779f696' -or @($m.files).Count -ne 329) { throw 'Current build manifest mismatch' }
+            }
+            if ($a.id -eq 16912155677) {
+              $out=Join-Path $env:RUNNER_TEMP 'b4-historical-payload-evidence'
+              Expand-Archive -LiteralPath $zip -DestinationPath $out
+              Copy-Item -LiteralPath (Join-Path $out 'actual-payload-verdict.json') -Destination evidence/historical-payload-verdict.json
+            }
+            Remove-Item -LiteralPath $zip
+          }
+        }
+        if ($records.Count -ne 5) { throw 'Archive inventory mismatch' }
+        $records | ConvertTo-Json -Depth 5 | Set-Content evidence/historical.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-payload-historical
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  payload-gate:
+    name: Payload cumulative evidence gate (not acceptance)
+    needs: [actual-payload-verification, payload-history, build-gate]
+    if: ${{ always() }}
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.actual-payload-verification.result == 'success' && needs.payload-history.result == 'success' }}
+      with:
+        pattern: b4-payload-*
+        path: reports
+        merge-multiple: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.build-gate.result == 'success' }}
+      with:
+        name: b4-build-evidence
+        path: fresh-build
+    - name: Bind offline verification and current compile byte relationship
+      shell: pwsh
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        $ErrorActionPreference='Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        @'
+        import json,os,pathlib
+        jobs={k:v['result'] for k,v in json.loads(os.environ['RESULTS']).items()}
+        ok=all(v=='success' for v in jobs.values())
+        observations={}
+        cfg=json.load(open('validation/integration/baseline4/payload-integrity-manifest.json'))
+        if ok:
+          p=pathlib.Path('reports/b4-payload-offline-evidence')
+          h=pathlib.Path('reports/b4-payload-historical')
+          def read(x): return json.loads(x.read_text(encoding='utf-8-sig'))
+          ident=read(p/'identity.json')
+          assert ident['commit']==os.environ['GITHUB_SHA'] and ident['runId']==os.environ['GITHUB_RUN_ID'] and ident['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+          assert ident['parent']==os.environ['B4_PARENT'] and ident['parentTree']==os.environ['B4_PARENT_TREE'] and ident['lockSha256']=='03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5'
+          v=read(p/'actual-payload-verdict.json')
+          old=read(h/'historical-payload-verdict.json')
+          for k,expected in cfg['expectedObservation'].items():
+            def count(d):
+              x=d[k]
+              return len(x) if isinstance(x,list) else x
+            assert count(v)==count(old)==expected,k
+          assert v['approval'] is False and v['runtime']=='NOT RUN' and not v['findings']
+          assert v['actualPackages']==old['actualPackages'] and v['missingDeclared']==old['missingDeclared'] and v['nonTargetNative']==old['nonTargetNative']
+          assert v['runtimeComparisons']==old['runtimeComparisons'] and v['actualAssets']==old['actualAssets']
+          outer=read(p/'outer-payload-verdict.json')
+          assert outer['files']==140 and outer['bytes']==476166469 and outer['verified'] is True and outer['executed'] is False
+          exe=read(p/'executable-transformation-proof.json')
+          assert exe['exactMatch'] is True and exe['executed'] is False
+          asars=read(p/'asar-integrity-input-proof.json')
+          assert {x['path'] for x in asars}=={'resources/app.asar','resources/default_app.asar'}
+          assert all(x['headerSha256']==x['builderHeaderSha256'] for x in asars)
+          assert next(x for x in asars if x['path']=='resources/app.asar')['archiveSha256']==cfg['expected']['asarSha256']
+          previous=read(p/'reference-compiled-manifest.json')
+          current=read(h/'current-build-manifest.json')
+          assert previous['commit']==cfg['source'] and current['commit']==cfg['currentCompile']['commit']
+          a={x['path']:x for x in previous['files']}
+          b={x['path']:x for x in current['files']}
+          assert len(a)==len(b)==329 and a.keys()==b.keys()
+          changes=sorted(k for k in a if a[k]['sha256']!=b[k]['sha256'] or a[k]['size']!=b[k]['size'])
+          assert changes==['dist/build-info.json']
+          assert previous['buildInfo']['build']==previous['commit'][:7] and current['buildInfo']['build']==current['commit'][:7]
+          fresh=read(pathlib.Path('fresh-build/build-manifest.json'))
+          freshid=read(pathlib.Path('fresh-build/identity.json'))
+          assert fresh['commit']==freshid['commit']==os.environ['GITHUB_SHA']
+          assert freshid['runId']==os.environ['GITHUB_RUN_ID'] and freshid['attempt']==os.environ['GITHUB_RUN_ATTEMPT']
+          assert fresh['candidateParent']==os.environ['B4_PARENT'] and fresh['buildInfo']['build']==fresh['commit'][:7]
+          c={x['path']:x for x in fresh['files']}
+          assert len(c)==len(fresh['files'])==329 and a.keys()==c.keys()
+          freshChanges=sorted(k for k in a if a[k]['sha256']!=c[k]['sha256'] or a[k]['size']!=c[k]['size'])
+          assert freshChanges==['dist/build-info.json'],freshChanges
+          receipts=read(p/'artifact-receipts.json')
+          assert len(receipts)==4 and {(x['id'],x['sha256']) for x in receipts}=={(x['id'],x['sha256']) for x in cfg['artifacts']}
+          hist=read(h/'historical.json')
+          assert len(hist)==5 and all(x['reexecuted'] is False for x in hist)
+          observations={'outerFiles':v['outerFiles'],'outerBytes':outer['bytes'],'asarFiles':v['asarFiles'],'packed':v['packed'],'unpacked':v['unpacked'],'compiledMatched':v['compiledMatched'],'excludedPresent':v['excludedPresent'],'actualPackages':len(v['actualPackages']),'relocatedDependency':v['missingDeclared'],'nonTargetNative':v['nonTargetNative'],'findings':len(v['findings']),'executableReplayExact':True,'retainedDefaultAsar':True,'sourceCompileFiles':329,'sourceCompileIdentical':328,'sourceCompileChanged':changes,'historicalPayloadBuild':cfg['historicalE2Parent'],'historicalPayloadSource':cfg['source'],'historicalCurrentCompileCommit':current['commit'],'currentCompileCommit':fresh['commit'],'freshCompileFiles':len(c),'freshCompileIdentical':len(c)-len(freshChanges),'freshCompileChanged':freshChanges,'originalInputArchives':len(receipts),'additionalArchives':len(hist),'freshPackaging':False,'scope':'Fresh offline verification of exact historical Standard payload; current compile linked, not packaged'}
+        report={'collectionPass':ok,'jobs':jobs,'observations':observations,'approval':False,'runtime':'NOT RUN','installer':'NOT BUILT','knownApplicationSkips':7,'expectedAuditRefusals':4,'pending':['Unified evidence matrix','E5/F/G/H']}
+        pathlib.Path('evidence/gate.json').write_text(json.dumps(report,indent=2))
+        print(json.dumps(report))
+        raise SystemExit(0 if ok else 1)
+        '@ | python -B -
+        if ($LASTEXITCODE -ne 0) { throw 'Evidence gate failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b4-payload-gate
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  phase2c-gate:
+    name: Phase 2C cumulative gate (not acceptance)
+    needs: [identity, build-gate, payload-gate]
+    if: ${{ always() }}
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: ${{ needs.build-gate.result == 'success' && needs.payload-gate.result == 'success' }}
+      with:
+        pattern: b4-*-gate
+        path: reports
+        merge-multiple: false
+    - name: Verify compile and offline payload gates without release admission
+      shell: pwsh
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        python -B validation/integration/baseline4/hybrid-phase2c-r1/admission.py final
+        if ($LASTEXITCODE -ne 0) { throw 'Phase 2C gate failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: hybrid-phase2c-verdict
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
