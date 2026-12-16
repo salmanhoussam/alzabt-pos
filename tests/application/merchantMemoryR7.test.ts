@@ -4,7 +4,7 @@
  * the ledger-trigger assumption behind the retrieval hot path. Synthetic data, real migrations.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MerchantMemoryService, newLedgerSession } from "../../src/application/merchantMemoryService";
+import { MERCHANT_MEMORY_REKEY_STEP_SQL, MerchantMemoryService, newLedgerSession } from "../../src/application/merchantMemoryService";
 import { openMerchantMemoryConnection } from "../../src/persistence/merchantMemoryConnection";
 import { MIGRATIONS } from "../../src/persistence/migrations";
 import type { Db } from "../../src/persistence/db";
@@ -126,5 +126,43 @@ describe("exact pending index and per-state results", () => {
     bulkLinked(h.db, 3, () => "  cable ", B, "same");
     const r = mem().suggest(q);
     expect(r).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { missing: 3 } });
+  });
+});
+
+describe("Part B findings (2026-12-16): steps stay bounded and the worker's own writes keep its index", () => {
+  it("old-version candidates are found through the partial index, never a full scan", () => {
+    const plan = (h.db.prepare(`EXPLAIN QUERY PLAN ${MERCHANT_MEMORY_REKEY_STEP_SQL}`).all({ v: 1, n: 10 }) as Array<{ detail: string }>).map((r) => r.detail).join(" | ");
+    expect(plan).toContain("merchant_memory_source_key");
+    expect(plan).not.toMatch(/SCAN merchant_memory_source(?! USING)/);
+  });
+  it("after each own step the carried-forward index equals a fresh rebuild, for every key", () => {
+    const keys = ["Cable", "Bolt", "Nut"];
+    const qs = keys.map((k) => reviewRow(h, k));
+    for (const k of keys) bulkLinked(h.db, 7, () => ` ${k.toUpperCase()} `, A, `p${k}`);
+    bulkLinked(h.db, 40, (i) => `other ${i}`, B, "o");
+    const m = mem();
+    m.suggest(qs[0]!); // builds the index
+    for (let i = 0; i < 30; i++) {
+      const step = m.catchUpStep(5);
+      const carried = (m as unknown as { pending: { state: string } | null }).pending;
+      if (step.projected + step.rekeyed + step.demoted > 0) expect(carried).not.toBeNull(); // carried, not dropped
+      for (const q of qs) expect(m.suggest(q)).toEqual(mem().suggest(q)); // exact vs a fresh service
+      if (step.complete) break;
+    }
+    expect(mem().integrity()).toEqual({ missing: 0, stale: 0, rekey: 0 });
+  });
+  it("a commit by any other writer between index and step drops the index (rebuilt, still exact)", () => {
+    const q = reviewRow(h, "Cable");
+    bulkLinked(h.db, 5, () => "cable", A, "c1");
+    let other: Db | null = null;
+    try {
+      other = openMerchantMemoryConnection(t.dbPath, MIGRATIONS);
+      const w = memoryOn(other, session);
+      w.suggest(q);
+      confirmedLink(h, "CABLE", B); // main commits
+      w.catchUpStep(2);
+      expect((w as unknown as { pending: unknown }).pending).toBeNull();
+      expect(w.suggest(q)).toEqual(memoryOn(other, session).suggest(q));
+    } finally { other?.close(); }
   });
 });

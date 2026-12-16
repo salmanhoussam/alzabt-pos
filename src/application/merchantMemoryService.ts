@@ -158,6 +158,16 @@ const STALE_LINK_PREDICATE = `(r.id IS NULL OR r.status <> 'LINKED_PRODUCT'
 const STALE_LINK_JOIN = `FROM merchant_memory_source s LEFT JOIN invoice_reconciliation r ON r.id = s.source_id`;
 
 type Stmt = import("better-sqlite3").Statement<unknown[]>;
+
+/**
+ * R7 (Part B finding, 2026-12-16): old-version records are selected with `normalizer < ? OR
+ * normalizer > ?`, a RANGE on the partial index (normalizer, match_key). The first R7 cut used
+ * `normalizer <> ?`, which the planner cannot answer from that index, so EVERY catch-up step scanned
+ * all eligible records (~121k): each step overran its budget and the worker barely progressed.
+ * Exported so the plan is pinned by test (merchantMemoryR7.test.ts).
+ */
+export const MERCHANT_MEMORY_REKEY_STEP_SQL = `SELECT source_id AS id FROM merchant_memory_source
+  WHERE eligible = 1 AND (normalizer < @v OR normalizer > @v) ORDER BY normalizer, match_key LIMIT @n`;
 type PendingIndex = { readonly missing: ReadonlyMap<string, number>; readonly rekey: ReadonlyMap<string, number> };
 
 export class MerchantMemoryService {
@@ -207,7 +217,7 @@ export class MerchantMemoryService {
     const missing = this.q(`SELECT count(*) AS n FROM invoice_reconciliation r
       WHERE r.status = 'LINKED_PRODUCT' AND NOT EXISTS (SELECT 1 FROM merchant_memory_source s WHERE s.source_id = r.id)`).get() as { n: number | bigint };
     const stale = this.q(`SELECT count(*) AS n ${STALE_JOIN} WHERE s.eligible = 1 AND ${STALE_PREDICATE}`).get() as { n: number | bigint };
-    const rekey = this.q("SELECT count(*) AS n FROM merchant_memory_source WHERE eligible = 1 AND normalizer <> ?").get(this.norm.version) as { n: number | bigint };
+    const rekey = this.q("SELECT count(*) AS n FROM merchant_memory_source WHERE eligible = 1 AND (normalizer < ? OR normalizer > ?)").get(this.norm.version, this.norm.version) as { n: number | bigint };
     return { missing: Number(missing.n), stale: Number(stale.n), rekey: Number(rekey.n) };
   }
 
@@ -223,7 +233,7 @@ export class MerchantMemoryService {
   catchUp(limit = 500): { readonly rekeyed: number; readonly projected: number; readonly demoted: number; readonly integrity: MerchantIntegrity } {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) throw new Error("merchant memory: invalid batch size");
     const ids = (rows: unknown[]) => (rows as Array<{ id: string }>).map((r) => r.id);
-    const old = ids(this.q(`SELECT source_id AS id FROM merchant_memory_source WHERE eligible = 1 AND normalizer <> ? ORDER BY source_id LIMIT ?`).all(this.norm.version, limit));
+    const old = ids(this.q(`SELECT source_id AS id FROM merchant_memory_source WHERE eligible = 1 AND (normalizer < ? OR normalizer > ?) ORDER BY source_id LIMIT ?`).all(this.norm.version, this.norm.version, limit));
     const fresh = ids(this.q(`SELECT r.id AS id FROM invoice_reconciliation r
       WHERE r.status = 'LINKED_PRODUCT' AND NOT EXISTS (SELECT 1 FROM merchant_memory_source s WHERE s.source_id = r.id) ORDER BY r.id LIMIT ?`).all(limit));
     const bad = ids(this.q(`SELECT s.source_id AS id ${STALE_JOIN} WHERE s.eligible = 1 AND ${STALE_PREDICATE} ORDER BY s.source_id LIMIT ?`).all(limit));
@@ -246,8 +256,7 @@ export class MerchantMemoryService {
       FROM (SELECT id, status FROM invoice_reconciliation WHERE id > ? ORDER BY id LIMIT ?) w`).all(c.recon, window) as Array<{ id: string; need: number | bigint }>;
     const source = this.q(`SELECT s.source_id AS id, CASE WHEN s.eligible = 1 THEN ${STALE_PREDICATE} ELSE 0 END AS bad
       ${STALE_JOIN} WHERE s.source_id > ? ORDER BY s.source_id LIMIT ?`).all(c.source, window) as Array<{ id: string; bad: number | bigint }>;
-    const old = (this.q(`SELECT source_id AS id FROM merchant_memory_source WHERE eligible = 1 AND normalizer <> ? ORDER BY source_id LIMIT ?`)
-      .all(this.norm.version, window) as Array<{ id: string }>).map((r) => r.id);
+    const old = (this.q(MERCHANT_MEMORY_REKEY_STEP_SQL).all({ v: this.norm.version, n: window }) as Array<{ id: string }>).map((r) => r.id);
     const w = this.applyBatch(old, recon.filter((r) => Number(r.need)).map((r) => r.id), source.filter((r) => Number(r.bad)).map((r) => r.id));
     const work = w.rekeyed + w.projected + w.demoted;
     c.passWork += work + old.length; // an unfinished re-key is work even if a revalidation skipped it
@@ -265,7 +274,14 @@ export class MerchantMemoryService {
   private applyBatch(old: readonly string[], fresh: readonly string[], bad: readonly string[]): { rekeyed: number; projected: number; demoted: number } {
     if (!old.length && !fresh.length && !bad.length) return { rekeyed: 0, projected: 0, demoted: 0 };
     const db = this.deps.db;
-    return db.transaction(() => {
+    // R7 (Part B finding): this batch is the ONLY write this connection makes. If the pending index
+    // is valid for the state right before it, the batch's exact effect on that index is known, so the
+    // index is carried forward instead of being rebuilt (~160 ms at 121k) on the next retrieval.
+    const indexBefore = this.pending && this.pending.index && this.pending.state === this.stateToken() ? this.pending : null;
+    const projectedIds: string[] = [];
+    const rekeyedIds: string[] = [];
+    const demotedIds: string[] = [];
+    const result = db.transaction(() => {
       const stamp = this.deps.now().toISOString();
       let rekeyed = 0, projected = 0, demoted = 0;
       const snap = this.q("SELECT snap_description AS d FROM merchant_memory_source WHERE source_id = ? AND eligible = 1 AND normalizer <> ?");
@@ -273,7 +289,7 @@ export class MerchantMemoryService {
       for (const id of old) {
         const r = snap.get(id, this.norm.version) as { d: string } | undefined;
         if (!r) continue;
-        rekey.run(this.norm.version, this.norm.normalize(r.d), id); rekeyed++;
+        rekey.run(this.norm.version, this.norm.normalize(r.d), id); rekeyed++; rekeyedIds.push(id);
       }
       const live = this.q(`SELECT r.id AS sourceId, r.invoice_id AS invoiceId, r.invoice_line_id AS invoiceLineId,
           l.description AS description, r.matched_product_id AS productId, r.resolved_at AS resolvedAt,
@@ -307,7 +323,7 @@ export class MerchantMemoryService {
         insert.run({ id: row.sourceId, eligible: ok ? 1 : 0, reason: ok ? "eligible" : "undigestable", normalizer: ok ? this.norm.version : 0,
           key, digest, invoiceId: row.invoiceId, lineId: row.invoiceLineId, description: row.description, productId: row.productId,
           resolvedAt: row.resolvedAt, actorId: row.actorId, stamp });
-        projected++;
+        projected++; projectedIds.push(row.sourceId);
       }
       const check = this.q(`SELECT (r.id IS NULL OR r.status <> 'LINKED_PRODUCT') AS unlinked, ${STALE_PREDICATE} AS stale
         ${STALE_JOIN} WHERE s.source_id = ? AND s.eligible = 1`);
@@ -315,10 +331,49 @@ export class MerchantMemoryService {
       for (const id of bad) {
         const b = check.get(id) as { unlinked: number | bigint; stale: number | bigint } | undefined;
         if (!b || !Number(b.stale)) continue;
-        demote.run(Number(b.unlinked) ? "source-unlinked" : "source-changed", id); demoted++;
+        demote.run(Number(b.unlinked) ? "source-unlinked" : "source-changed", id); demoted++; demotedIds.push(id);
       }
       return { rekeyed, projected, demoted };
     }).immediate();
+    this.carryForward(indexBefore, projectedIds, rekeyedIds, demotedIds);
+    return result;
+  }
+
+  /**
+   * Apply this connection's own committed batch to the pending index. Exact or nothing: if any other
+   * connection committed meanwhile (data_version moved), or a projected/re-keyed source is not in the
+   * index, the index is dropped and the next retrieval rebuilds it.
+   */
+  private carryForward(before: { readonly state: string; readonly index: PendingIndex | null } | null, projected: readonly string[], rekeyed: readonly string[],
+    demoted: readonly string[]): void {
+    if (!before || !before.index) { this.pending = null; return; }
+    const after = this.stateToken();
+    const version = (token: string) => token.split(":")[1];
+    if (version(after) !== version(before.state)) { this.pending = null; return; }
+    const missing = before.index.missing as Map<string, number>;
+    const rekey = before.index.rekey as Map<string, number>;
+    const dec = (m: Map<string, number>, k: string) => { const n = (m.get(k) ?? 0) - 1; if (n > 0) m.set(k, n); else m.delete(k); };
+    for (const id of projected) {
+      const entry = this.missingMemo.get(id);
+      if (!entry) { this.pending = null; return; }
+      if (entry[1]) dec(missing, entry[1]);
+      this.missingMemo.delete(id);
+    }
+    for (const id of rekeyed) {
+      const k = this.rekeyMemo.get(id);
+      if (k === undefined) { this.pending = null; return; }
+      if (k) dec(rekey, k);
+      this.rekeyMemo.delete(id);
+    }
+    // A demoted OLD-version record leaves the re-key set too; a demoted current-version record was
+    // never in the index.
+    for (const id of demoted) {
+      const k = this.rekeyMemo.get(id);
+      if (k === undefined) continue;
+      if (k) dec(rekey, k);
+      this.rekeyMemo.delete(id);
+    }
+    this.pending = { state: after, index: before.index };
   }
 
   /** R7 (worker): rebuild the pending index for the current state ahead of the next retrieval. */

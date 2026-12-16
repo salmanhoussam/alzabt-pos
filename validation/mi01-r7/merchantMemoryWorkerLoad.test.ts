@@ -72,7 +72,12 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
 
     phase = "baseline";
     const baseline: number[] = [];
-    for (let i = 0; i < 40; i++) { baseline.push(coreWrite(i)); await sleep(5); }
+    // Idle-baseline event-loop lag with the SAME probe: Windows' default timer resolution (~15.6 ms) makes
+    // a 5 ms interval report ~10 ms "lag" with nothing running, so lag is only meaningful against this.
+    let bprev = performance.now();
+    const baselineLag: number[] = [];
+    const bprobe = setInterval(() => { const n = performance.now(); baselineLag.push(Math.max(0, n - bprev - 5)); bprev = n; }, 5);
+    try { for (let i = 0; i < 40; i++) { baseline.push(coreWrite(i)); await sleep(5); } await sleep(1000); } finally { clearInterval(bprobe); }
     bulkLinked(h.db, 100_000, (i) => `second wave ${i}`, Z, "v");
 
     phase = "catch-up under load";
@@ -93,7 +98,7 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
     const CORE_WRITES = 150;
     const recordLoad = (extra: object) => record("worker-under-core-load", { secondWave: 100_000, crashAtMs: Math.round(crashAt),
       coreWriteIdleBaselineMs: stats(baseline), coreWriteDuringCatchUpMs: stats(during), coreWritesDuring: during.length, busyErrors,
-      mainEventLoopLagMs: stats(lagSamples), suggestRoundTripMs: stats(roundTrips), outcomes, progressSamples: progressSamples.filter((_, i) => i % 20 === 0),
+      mainEventLoopLagIdleBaselineMs: stats(baselineLag), mainEventLoopLagMs: stats(lagSamples), suggestRoundTripMs: stats(roundTrips), outcomes, progressSamples: progressSamples.filter((_, i) => i % 20 === 0),
       host: host1.metrics(), memory: heap(), bytesBefore: before, bytes: dbBytes(t.dbPath), ...extra });
     try {
       for (let i = 0; ; i++) {
