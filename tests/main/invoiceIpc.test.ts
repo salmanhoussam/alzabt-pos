@@ -128,8 +128,11 @@ describe("the invoice channels exist and answer", () => {
     // TRANSITION (DEC-35z+): + printAdvanceRefund / saveAdvanceRefundPdf (the REF- document, by id). Old list: without them.
     // TRANSITION (PHOTO-INVOICE-TO-ITEMS): readInvoicePhoto is async for the print channels' reason — a
     // native dialog and an OCR run. Old list: without it. (OCR × Advances integration: both lists united, sorted.)
+    // TRANSITION (MI-01 R7, OD-MI-1): + inspectMerchantMemory / suggestMerchantMemory — answered by the
+    // merchant-memory worker thread, so main awaits. Old list: without them.
     expect(async_.sort()).toEqual([
       "cancelPhoneSession",
+      "inspectMerchantMemory",
       "printAdvance",
       "printAdvanceRefund",
       // TRANSITION (DEC-35z+ COL): + printCollectionReceipt / saveCollectionReceiptPdf. Old list: without them.
@@ -144,6 +147,7 @@ describe("the invoice channels exist and answer", () => {
       "saveInvoicePdf",
       "saveSaleReceiptPdf",
       "startPhoneSession",
+      "suggestMerchantMemory",
     ]);
   });
 
