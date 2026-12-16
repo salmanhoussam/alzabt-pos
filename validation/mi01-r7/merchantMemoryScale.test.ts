@@ -5,7 +5,7 @@
  *
  * PART A — in-process, on a SECOND connection opened exactly as the worker opens it
  *   (openMerchantMemoryConnection); main's connection (h.db) makes the writes and the amendments.
- * PART B — the REAL worker thread (real entry via the existing tsx devDependency) catching up 100,000
+ * PART B (now merchantMemoryWorkerLoad.test.ts) — the REAL worker thread (real entry via the existing tsx devDependency) catching up 100,000
  *   more links while MAIN keeps doing core work; measures main write latency (SQLite lock contention)
  *   against an idle baseline, main event-loop lag, round trips, a crash mid-catch-up, a session
  *   switch (what a restore causes), shutdown under load, memory and file growth.
@@ -18,11 +18,9 @@ import { appendFileSync, statSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
 import { MERCHANT_MEMORY_NORMALIZER, MERCHANT_MEMORY_SHOWN_CANDIDATES, newLedgerSession, type MerchantMemoryService } from "../../src/application/merchantMemoryService";
 import { normalizeForSearch } from "../../src/domain/arabic";
-import { MerchantMemoryWorkerHost, type WorkerLike } from "../../src/main/merchantMemoryWorkerHost";
 import { openMerchantMemoryConnection } from "../../src/persistence/merchantMemoryConnection";
 import { MIGRATIONS } from "../../src/persistence/migrations";
 import { makeHarness, tempDir } from "../../tests/helpers/harness";
@@ -44,8 +42,6 @@ const repeat = (n: number, f: () => unknown) => stats(Array.from({ length: n }, 
 const dbBytes = (path: string) => { const size = (p: string) => { try { return statSync(p).size; } catch { return 0; } }; return { db: size(path), wal: size(`${path}-wal`) }; };
 const heap = () => { (globalThis as { gc?: () => void }).gc?.(); const m = process.memoryUsage(); return { rssMB: +(m.rss / 2 ** 20).toFixed(1), heapMB: +(m.heapUsed / 2 ** 20).toFixed(1) }; };
 const stepAll = (m: MerchantMemoryService, window: number) => { const steps: number[] = []; for (;;) { const [d, r] = ms(() => m.catchUpStep(window)); steps.push(d); if (r.complete) return steps; } };
-const sleep = (n: number) => new Promise((r) => setTimeout(r, n));
-const ENTRY = join(__dirname, "..", "..", "src", "main", "merchantMemoryWorker.ts");
 
 it("MI R7 scale: worker connection, windowed catch-up, exact pending index, real worker thread under core load", async () => {
   const t = tempDir();
@@ -100,7 +96,10 @@ it("MI R7 scale: worker connection, windowed catch-up, exact pending index, real
     expect(big).toMatchObject({ status: "suggestions", ambiguous: true, candidateCount: 2 });
     expect(big.status === "suggestions" && big.candidates.map((c) => c.sourceCount).sort((x, y) => x - y)).toEqual([1, 20_000]);
     expect(many).toMatchObject({ status: "suggestions", ambiguous: true, candidateCount: conflictProducts.length });
-    const writeOnMain = () => h.db.prepare("UPDATE catalog_products SET name_ar = name_ar WHERE id = ?").run(Z); // any commit by main
+    // CORRECTED after the first R7 run: a no-op `SET name_ar = name_ar` did not change the worker
+    // connection's data_version, so its "cold" samples were cache hits. A write must change data.
+    let renames = 0;
+    const writeOnMain = () => h.db.prepare("UPDATE catalog_products SET name_ar = ? WHERE id = ?").run(`Synthetic Z ${++renames}`, Z);
     record("latency-100k", {
       integrityMs: repeat(10, () => m.integrity()),
       warmSmallMs: repeat(30, () => m.suggest(qOne)), warmLarge20kMs: repeat(30, () => m.suggest(qBig)), warmConflicts25Ms: repeat(30, () => m.suggest(qMany)),
@@ -147,78 +146,7 @@ it("MI R7 scale: worker connection, windowed catch-up, exact pending index, real
       rekeyTotalMs: Math.round(rekeyMs), step: stats(rekeySteps), memory: heap() });
     w.close();
 
-    // ── B. the REAL worker thread under core load ──
-    let liveWorker: Worker | null = null;
-    const logs: Array<{ event: string; data: object }> = [];
-    const startHost = (s: string) => {
-      const x = new MerchantMemoryWorkerHost({
-        spawn: () => { liveWorker = new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath: t.dbPath, session: s, timeZone: "Asia/Beirut", appVersion: "bench" } }); return liveWorker as unknown as WorkerLike; },
-        session: s, setTimer: (fn, n) => setTimeout(fn, n), clearTimer: (x) => clearTimeout(x as ReturnType<typeof setTimeout>),
-        log: { info: (event, data) => logs.push({ event, data }), warn: (event, data) => logs.push({ event, data }) },
-        requestTimeoutMs: 30_000, backoffMs: [200, 200, 200],
-      });
-      x.start();
-      return x;
-    };
-    const coreWrite = (i: number) => ms(() => confirmedLink(h, `core write ${i}`, A))[0];
-    // baseline: core writes with no worker running
-    const baseline: number[] = [];
-    for (let i = 0; i < 40; i++) { baseline.push(coreWrite(i)); await sleep(5); }
-    bulkLinked(h.db, 100_000, (i) => `second wave ${i}`, Z, "v");
-    const s1 = newLedgerSession();
-    const host1 = startHost(s1);
-    let lag = 0, prev = performance.now();
-    const lagSamples: number[] = [];
-    const probe = setInterval(() => { const n = performance.now(); const l = Math.max(0, n - prev - 5); lagSamples.push(l); lag = Math.max(lag, l); prev = n; }, 5);
-    const during: number[] = [];
-    const roundTrips: number[] = [];
-    let busyErrors = 0;
-    const t0 = performance.now();
-    let crashedAt = -1;
-    try {
-      for (let i = 0; ; i++) {
-        try { during.push(coreWrite(1000 + i)); } catch (e) { if (String(e).includes("busy") || String(e).includes("locked")) busyErrors++; else throw e; }
-        const r0 = performance.now(); await host1.suggest(qOne); roundTrips.push(performance.now() - r0);
-        if (i === 40 && crashedAt < 0) { crashedAt = performance.now() - t0; await liveWorker!.terminate(); } // crash mid-catch-up
-        const p = await host1.progress();
-        if (i > 60 && p?.state === "idle") break;
-        if (performance.now() - t0 > 900_000) throw new Error("worker catch-up did not finish");
-        await sleep(5);
-      }
-    } finally { clearInterval(probe); }
-    const catchUpWallMs = performance.now() - t0;
-    const g = openMerchantMemoryConnection(t.dbPath, MIGRATIONS);
-    const integrityAfter = memoryOn(g, session).integrity();
-    g.close();
-    expect(integrityAfter).toEqual({ missing: 0, stale: 0, rekey: 0 }); // the crash lost nothing and corrupted nothing
-    expect(busyErrors).toBe(0);
-    const metrics1 = host1.metrics();
-    expect(metrics1.restarts).toBeGreaterThanOrEqual(1);
-    record("worker-under-core-load", { secondWave: 100_000, catchUpWallMs: Math.round(catchUpWallMs), crashAtMs: Math.round(crashedAt),
-      coreWriteIdleBaselineMs: stats(baseline), coreWriteDuringCatchUpMs: stats(during), busyErrors,
-      mainEventLoopLagMs: { ...stats(lagSamples), max: +lag.toFixed(3) }, suggestRoundTripMs: stats(roundTrips),
-      host: metrics1, memory: heap(), bytes: dbBytes(t.dbPath) });
-
-    // session switch (a restore always reopens the ledger with a new session → a new worker)
-    const inflight = host1.suggest(qBig);
-    const [stopIdleMs] = [await (async () => { const a = performance.now(); await host1.stop(); return performance.now() - a; })()];
-    expect(await inflight).toMatchObject({ status: "unavailable" });
-    const s2 = newLedgerSession();
-    const a2 = performance.now();
-    const host2 = startHost(s2);
-    let first: unknown;
-    for (;;) { first = await host2.suggest(qOne); if ((first as { status: string }).status === "suggestions") break; await sleep(10); }
-    const firstAnswerMs = performance.now() - a2;
-    expect(first).toMatchObject({ candidates: [{ productId: A }] });
-    // shutdown under load: give the worker work, stop it mid-catch-up
-    bulkLinked(h.db, 20_000, (i) => `third wave ${i}`, Z, "x");
-    host2.nudge();
-    await sleep(300);
-    const a3 = performance.now();
-    await host2.stop();
-    const stopUnderLoadMs = performance.now() - a3;
-    record("lifecycle", { stopIdleMs: +stopIdleMs.toFixed(1), newSessionFirstCompleteAnswerMs: Math.round(firstAnswerMs), stopUnderLoadMs: +stopUnderLoadMs.toFixed(1),
-      host2: host2.metrics(), warnLogs: logs.filter((l) => (l.data as { state?: string }).state !== "complete").slice(0, 10) });
+    // PART B moved to merchantMemoryWorkerLoad.test.ts (first run: its error was hidden by a cleanup EBUSY).
     record("final", { bytes: dbBytes(t.dbPath), memory: heap() });
   } finally { try { w.close(); } catch { /* closed */ } h.db.close(); t.cleanup(); }
 }, 3_600_000);
