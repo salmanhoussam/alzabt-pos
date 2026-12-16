@@ -1,0 +1,70 @@
+name: Baseline4 Windows Hybrid Phase 3 R1 - NOT ACCEPTED
+'on':
+  push:
+    branches: [experiment/baseline4-windows-hybrid-phase3-r1-20261216]
+permissions:
+  contents: read
+  actions: read
+  id-token: none
+env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+jobs:
+  collect:
+    name: Verify archived evidence (${{ matrix.stage }})
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stage: [a, b, c, '2a', '2b1', '2b2', '2c']
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify exact source archives and reconstruct raw reports
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python -B validation/integration/baseline4/hybrid-phase3-r1/collect.py collect '${{ matrix.stage }}'
+        if ($LASTEXITCODE -ne 0) { throw 'Source evidence rejected' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: hybrid-stage-${{ matrix.stage }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90
+  unified-gate:
+    name: Exact cumulative hybrid evidence gate (not acceptance)
+    needs: collect
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: hybrid-stage-*
+        path: reports
+        merge-multiple: false
+    - name: Compare all canonical raw indices against frozen reference
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python -B validation/integration/baseline4/hybrid-phase3-r1/collect.py merge
+        if ($LASTEXITCODE -ne 0) { throw 'Cumulative evidence gate rejected' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: hybrid-unified-final
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 90

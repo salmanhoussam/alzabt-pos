@@ -1,0 +1,1867 @@
+{
+  "schema": 1,
+  "parent": "59a3b63744c33d4bf7779bc01b7433e813fbc8ca",
+  "parentTree": "2f04b6185cd95014c710406cb4de0a16c116653d",
+  "stages": [
+    {
+      "id": "a",
+      "run": 49679642753,
+      "commit": "3ef71b5dda29a4f7a61536c3dfb8a693822727c1",
+      "tree": "d8ab79ea9a1859e719b79fc55689cd8a0c14ba1c",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "ab-phase1-verdict",
+      "member": "ab-verdict.json",
+      "jobs": [
+        {
+          "id": 153025174277,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025390053,
+          "name": "s1-synthetic (windows-2022)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025390056,
+          "name": "Historical archive receipts (sequential)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025390091,
+          "name": "typecheck",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025996113,
+          "name": "W4 timeout (1 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025996147,
+          "name": "product-css",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025996165,
+          "name": "W4 timeout (3 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025996171,
+          "name": "database-integrity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029404914,
+          "name": "W4 service (identity-audit)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029404915,
+          "name": "m5-scanner-evidence",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029404963,
+          "name": "W4 service (recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029404976,
+          "name": "M5 (series-sqlite)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029404982,
+          "name": "W4 service (schema-series)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029405044,
+          "name": "M5 (mutation)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029405045,
+          "name": "M5 (pure-schema)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153029405050,
+          "name": "M5 (collection-race)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153030767601,
+          "name": "Shop mode (demo)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153030767694,
+          "name": "Shop mode (new)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153030767742,
+          "name": "Shop mode (existing)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153032690921,
+          "name": "Full application regression (function-first)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153040047013,
+          "name": "Exact fresh parity and historical receipts - PHASE 1 ONLY",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16944713514,
+          "name": "ab-identity",
+          "sha256": "5902e0c1b69a2156def955f9a61d372ca0cf274ba8bd184c3409a7ecfab14686",
+          "bytes": 3824
+        },
+        {
+          "id": 16944904871,
+          "name": "m5-collection-race",
+          "sha256": "76ba0bdc73e6c33f83035a3c24fdcc5ee016c6ff1cf63987474fb1b1d91bcba1",
+          "bytes": 17843
+        },
+        {
+          "id": 16944923901,
+          "name": "b4-w4-service-identity-audit",
+          "sha256": "bd4d6bb6165ddb6c8e416f1c07789097452abc9219dae12afb2639669a6b274d",
+          "bytes": 2413
+        },
+        {
+          "id": 16944944723,
+          "name": "b4-w4-service-recovery",
+          "sha256": "b6eacf463b453339c62706d7b0c6a109816cedcac3a789d756b9c6b927835b87",
+          "bytes": 2705
+        },
+        {
+          "id": 16945019697,
+          "name": "b4-mode-existing",
+          "sha256": "a436f1ea23b4df03aa976c3e3f12a5268c8b3df1541b8df89090bbc4f6930a02",
+          "bytes": 3444
+        },
+        {
+          "id": 16945038668,
+          "name": "b4-w4-timeout-3",
+          "sha256": "60d282f35a3ce24d1fe14038672c4630e8c0dfa3bc6f8ac85231881b1f643a7f",
+          "bytes": 12079
+        },
+        {
+          "id": 16945251513,
+          "name": "integration-typecheck",
+          "sha256": "b6f809c269cceccec865ef65d1250c7ada4f8d61e4b1a01fb2a8d8fe7e456f3d",
+          "bytes": 767
+        },
+        {
+          "id": 16945493140,
+          "name": "m5-series-sqlite",
+          "sha256": "ab028ab7319480f3573f43aa13929ef595be07c382e73c944e8784248848c73d",
+          "bytes": 29720
+        },
+        {
+          "id": 16945589145,
+          "name": "m5-pure-schema",
+          "sha256": "dd52ff207207591c11b2f3e4496b50d90cf84d378b15296815bd177130cb8a9e",
+          "bytes": 60258
+        },
+        {
+          "id": 16945827078,
+          "name": "ab-history-all",
+          "sha256": "ac856140d4eff50db0ea8c144953fef37ccae20944baa537534acb77fca28f07",
+          "bytes": 973810
+        },
+        {
+          "id": 16946032202,
+          "name": "b4-w4-timeout-1",
+          "sha256": "9c155bfe6a8b91c182d5a0625fc09c4a2165fadcd00768cc8449162b0ce9c65f",
+          "bytes": 12028
+        },
+        {
+          "id": 16946091977,
+          "name": "b4-w4-product-css",
+          "sha256": "f6b37c66e82bb205bfae0571e76762d018bff6d6e9007cca1f73ac348bef2881",
+          "bytes": 4433
+        },
+        {
+          "id": 16946151056,
+          "name": "b4-w4-service-schema-series",
+          "sha256": "745a078b3e39d280d3395547b09c230ad70415c9ff0c80ce2cca061a9ed09184",
+          "bytes": 3500
+        },
+        {
+          "id": 16946176021,
+          "name": "b4-s1-windows-2022",
+          "sha256": "bad0755e4a9164c5def288d9a7451a343e4dab1f2e9c9b587fc46ef6feab2457",
+          "bytes": 12282
+        },
+        {
+          "id": 16946273330,
+          "name": "b4-mode-new",
+          "sha256": "6b27fab063781d9ffd15ee6836129e4fe7172b16507649a2e90a3cb9b9d199a2",
+          "bytes": 3576
+        },
+        {
+          "id": 16946291263,
+          "name": "b4-mode-demo",
+          "sha256": "2ebc31fcbabdc0f301de47da2d54061729d3f69fa5ffb4c3c0d21953ef3de8d7",
+          "bytes": 3751
+        },
+        {
+          "id": 16946480802,
+          "name": "m5-mutation",
+          "sha256": "d692deddf8058e4bdf5f8026cfa36d842d34b89eecaa9c4e93ab101f47a969f8",
+          "bytes": 3532
+        },
+        {
+          "id": 16946975020,
+          "name": "integration-database",
+          "sha256": "60a876121606734a69d394cc2dfb65ee17cf5e405481859a1602a09a0f32fc66",
+          "bytes": 53274
+        },
+        {
+          "id": 16947349350,
+          "name": "ab-full",
+          "sha256": "f5f079f70447a660d592204d05d3e0c1532e747d99ef7cc15d7d1370977e4dc8",
+          "bytes": 393244
+        },
+        {
+          "id": 16947460013,
+          "name": "m5-scanner-evidence",
+          "sha256": "7b94a35c82d0722b0e963f17d5243a52d082c59d746aaefa6a848f4f2498e1ee",
+          "bytes": 41119
+        },
+        {
+          "id": 16947468835,
+          "name": "ab-phase1-verdict",
+          "sha256": "2651e04c343dee8e7e1b9e712866097605ad5ee657d76a2218ac45c881918e77",
+          "bytes": 1536678
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "run": 49679642692,
+      "commit": "3ef71b5dda29a4f7a61536c3dfb8a693822727c1",
+      "tree": "d8ab79ea9a1859e719b79fc55689cd8a0c14ba1c",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "ab-phase1-verdict",
+      "member": "ab-verdict.json",
+      "jobs": [
+        {
+          "id": 153025173993,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394286,
+          "name": "m5-scanner-evidence",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394368,
+          "name": "Shop mode (demo)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394406,
+          "name": "W4 service (identity-audit)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394414,
+          "name": "database-integrity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394441,
+          "name": "W4 service (schema-series)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394445,
+          "name": "s1-synthetic (windows-2022)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394448,
+          "name": "typecheck",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394459,
+          "name": "M5 (mutation)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394522,
+          "name": "Shop mode (new)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394527,
+          "name": "W4 service (recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394528,
+          "name": "product-css",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394531,
+          "name": "Shop mode (existing)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394555,
+          "name": "W4 timeout (1 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394564,
+          "name": "M5 (collection-race)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394578,
+          "name": "W4 timeout (3 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394705,
+          "name": "M5 (series-sqlite)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394785,
+          "name": "Historical archive receipts (deferred)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394826,
+          "name": "Historical archive receipts (components)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394838,
+          "name": "Historical archive receipts (w4)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394850,
+          "name": "M5 (pure-schema)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394892,
+          "name": "Historical archive receipts (cumulative-reference)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394940,
+          "name": "Service (service-journeys)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394950,
+          "name": "Historical archive receipts (build)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394990,
+          "name": "Service (recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025394998,
+          "name": "Service (ocr)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395019,
+          "name": "Historical archive receipts (payload)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395038,
+          "name": "Historical archive receipts (toolchain)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395048,
+          "name": "Service (sales-invoices)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395053,
+          "name": "Service (installer-boundaries)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395065,
+          "name": "Service (mobile)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395069,
+          "name": "Service (schema-series)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395114,
+          "name": "Service (identity-audit)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395124,
+          "name": "Service (shared-ui)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395141,
+          "name": "Service (customers-ledger)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395144,
+          "name": "Historical archive receipts (evaluators)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395172,
+          "name": "Service (demo-preview)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395230,
+          "name": "Service (currency-reporting)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395301,
+          "name": "Service (catalog-inventory)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395351,
+          "name": "Historical archive receipts (services)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153025395554,
+          "name": "Historical archive receipts (m5)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153031314196,
+          "name": "Exact fresh parity and historical receipts - PHASE 1 ONLY",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16943459824,
+          "name": "b4-service-installer-boundaries",
+          "sha256": "c101e2d3fb751c41574da34578c1b8efbc24095adc4e8a32591fa3f5d5ab54a4",
+          "bytes": 38964
+        },
+        {
+          "id": 16943524818,
+          "name": "b4-w4-timeout-3",
+          "sha256": "f95f874443e1dc0675504e0d99b429b432c25cd111986748fd3166d820ffa699",
+          "bytes": 12108
+        },
+        {
+          "id": 16943619361,
+          "name": "b4-unified-deferred",
+          "sha256": "0e591dc839f927e49aac851d04cdb4ee10e53d8d9cade2bcba1c4ab714c93917",
+          "bytes": 5542
+        },
+        {
+          "id": 16944049604,
+          "name": "b4-mode-demo",
+          "sha256": "9a0472df010b1239d7cae48f8e7f68d9bc357f64c314102fe58db48cf4e014e6",
+          "bytes": 3767
+        },
+        {
+          "id": 16944254807,
+          "name": "m5-collection-race",
+          "sha256": "9c488915a33b65a9459591ddb01c02907a8a2554d6aafac4b0ea64be4266a6ab",
+          "bytes": 17849
+        },
+        {
+          "id": 16944463697,
+          "name": "ab-identity",
+          "sha256": "c1f26ca1f957da13d9d84aa8b948efed9791d65ab286dd21ef77d5a13a9f51fa",
+          "bytes": 3821
+        },
+        {
+          "id": 16944579028,
+          "name": "b4-unified-services",
+          "sha256": "556bbc2abf04474387b47995b4ca6cc61f77822db1051faad69eda550e057828",
+          "bytes": 359587
+        },
+        {
+          "id": 16944589233,
+          "name": "b4-service-recovery",
+          "sha256": "38e7b21d0f9f50fc6296d59f50895b7f6cb14f44011855433761b46d814fa2bb",
+          "bytes": 39714
+        },
+        {
+          "id": 16944719037,
+          "name": "m5-pure-schema",
+          "sha256": "7dbe571d7cab27bc7d92367be26480da67956c6f7c45e54b2fb2fcdb461cc041",
+          "bytes": 60263
+        },
+        {
+          "id": 16944774198,
+          "name": "b4-w4-product-css",
+          "sha256": "de59f3b09263f5f9fb8b785128e5ad9def200b92480dd3ea412ff5a6a316c700",
+          "bytes": 4431
+        },
+        {
+          "id": 16944962871,
+          "name": "b4-w4-service-recovery",
+          "sha256": "7f67fa113e87e045a14bc347156f0607344c336fa1fa357f9d52cbc17e3e4954",
+          "bytes": 2697
+        },
+        {
+          "id": 16945018502,
+          "name": "m5-series-sqlite",
+          "sha256": "a8df1d32ab39736e9d4b627884267f5f1121ba059d63fe1c24cbed1bbeeb0dbc",
+          "bytes": 29756
+        },
+        {
+          "id": 16945019679,
+          "name": "ab-phase1-verdict",
+          "sha256": "a115648f42bedd86eaf8c7c5635ec44b12aad0627ae98431ef829264d63a0c4c",
+          "bytes": 1536673
+        },
+        {
+          "id": 16945121909,
+          "name": "integration-typecheck",
+          "sha256": "1a6028728ad2c7d773d58c2426bd1776ff98d0bf99c0a30ecdcc721ad1589d85",
+          "bytes": 768
+        },
+        {
+          "id": 16945121988,
+          "name": "b4-mode-existing",
+          "sha256": "9e77786fc3700ed05fbd304e0a3eeb7c20415d4e93d84c6d7e9992565aa451c5",
+          "bytes": 3433
+        },
+        {
+          "id": 16945146853,
+          "name": "b4-w4-service-schema-series",
+          "sha256": "892764f48e02c85fd645f6117940f1c3a36bcff393af4bb8c7bd3f28d986b311",
+          "bytes": 3494
+        },
+        {
+          "id": 16945181722,
+          "name": "m5-mutation",
+          "sha256": "77d34119c785bd46f321209209d55a520ede63fca53b1a867379db4566fcc04d",
+          "bytes": 3532
+        },
+        {
+          "id": 16945227538,
+          "name": "b4-service-shared-ui",
+          "sha256": "a1078b0c45b4f7bfa64cb5e4b1bf7413308341fce84a10f2966c069ef6427f0a",
+          "bytes": 20609
+        },
+        {
+          "id": 16945282125,
+          "name": "b4-service-schema-series",
+          "sha256": "a74c7c510fe63389c1e9fbdc97f115de34bfeb8c215aba2b87f755f28e54d11b",
+          "bytes": 31035
+        },
+        {
+          "id": 16945306244,
+          "name": "b4-unified-cumulative-reference",
+          "sha256": "d3490ba3774661f9ead00e3ea841abb98c89811456977df1274cb967488c3153",
+          "bytes": 167921
+        },
+        {
+          "id": 16945463070,
+          "name": "b4-mode-new",
+          "sha256": "f366b09d3832ea165c3a5666af0d3641cbb855a1f0eff85917b32ee1ca823e5e",
+          "bytes": 3567
+        },
+        {
+          "id": 16945551655,
+          "name": "b4-service-demo-preview",
+          "sha256": "0fdd210b80d05de0d105e77fc0f4efa1257b378c943c7ef957be962a9a074ef0",
+          "bytes": 24372
+        },
+        {
+          "id": 16945557921,
+          "name": "b4-unified-toolchain",
+          "sha256": "3ffab567832cc8e6cfe119d0944ee71df0f572e0da20977ac9b8da404c8eef2b",
+          "bytes": 4268
+        },
+        {
+          "id": 16945672617,
+          "name": "b4-unified-payload",
+          "sha256": "1f6c9de45ffaa84081b97c16c2a47684915061f9680a78ebe63385dad76c54bc",
+          "bytes": 2275
+        },
+        {
+          "id": 16945689762,
+          "name": "b4-service-service-journeys",
+          "sha256": "abe1526d38937d6bc578a86cf93b55711d2933b53ae715cf3fd093c183f83b2f",
+          "bytes": 3497
+        },
+        {
+          "id": 16945717492,
+          "name": "b4-unified-evaluators",
+          "sha256": "0e7dc33554e31772549c34dd071c9b5b14a125c9a26c83bfd240b96586a6618c",
+          "bytes": 8348
+        },
+        {
+          "id": 16945767341,
+          "name": "b4-service-ocr",
+          "sha256": "32d0b3df7c889a96369394db4fdc43f34bd8347379a82c934abb284e3843f5c5",
+          "bytes": 13257
+        },
+        {
+          "id": 16945806913,
+          "name": "b4-unified-w4",
+          "sha256": "dc1aec4adb015d664a2aa6d4f726bfdb6efe68aafae62eacf68d52775348b304",
+          "bytes": 11425
+        },
+        {
+          "id": 16945920581,
+          "name": "b4-unified-build",
+          "sha256": "42ff95437da55b32c2dc51b3ac4e673d3cf42b7c18981a18480de7bd40e8818b",
+          "bytes": 7375
+        },
+        {
+          "id": 16945990373,
+          "name": "b4-unified-m5",
+          "sha256": "b64a864a163fd2f8740e79570be0ab5800c495e25dca28b80a3f2bfcf30e88e1",
+          "bytes": 363911
+        },
+        {
+          "id": 16946051769,
+          "name": "b4-w4-service-identity-audit",
+          "sha256": "b92a7592b3d6407c37b2ea6e91de5bb9abc1cf465bb5a90b69bcab709cf45d34",
+          "bytes": 2409
+        },
+        {
+          "id": 16946060154,
+          "name": "b4-s1-windows-2022",
+          "sha256": "7317383cf5e080a142bd2c6531d9f8e400de83a3a01daa6f7aea016a724bf682",
+          "bytes": 12151
+        },
+        {
+          "id": 16946150957,
+          "name": "b4-service-identity-audit",
+          "sha256": "cb9569606f139f37af698bba4b429d9bd9966f5e5c8a49b8c8d155309492acfb",
+          "bytes": 22572
+        },
+        {
+          "id": 16946216228,
+          "name": "b4-unified-components",
+          "sha256": "059f50ec289037da652dc6ba40141fab266f028d096ab004856929f036ad1434",
+          "bytes": 42150
+        },
+        {
+          "id": 16946276060,
+          "name": "b4-w4-timeout-1",
+          "sha256": "240f478d465c3f0718c1cc2fb70abce5437153b8a9cf339368495cf66ce26d1e",
+          "bytes": 12005
+        },
+        {
+          "id": 16946312295,
+          "name": "b4-service-catalog-inventory",
+          "sha256": "6fc90f087f3a285b1b35ec23daf2252e57bc01412d2bf4420c30c072ab5221f3",
+          "bytes": 36137
+        },
+        {
+          "id": 16946345324,
+          "name": "b4-service-mobile",
+          "sha256": "199d6f8c5a6b08929fd8b634a9b2da30e3304d7fd400ec76ed38d94fe248d3c4",
+          "bytes": 41158
+        },
+        {
+          "id": 16946466174,
+          "name": "b4-service-sales-invoices",
+          "sha256": "d03f2ac3b39c7d09f7aabf769709395b767b7a9971cbcf0e778b853293758cc8",
+          "bytes": 73618
+        },
+        {
+          "id": 16946476751,
+          "name": "m5-scanner-evidence",
+          "sha256": "e8c7dbd23439835e0bf9d700e34972f02eb7c4e8dcd4d5968d6e9913e4656b5e",
+          "bytes": 41104
+        },
+        {
+          "id": 16946565875,
+          "name": "b4-service-currency-reporting",
+          "sha256": "b6dcf810744c726a3fb532d29bbe42d89212519d41fe679787e09c4517f00dcf",
+          "bytes": 17587
+        },
+        {
+          "id": 16946665050,
+          "name": "integration-database",
+          "sha256": "1008ea1892c5b88eb1578f28238f6c3d049b02832c8279214baca6a95d2852c9",
+          "bytes": 53164
+        },
+        {
+          "id": 16946925179,
+          "name": "b4-service-customers-ledger",
+          "sha256": "df497d3cb738ab69d14c5181f05466bf5776402bb6e810d2d54defbaf3a992ad",
+          "bytes": 69806
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "run": 49684272388,
+      "commit": "af746babf5d54a776b357fada4d1b2acdef06ef2",
+      "tree": "b9731ddd32b786a55eea33e50cdbc402db336faa",
+      "attempt": 1,
+      "conclusion": "failure",
+      "gate": "hybrid-phase1-verdict",
+      "member": "ab-verdict.json",
+      "jobs": [
+        {
+          "id": 153041394831,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635743,
+          "name": "typecheck",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635749,
+          "name": "s1-synthetic (windows-2022)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635904,
+          "name": "Historical archive receipts (w4)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635921,
+          "name": "Historical archive receipts (payload)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635941,
+          "name": "Historical archive receipts (services)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635943,
+          "name": "Historical archive receipts (m5)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635952,
+          "name": "Historical archive receipts (components)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041635998,
+          "name": "Historical archive receipts (deferred)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041636030,
+          "name": "Historical archive receipts (evaluators)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041636082,
+          "name": "Historical archive receipts (build)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041636212,
+          "name": "Historical archive receipts (cumulative-reference)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153041636232,
+          "name": "Historical archive receipts (toolchain)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153042202726,
+          "name": "database-integrity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153042202768,
+          "name": "W4 timeout (3 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153042202769,
+          "name": "W4 timeout (1 workers)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153042203018,
+          "name": "product-css",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906046,
+          "name": "m5-scanner-evidence",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906113,
+          "name": "W4 service (identity-audit)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906119,
+          "name": "W4 service (schema-series)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906135,
+          "name": "M5 (mutation)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906157,
+          "name": "M5 (collection-race)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906179,
+          "name": "W4 service (recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906193,
+          "name": "M5 (series-sqlite)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906206,
+          "name": "M5 (pure-schema)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906456,
+          "name": "Service (mobile)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906467,
+          "name": "Service (schema-series)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906468,
+          "name": "Service (identity-audit)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906477,
+          "name": "Service (recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906484,
+          "name": "Service (installer-boundaries)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906490,
+          "name": "Service (ocr)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906523,
+          "name": "Service (shared-ui)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906545,
+          "name": "Service (sales-invoices)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906569,
+          "name": "Service (demo-preview)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906572,
+          "name": "Service (customers-ledger)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906649,
+          "name": "Service (service-journeys)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044906696,
+          "name": "Service (currency-reporting)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153044907095,
+          "name": "Service (catalog-inventory)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153045868386,
+          "name": "Shop mode (demo)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153045868387,
+          "name": "Shop mode (new)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153045868766,
+          "name": "Shop mode (existing)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153049473501,
+          "name": "Full application regression (function-first)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153059132789,
+          "name": "Exact full / matrix / frozen parity - PHASE 1 ONLY",
+          "conclusion": "failure"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16945679557,
+          "name": "b4-unified-components",
+          "sha256": "bee126c930aa40a7f9b8e7e0843cdc54496e32b610f2c95c5462a50dbc9f758c",
+          "bytes": 42151
+        },
+        {
+          "id": 16946199469,
+          "name": "b4-service-recovery",
+          "sha256": "d77cf81bb5ebb74c01ff1cd1dad7fad985f89b6f379e3de2cd6b9271fceee3a3",
+          "bytes": 39670
+        },
+        {
+          "id": 16946199578,
+          "name": "b4-service-mobile",
+          "sha256": "e540e5d74aa3064c39c0604568df0c698c094071b898fb58bdc78f5796edb80e",
+          "bytes": 41210
+        },
+        {
+          "id": 16946328912,
+          "name": "b4-w4-timeout-1",
+          "sha256": "4579931e92ed5efdb3aacaeb77f4f8aa3e2a85f7b22aec0c699e4709859916e2",
+          "bytes": 12029
+        },
+        {
+          "id": 16946398260,
+          "name": "integration-typecheck",
+          "sha256": "a36b47ce0f0d40e64cc2d1c49eee22b93b4f0582ac50744d456ca230cbd9cd54",
+          "bytes": 767
+        },
+        {
+          "id": 16946503406,
+          "name": "b4-w4-product-css",
+          "sha256": "e5592b32e8430ea6c7313ea61a7445949fefdd7afe2bb5cf1758774ea242efbc",
+          "bytes": 4448
+        },
+        {
+          "id": 16946689652,
+          "name": "integration-database",
+          "sha256": "bb9b8a157a44425630d9765821f7ab65b8947cc94e6f88eae85d9e922930051b",
+          "bytes": 53179
+        },
+        {
+          "id": 16946852523,
+          "name": "b4-unified-m5",
+          "sha256": "00cebee72385099d59b7e91f7f80c82ee19b4ac3bc67f3fab310a15c0e765817",
+          "bytes": 363910
+        },
+        {
+          "id": 16947044613,
+          "name": "m5-collection-race",
+          "sha256": "e4cd80dec822b6a88f80d089390be27ff4496b30408bd2ed9f2187cdd79d5185",
+          "bytes": 17830
+        },
+        {
+          "id": 16947157991,
+          "name": "ab-identity",
+          "sha256": "23917ba96c88b8e1ad00cb5fae785e38909fca1c03a66b3336d558c1d91d83b9",
+          "bytes": 3821
+        },
+        {
+          "id": 16947274590,
+          "name": "m5-mutation",
+          "sha256": "c5192582898201afd99e0ec93e0272fba6f1e1a8ce34ac7b72a070687863fe35",
+          "bytes": 3531
+        },
+        {
+          "id": 16947312859,
+          "name": "b4-unified-toolchain",
+          "sha256": "01ce2a88e02bbffc00e9db3b32c180d19fa312f6bedda639a6489c546dc3c841",
+          "bytes": 4269
+        },
+        {
+          "id": 16947479889,
+          "name": "b4-unified-payload",
+          "sha256": "1e46972a06115d87cd909d7d4cefac9b8ff97493e7a816dc1a85943821f54d74",
+          "bytes": 2276
+        },
+        {
+          "id": 16947523449,
+          "name": "b4-unified-w4",
+          "sha256": "6051b20c38486d88d4737552104342ef2f31803b792ff42f327adf816eca3d7a",
+          "bytes": 11426
+        },
+        {
+          "id": 16947533556,
+          "name": "b4-unified-services",
+          "sha256": "06d6195999ac067db73b4c231d85df5d75b1e205ffd38c386e43db635a1c0ee1",
+          "bytes": 359587
+        },
+        {
+          "id": 16947568414,
+          "name": "b4-s1-windows-2022",
+          "sha256": "aa84a2145df1f685a4bf67cead0804470cc1980d8455f8d308c1ad74e3fe011d",
+          "bytes": 12236
+        },
+        {
+          "id": 16947618491,
+          "name": "b4-unified-build",
+          "sha256": "af3a42ed04227163c293d9a3d6808f33a3ff6d15752b0c7ef335c85aea27510b",
+          "bytes": 7376
+        },
+        {
+          "id": 16947772656,
+          "name": "b4-unified-cumulative-reference",
+          "sha256": "25529704110d28d6087e3c5195688a17da85a5e013756b7672a51ce71fc089e6",
+          "bytes": 167921
+        },
+        {
+          "id": 16947789510,
+          "name": "b4-service-installer-boundaries",
+          "sha256": "07e7773c1438c47a49b9c0455b1fe8350c5d494debd07ecd6d3faefd61c8f49b",
+          "bytes": 39138
+        },
+        {
+          "id": 16947798539,
+          "name": "b4-service-shared-ui",
+          "sha256": "fd2599868bf32fd4cfdaf29393b9ccce8f95a3f5a9917db5ce0466e331008e4b",
+          "bytes": 20883
+        },
+        {
+          "id": 16947941977,
+          "name": "b4-service-ocr",
+          "sha256": "57ea12511c9f0d1e91a1fe267d0a0df480dbc11cc41dc5cb0201a6022a9bdd15",
+          "bytes": 13178
+        },
+        {
+          "id": 16948005387,
+          "name": "b4-unified-evaluators",
+          "sha256": "663537e2c3e3c0830aebb70dbc9897c32395f021796dab4ed1ed0ed5850c81f9",
+          "bytes": 8347
+        },
+        {
+          "id": 16948016956,
+          "name": "b4-service-service-journeys",
+          "sha256": "aaabc49336521ce4cdcc0e73659cd6ace6cd39320839003b8bbe7fd614d0ac44",
+          "bytes": 3328
+        },
+        {
+          "id": 16948056021,
+          "name": "b4-w4-service-identity-audit",
+          "sha256": "fe3fc936458dc80f53fbd431938c1cec01c77fb8ccfb9963b71283e887a46757",
+          "bytes": 2425
+        },
+        {
+          "id": 16948056468,
+          "name": "m5-scanner-evidence",
+          "sha256": "1c1c25c5732be49dadbcc10e56056ca1a7309f732b79f33c0468e72feafbecfb",
+          "bytes": 41104
+        },
+        {
+          "id": 16948146129,
+          "name": "b4-unified-deferred",
+          "sha256": "02c2a257d29e7f62f7c7028206dcd1823558751c5416aa99741c207e21eb2c9d",
+          "bytes": 5540
+        },
+        {
+          "id": 16948153595,
+          "name": "b4-mode-demo",
+          "sha256": "d28e658caa59314b25939e089565cd49b9a86e34e348b3d6304f7d041bbc57e1",
+          "bytes": 3762
+        },
+        {
+          "id": 16948176648,
+          "name": "b4-w4-timeout-3",
+          "sha256": "c5bff09912806c3ae4ca74160e2ba41b298f737a51961cdba1c7861a64fc6dab",
+          "bytes": 12102
+        },
+        {
+          "id": 16948217166,
+          "name": "b4-service-identity-audit",
+          "sha256": "eb76d9dff983cce38420d6d097455b1b8fb184b6c2dceaf7caad815f253491aa",
+          "bytes": 22521
+        },
+        {
+          "id": 16948317210,
+          "name": "b4-w4-service-schema-series",
+          "sha256": "449d6694a4096532c3453493c89f4abf00af448ad2112c01b60e40b9876ddd2b",
+          "bytes": 3497
+        },
+        {
+          "id": 16948495888,
+          "name": "b4-w4-service-recovery",
+          "sha256": "993f272659636aee75a082d1a02e25a6717a78d1d7371cfbd944d4791c170b91",
+          "bytes": 2706
+        },
+        {
+          "id": 16948535893,
+          "name": "b4-service-demo-preview",
+          "sha256": "83477af81663883c0cfb79e9a5485e5bfa7062b89c55d01d6465d32f66ab7ceb",
+          "bytes": 24383
+        },
+        {
+          "id": 16948571483,
+          "name": "m5-pure-schema",
+          "sha256": "0fc0d79fe4df8839c1d2acddb4032eb978df93cda7e33bbf3a7e9c3d4f36f73e",
+          "bytes": 60235
+        },
+        {
+          "id": 16948735446,
+          "name": "b4-service-customers-ledger",
+          "sha256": "2af1b4661f4985d57a4f84a7865a08b3014634b40c3d6d65a45d1e4e9ae2f2ce",
+          "bytes": 69613
+        },
+        {
+          "id": 16948880005,
+          "name": "b4-mode-new",
+          "sha256": "5a8eeeffeff8f3be3ab35666564638943b88d58c76a60f16decbb5591d865caa",
+          "bytes": 3568
+        },
+        {
+          "id": 16948965960,
+          "name": "b4-service-sales-invoices",
+          "sha256": "49829668a7c543f4930c91b4b843b5b390e6a66a255594275a960aa665429129",
+          "bytes": 73497
+        },
+        {
+          "id": 16949110022,
+          "name": "m5-series-sqlite",
+          "sha256": "3c99cd2964b4672d28c6feb7f54330ad54d926af4abe11a6549e7c7f3d57cb75",
+          "bytes": 29825
+        },
+        {
+          "id": 16949165947,
+          "name": "b4-service-catalog-inventory",
+          "sha256": "26311e369fed93613c8161a2bd1d2497db701731daba6e66528bccb549c7bfe9",
+          "bytes": 36046
+        },
+        {
+          "id": 16949180130,
+          "name": "b4-service-schema-series",
+          "sha256": "25b44769460d4a5b81724f3c8687bcef59f23e22cb0fc9e816b98e3fc15871fb",
+          "bytes": 31073
+        },
+        {
+          "id": 16949345287,
+          "name": "b4-mode-existing",
+          "sha256": "91e4e2635f2440c59d1c8b7697651fbafb3e9199ae2527d4b06dc7dd0204d9ad",
+          "bytes": 3572
+        },
+        {
+          "id": 16949401113,
+          "name": "b4-service-currency-reporting",
+          "sha256": "5388cc62da85f120c49c30a39f824c20a7cdd029a0b06f9da8b12a2f7b6a084b",
+          "bytes": 17558
+        },
+        {
+          "id": 16950091168,
+          "name": "hybrid-phase1-verdict",
+          "sha256": "2975a3182d8d4a75972df90f4befd019063cc2159d7dc814e2936293575be226",
+          "bytes": 1678605
+        },
+        {
+          "id": 16950855012,
+          "name": "ab-full",
+          "sha256": "d9ec5a435de411ec1162342555b94b792959a40d86b8ccf32047b0ebca9bd93c",
+          "bytes": 393550
+        }
+      ]
+    },
+    {
+      "id": "2a",
+      "run": 49691115372,
+      "commit": "2584bd51123c12b7df66bc3e747bd2ecd8c0f6d1",
+      "tree": "5a4043f01b4d870848dbec91f14f4f4026de5589",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "hybrid-phase2a-verdict",
+      "member": "phase2a-verdict.json",
+      "jobs": [
+        {
+          "id": 153064773736,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971487,
+          "name": "deferred-history",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971498,
+          "name": "component-history",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971516,
+          "name": "s1-synthetic (windows-2022)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971528,
+          "name": "evaluator-history",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971554,
+          "name": "Component (worker-filesystem)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971585,
+          "name": "Component (payload-artifact-integrity)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971589,
+          "name": "Component (trial-installer-boundaries)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971606,
+          "name": "Control (experiment-evaluator)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971636,
+          "name": "Component (validation-admission)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971654,
+          "name": "Component (generator-build-capture)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971673,
+          "name": "Control (m5-comparator)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971690,
+          "name": "Control (baseline4-matrix)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971746,
+          "name": "Control (service-summary)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971750,
+          "name": "Control (report-integrity)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971755,
+          "name": "Component (early-access-recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971765,
+          "name": "Control (w4-evaluator)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971857,
+          "name": "Deferred (process-containment)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971881,
+          "name": "Deferred (uninstall-plan-ps51)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971890,
+          "name": "Deferred (upgrade-inventory)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971906,
+          "name": "Control (r2d-recovery)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971916,
+          "name": "Deferred (crash-refusal)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971924,
+          "name": "Deferred (restore-hold)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971938,
+          "name": "Deferred (dialog-harness)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971955,
+          "name": "Deferred (phone-privacy)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971977,
+          "name": "Deferred (user-profile-ps51)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064971988,
+          "name": "Deferred (native-backup)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064972026,
+          "name": "Deferred (restart-batch)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153064972041,
+          "name": "Deferred (user-profile-pwsh)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153065945082,
+          "name": "Evaluator cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153065972873,
+          "name": "Deferred cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153066381963,
+          "name": "Component cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153066525306,
+          "name": "Cumulative Phase 2A gate (not acceptance)",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16948739439,
+          "name": "phase2-admission",
+          "sha256": "83c7f2cff649adf822477dcf8f1d9150dd66515362d50d47d8d446647ac4f741",
+          "bytes": 492
+        },
+        {
+          "id": 16949473834,
+          "name": "b4-control-historical",
+          "sha256": "2ca0e8c12feb4e80f16c5c60c56d3f97a3d41a088efadfa3a8dc05ca1097458d",
+          "bytes": 1237
+        },
+        {
+          "id": 16949619893,
+          "name": "b4-deferred-process-containment",
+          "sha256": "f6e6bf65c14c9edfeb9ff21b576049b0825e533864464acf0f1d51faac764af8",
+          "bytes": 1115
+        },
+        {
+          "id": 16949763278,
+          "name": "b4-control-w4-evaluator",
+          "sha256": "df770c3efa8dcc0ed59a61b9f4bd3a6b8a839344010072ed4b858403eb20b415",
+          "bytes": 1092
+        },
+        {
+          "id": 16949763323,
+          "name": "b4-control-report-integrity",
+          "sha256": "99e35cd5059429c7309aed11d26b34563fa2a0753569656781e0a259a39f797f",
+          "bytes": 1165
+        },
+        {
+          "id": 16950077811,
+          "name": "b4-deferred-restore-hold",
+          "sha256": "2530317312f514a0fd831e3c22e8f750b6deba336296617dac40b78e688159da",
+          "bytes": 1578
+        },
+        {
+          "id": 16950147079,
+          "name": "b4-control-baseline4-matrix",
+          "sha256": "def99ec8a5b30cde72e63dab8f230c039eac4bb17856955661183ec5168a087f",
+          "bytes": 1181
+        },
+        {
+          "id": 16950344469,
+          "name": "b4-control-experiment-evaluator",
+          "sha256": "57437310fd2d6a1dab872984290cae63a7620d4e5667ba2dc98cda93ce07d391",
+          "bytes": 1218
+        },
+        {
+          "id": 16950488509,
+          "name": "b4-component-payload-artifact-integrity",
+          "sha256": "8e523192c2c6935ea49dc31df44e71a3d1e63e6b4eee213432eecdf8abf827b9",
+          "bytes": 6579
+        },
+        {
+          "id": 16950503625,
+          "name": "b4-control-gate",
+          "sha256": "a3d0c36a171669b7c1dbaa365dd5d10e0a1a8b838859aa57561bd595cdae7f86",
+          "bytes": 766
+        },
+        {
+          "id": 16950512781,
+          "name": "b4-component-gate",
+          "sha256": "7cfd6554f27c3c706d4cd1c5f8524b4322848d10563a7f50886ac8c98e1ddc63",
+          "bytes": 563
+        },
+        {
+          "id": 16950523871,
+          "name": "hybrid-phase2a-verdict",
+          "sha256": "5300c1b22f3b0b08a4a2eaca25228a7b026c05450574a316e7c1a0f4d94dd54a",
+          "bytes": 1623
+        },
+        {
+          "id": 16950668376,
+          "name": "b4-deferred-dialog-harness",
+          "sha256": "9a0b74dea264c5935e99ca8bdf003679426e7c5236f49e425e97334b0bbeacd3",
+          "bytes": 1401
+        },
+        {
+          "id": 16950771787,
+          "name": "b4-deferred-user-profile-pwsh",
+          "sha256": "c49a897d6f49dfbbafc40f2431a87c63da67babbc4438e4c57015ed1601e9201",
+          "bytes": 900
+        },
+        {
+          "id": 16950930834,
+          "name": "b4-deferred-crash-refusal",
+          "sha256": "9a8a5a7521c79957b61180e6eb0d0e09ffa40c68b07712f2819c2f1fcafd47a8",
+          "bytes": 989
+        },
+        {
+          "id": 16951000872,
+          "name": "b4-control-r2d-recovery",
+          "sha256": "b9a6a915390f30a39c53313f482340be2e458195723dd65df77e904b4692dbab",
+          "bytes": 11097
+        },
+        {
+          "id": 16951052458,
+          "name": "b4-control-m5-comparator",
+          "sha256": "99be88bc98e525c1e50e4a7dd5e5ae1375eed72e501a5b5df77f0b49bb3e62a0",
+          "bytes": 1246
+        },
+        {
+          "id": 16951057516,
+          "name": "b4-deferred-uninstall-plan-ps51",
+          "sha256": "c36c31774df0c69ca1d34bb40f0461650479204105432950977cd333f1da5cb9",
+          "bytes": 899
+        },
+        {
+          "id": 16951072855,
+          "name": "b4-component-early-access-recovery",
+          "sha256": "90aadc7415db07bcf43e15991d6e4b0b415fe4050b2e57480b0997b2a138a3ae",
+          "bytes": 10590
+        },
+        {
+          "id": 16951130953,
+          "name": "b4-deferred-user-profile-ps51",
+          "sha256": "d8b7bd5891df4c06aa35142485cb3a4d337f265248b15feb0baf51897c2d485d",
+          "bytes": 899
+        },
+        {
+          "id": 16951137149,
+          "name": "b4-component-historical",
+          "sha256": "72b439e9c1ccb55f1d3ae56bb9251e7f349a7687dae5d6fe43d9052bd04fa810",
+          "bytes": 943
+        },
+        {
+          "id": 16951137603,
+          "name": "b4-component-trial-installer-boundaries",
+          "sha256": "e9f9079ba19f9dd8796063bd6bffe68aef2761d31bfa7b948d30b3f2889aebe4",
+          "bytes": 7912
+        },
+        {
+          "id": 16951177390,
+          "name": "b4-deferred-native-backup",
+          "sha256": "977e1f3303b86f7dfd37762a3fe4c285aa8456c6887fd7813173c2ce30b6ae11",
+          "bytes": 2695
+        },
+        {
+          "id": 16951190552,
+          "name": "b4-component-generator-build-capture",
+          "sha256": "f25b88d97527433473205301900ee6b9c14dc1a53ee5cc7aaeeb4cdbf706791b",
+          "bytes": 6031
+        },
+        {
+          "id": 16951290386,
+          "name": "b4-deferred-upgrade-inventory",
+          "sha256": "56dbbea1c9b615137d4cd3cb8a358a005c0852e618bdfebd9c9bb6c1c138f01c",
+          "bytes": 1108
+        },
+        {
+          "id": 16951301772,
+          "name": "b4-component-s1-windows-2022",
+          "sha256": "1c4fe4b4741b786a3cd11ffdc10663b0154913f8050ec2d0bb4e2ed0e1e56571",
+          "bytes": 12888
+        },
+        {
+          "id": 16951325490,
+          "name": "b4-deferred-phone-privacy",
+          "sha256": "e7ed6f72da9764e0f8a75e855d7b0aeff65fc48a6b11d10c99715e016c0bdf35",
+          "bytes": 2176
+        },
+        {
+          "id": 16951340408,
+          "name": "b4-deferred-historical",
+          "sha256": "19088290afedbdc9b1fd9bf32d005cf39161f82372a24589901f2a38c6238dfe",
+          "bytes": 1081
+        },
+        {
+          "id": 16951440321,
+          "name": "b4-deferred-restart-batch",
+          "sha256": "75a9314c24716dc512ab83c9f75d40b05e1b0f8a378748892bf064758abf2e93",
+          "bytes": 2445
+        },
+        {
+          "id": 16951550120,
+          "name": "b4-control-service-summary",
+          "sha256": "272fe9cc77a45d99bc4d8263cdad423158b14ef202bcca29dea652660b72552d",
+          "bytes": 1241
+        },
+        {
+          "id": 16951600300,
+          "name": "b4-component-validation-admission",
+          "sha256": "33eea498bb86ce727d6f73f84441727c885376facf417ed0a5a3da7750b0e397",
+          "bytes": 10451
+        },
+        {
+          "id": 16951635125,
+          "name": "b4-deferred-gate",
+          "sha256": "43af4d20c5898c7bb21bfe34db1944218fd6401a5d98f991c962ed37243909c6",
+          "bytes": 678
+        },
+        {
+          "id": 16951635196,
+          "name": "b4-component-worker-filesystem",
+          "sha256": "6b1c6d2867b7e5f612a2db0640d332710fe26421b6f912851fe95ba39b99e587",
+          "bytes": 4600
+        }
+      ]
+    },
+    {
+      "id": "2b1",
+      "run": 49697703809,
+      "commit": "e29cddf039a6ebe3a9b3074fc5f87671806514ad",
+      "tree": "a45b9633abf66012d73cafe19b99380b2d2ba979",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "hybrid-phase2b1-verdict",
+      "member": "phase2b1-verdict.json",
+      "jobs": [
+        {
+          "id": 153086991460,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173710,
+          "name": "c4-toolchain-source",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173743,
+          "name": "M5 (paired-baseline)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173772,
+          "name": "c1-environment",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173817,
+          "name": "Fresh current regression for M5 paired comparison",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173864,
+          "name": "c3-nsis-extractor",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087173956,
+          "name": "historical",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087386552,
+          "name": "c2-dependencies",
+          "conclusion": "success"
+        },
+        {
+          "id": 153087987427,
+          "name": "Toolchain cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153093654762,
+          "name": "m5-regression-comparison",
+          "conclusion": "success"
+        },
+        {
+          "id": 153093882574,
+          "name": "Phase 2B-1 gate (not acceptance)",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16953037250,
+          "name": "b4-toolchain-historical",
+          "sha256": "02c4f666a18f61e771bfb5a26bf96a5d46e417b1e93a1a14f6eb5f1e2989837d",
+          "bytes": 1112
+        },
+        {
+          "id": 16953363224,
+          "name": "phase2b-admission",
+          "sha256": "78c8c0ea5fc7b6ac2a70945f190a43f45377d18988e24753d62ef5090a316704",
+          "bytes": 364
+        },
+        {
+          "id": 16953493363,
+          "name": "b4-toolchain-c4",
+          "sha256": "659b9e7d42cd81b91fd164ff45c22ebdee3e4098b5b0610b61e7b5312ac47b85",
+          "bytes": 81570
+        },
+        {
+          "id": 16953633323,
+          "name": "integration-regression",
+          "sha256": "f310a4eeb4aef520ab32f5fad9bffad4583c9e0ea302fe59d9f86dea1d46cbca",
+          "bytes": 397636
+        },
+        {
+          "id": 16953823202,
+          "name": "b4-toolchain-gate",
+          "sha256": "d2ba344a6d185154b319a9c7b935bb7fb803c2791265cf8f2af6892e77bbd137",
+          "bytes": 1791
+        },
+        {
+          "id": 16953863390,
+          "name": "hybrid-phase2b1-verdict",
+          "sha256": "e4937bcb7d6408edc6bf376289e7f9aa0afc84eceacc711e33e2b563e41cff3a",
+          "bytes": 5413
+        },
+        {
+          "id": 16953891768,
+          "name": "b4-toolchain-c2",
+          "sha256": "7ab072cd6fcd8fddb5870d57005dfdefa389adbf1ebeb7b722ce5ff047f60be7",
+          "bytes": 3828
+        },
+        {
+          "id": 16954091107,
+          "name": "b4-toolchain-c1",
+          "sha256": "d34086d61d9edef8979381eae9afad763bc7893611bb2324c3a7e80dc59251a4",
+          "bytes": 1649
+        },
+        {
+          "id": 16954251376,
+          "name": "b4-toolchain-c3",
+          "sha256": "1bb20c7c083482cdac6a05611cb571fbf1ebdf0bb5327a29447d1b1e132dc6c4",
+          "bytes": 4668
+        },
+        {
+          "id": 16954566718,
+          "name": "m5-paired-baseline",
+          "sha256": "597e2e5407b25ea28dfb9dcc9fca7afb2269d91b61c42d8fb2d09c34d9b5c4e3",
+          "bytes": 388601
+        },
+        {
+          "id": 16954900740,
+          "name": "m5-regression-comparison",
+          "sha256": "51b9ab614beb962938ce62308553d13f5dc44b330edcd45446aa362158e3ddaf",
+          "bytes": 10406
+        }
+      ]
+    },
+    {
+      "id": "2b2",
+      "run": 49776871356,
+      "commit": "cd307eeb4c94eb584041df0d57202327129fa6e2",
+      "tree": "a2e8a5d9f2873c3d991c103e85a8767ca275cb43",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "hybrid-phase2b2-verdict",
+      "member": "phase2b2-verdict.json",
+      "jobs": [
+        {
+          "id": 153349654070,
+          "name": "windows-engine",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16986983995,
+          "name": "hybrid-phase2b2-verdict",
+          "sha256": "e752a07df8ded23a9982916e45dd9609f79a124c549f3d81d0be0b2fec5c6148",
+          "bytes": 593693
+        }
+      ]
+    },
+    {
+      "id": "2c",
+      "run": 49778230113,
+      "commit": "59a3b63744c33d4bf7779bc01b7433e813fbc8ca",
+      "tree": "2f04b6185cd95014c710406cb4de0a16c116653d",
+      "attempt": 1,
+      "conclusion": "success",
+      "gate": "hybrid-phase2c-verdict",
+      "member": "phase2c-verdict.json",
+      "jobs": [
+        {
+          "id": 153354353976,
+          "name": "identity",
+          "conclusion": "success"
+        },
+        {
+          "id": 153354533908,
+          "name": "application-build",
+          "conclusion": "success"
+        },
+        {
+          "id": 153354533932,
+          "name": "build-history",
+          "conclusion": "success"
+        },
+        {
+          "id": 153355906884,
+          "name": "Application build cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153356080078,
+          "name": "payload-history",
+          "conclusion": "success"
+        },
+        {
+          "id": 153356080087,
+          "name": "actual-payload-verification",
+          "conclusion": "success"
+        },
+        {
+          "id": 153357079347,
+          "name": "Payload cumulative evidence gate (not acceptance)",
+          "conclusion": "success"
+        },
+        {
+          "id": 153357258587,
+          "name": "Phase 2C cumulative gate (not acceptance)",
+          "conclusion": "success"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 16986609428,
+          "name": "b4-build-historical",
+          "sha256": "9f90a6631d68e92441f046ae0e2bc61431806026e791a30601e676411e4d1328",
+          "bytes": 17504
+        },
+        {
+          "id": 16987229980,
+          "name": "b4-build-compiled-dist-not-installer",
+          "sha256": "bae2a7a9109d810d5b372cbb6989ee2d42366d6b25d836e6925befd58bddd30c",
+          "bytes": 1774771
+        },
+        {
+          "id": 16987673661,
+          "name": "b4-payload-gate",
+          "sha256": "bb95ec4bba9e4461fe46657fb6bf158ccef8cf7f4aab9dd4f744c0e83f73aed0",
+          "bytes": 973
+        },
+        {
+          "id": 16987984765,
+          "name": "phase2c-admission",
+          "sha256": "66cc699ab34f1394a26e850bde5425983d6e4f04cf2ae06b32310a3247ee8885",
+          "bytes": 357
+        },
+        {
+          "id": 16988227328,
+          "name": "b4-payload-offline-evidence",
+          "sha256": "228fd51adf869136ab292792e9914a8b9a2cdeb80a8b92306678055831d26e79",
+          "bytes": 96626
+        },
+        {
+          "id": 16988598757,
+          "name": "b4-payload-historical",
+          "sha256": "ea1b3c4419b288054d53431961dcdd3e0d0d160ca47147faec441cc1496d6a4e",
+          "bytes": 20091
+        },
+        {
+          "id": 16989082747,
+          "name": "hybrid-phase2c-verdict",
+          "sha256": "d8b45dd1e680f5cc7c7297d84b3d26dd33d84bdc8a9cf3176ce61be64dea734d",
+          "bytes": 1476
+        },
+        {
+          "id": 16989480613,
+          "name": "b4-build-evidence",
+          "sha256": "694507d7c0bc86a75f72a7e31342cb082eef0b0a7be086be66b4504635a34fdc",
+          "bytes": 21338
+        },
+        {
+          "id": 16990055139,
+          "name": "b4-build-gate",
+          "sha256": "26f8227176d782940237a62fd494adeff2e44ae348cb211fb142069064987d4a",
+          "bytes": 591
+        }
+      ]
+    }
+  ],
+  "reference": {
+    "run": 49656643703,
+    "commit": "44c35c7fa77452ff55cf3c69071064f6a894a9df",
+    "id": 16933553806,
+    "name": "b4-unified-final",
+    "sha256": "56ae9a910f56388c3f8e9dffbed84ce8c25f2c516aa35875707bc454eccad912"
+  }
+}
