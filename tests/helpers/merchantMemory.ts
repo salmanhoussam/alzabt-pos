@@ -71,3 +71,43 @@ export function nonAppSource(db: Db, description: string | null, productId: stri
     .run(rec, inv, line, linked ? productId : null, status, linked ? at : null, linked ? "cashier-01" : null, linked ? "Synthetic" : null, at, at);
   return rec;
 }
+
+let bulkSeq = 0;
+/**
+ * NON-APPLICATION BULK FIXTURE (MI R6). `n` final, LINKED_PRODUCT sources in one transaction, shaped
+ * exactly like an app link (final invoice, actor present) but written in SQL because the app path
+ * takes minutes for thousands of invoices. Ids sort in creation order within one call, prefixed by
+ * `prefix` so a caller can place a source before or after others in source-id order.
+ */
+export function bulkLinked(db: Db, n: number, description: (i: number) => string, productId: string, prefix = "bulk"): string[] {
+  const at = "2026-12-15T10:00:00.000Z";
+  const inv = db.prepare(`INSERT INTO invoices (id, status, currency, subtotal_minor, tax_minor, total_minor, paid_minor, balance_due_minor,
+    created_by_id, created_by_name, created_at, updated_at) VALUES (?, 'draft', 'USD', 0, 0, 0, 0, 0, 'synthetic', 'Synthetic', ?, ?)`);
+  const line = db.prepare(`INSERT INTO invoice_lines (id, invoice_id, line_no, description, quantity_milli, unit_price_minor, line_total_minor, created_at)
+    VALUES (?, ?, 1, ?, 1000, 0, 0, ?)`);
+  const fin = db.prepare(`UPDATE invoices SET status = 'final', invoice_number = ?, invoice_date = '2026-12-15', amount_in_words = 'synthetic',
+    issuer_snapshot_json = '{}', finalized_at = ? WHERE id = ?`);
+  const rec = db.prepare(`INSERT INTO invoice_reconciliation (id, invoice_id, invoice_line_id, classification, match_tier, matched_product_id,
+    differences_json, status, resolved_at, resolution_actor_id, resolution_actor_name, attempt_count, created_at, updated_at)
+    VALUES (?, ?, ?, 'PRODUCT_NOT_FOUND', 'none', ?, '[]', 'LINKED_PRODUCT', ?, 'cashier-01', 'Synthetic', 0, ?, ?)`);
+  const ids: string[] = [];
+  db.transaction(() => {
+    for (let i = 0; i < n; i++) {
+      const k = 7_000_000 + ++bulkSeq;
+      const id = `${prefix}-${String(i).padStart(7, "0")}-${k}`;
+      inv.run(`${id}-inv`, at, at); line.run(`${id}-line`, `${id}-inv`, description(i), at);
+      fin.run(k, at, `${id}-inv`); rec.run(id, `${id}-inv`, `${id}-line`, productId, at, at, at);
+      ids.push(id);
+    }
+  }).immediate();
+  return ids;
+}
+
+/** Project everything (bounded batches), as a scheduler would. */
+export function catchUpAll(m: { catchUp: (limit?: number) => { integrity: { missing: number; stale: number; rekey: number } } }): void {
+  for (let i = 0; i < 1000; i++) {
+    const r = m.catchUp(5000);
+    if (!r.integrity.missing && !r.integrity.stale && !r.integrity.rekey) return;
+  }
+  throw new Error("catch-up did not converge");
+}

@@ -3,7 +3,6 @@ import type { Db } from "../persistence/db";
 import { normalizeForSearch } from "../domain/arabic";
 import type { AuditActorTier } from "../domain/audit";
 import { businessDateOf } from "../domain/businessDay";
-import { merchantEvidenceCandidates, type MerchantCandidateResult } from "../domain/merchantEvidenceCandidates";
 import { merchantEvidenceDigest } from "./merchantEvidenceDigest";
 
 /**
@@ -33,8 +32,20 @@ import { merchantEvidenceDigest } from "./merchantEvidenceDigest";
 /** Bump when `normalizeForSearch` changes meaning. Old records are then re-keyed from their snapshot. */
 export const MERCHANT_MEMORY_NORMALIZER = 1;
 export const MERCHANT_MEMORY_SOURCE_KIND = "outgoing_reconciliation_link_v1";
-const MAX_ROWS = 1000;
 const MAX_ID = 128;
+/**
+ * R6 (MI-IR-03): PRESENTATION bounds only. Candidate aggregation is complete (SQL GROUP BY over every
+ * eligible same-key source), so these limit what is shown, never what is counted. `ambiguous`,
+ * `candidateCount` and every `sourceCount` are exact.
+ */
+export const MERCHANT_MEMORY_SHOWN_CANDIDATES = 20;
+export const MERCHANT_MEMORY_SHOWN_EVIDENCE = 20;
+/**
+ * R6 (MI-IR-04): the most unprojected or old-version sources a retrieval will inspect itself to prove
+ * that none of them carries the queried key. Above this, it fails closed (`catch-up-required`) exactly
+ * as R5 did; below it, unrelated pending enrollment no longer suppresses a suggestion.
+ */
+export const MERCHANT_MEMORY_INLINE_PENDING = 1000;
 
 /** A fresh, unguessable session per ledger open. Main mints it; the renderer only echoes it. */
 export function newLedgerSession(): string {
@@ -68,10 +79,23 @@ export interface MerchantIntegrity {
   /** Eligible records keyed by an older normalizer version. */
   readonly rekey: number;
 }
-export type MerchantSuggestion = MerchantCandidateResult & {
-  readonly reason?: "catch-up-required" | "source-missing" | "error";
-  readonly integrity?: MerchantIntegrity;
-};
+/** One candidate product. `sourceIds` is a bounded, ordered sample; `sourceCount` is exact. */
+export interface MerchantCandidateView {
+  readonly productId: string;
+  readonly sourceIds: readonly string[];
+  readonly sourceCount: number;
+}
+export type MerchantSuggestion =
+  | { readonly status: "unavailable" | "none"; readonly candidates: readonly [];
+      readonly reason?: "catch-up-required" | "source-missing" | "error";
+      readonly integrity?: MerchantIntegrity; readonly scope?: MerchantIntegrity }
+  | { readonly status: "suggestions"; readonly ambiguous: boolean;
+      readonly candidates: readonly MerchantCandidateView[];
+      /** Exact number of distinct candidate products (may exceed `candidates.length`). */
+      readonly candidateCount: number;
+      readonly integrity: MerchantIntegrity;
+      /** Pending work that could affect THIS key (all zero here); `integrity` is the global count. */
+      readonly scope: MerchantIntegrity };
 
 export interface MerchantSourceView {
   readonly sourceId: string;
@@ -188,6 +212,18 @@ export class MerchantMemoryService {
    * Suggestions for the reconciliation row the operator is looking at. Reads that row's description
    * from the database. Complete or `unavailable`: never a guess from a partial projection. One read
    * transaction, so the accounting and the lookup see the same snapshot.
+   *
+   * R6 (MI-IR-03): candidates are aggregated in SQL over EVERY eligible same-key source, grouped by
+   * the effective product (correction applied, disabled/revoked excluded, inactive products
+   * excluded). There is no row cap on aggregation, so a conflicting contributor beyond any
+   * presentation limit is always counted. Only the evidence shown is bounded.
+   *
+   * R6 (MI-IR-04): completeness is required for THIS key. Pending work elsewhere — an unprojected
+   * link, a stale or an old-version record — blocks the suggestion only if it could carry this key.
+   * Unprojected and old-version sources are re-normalized here, up to MERCHANT_MEMORY_INLINE_PENDING;
+   * above that the retrieval fails closed as before. Stale records are scoped by their snapshot key
+   * (a changed source is demoted and never contributes again), and an old-version stale record is
+   * always treated as affecting.
    */
   suggest(reconciliationId: string): MerchantSuggestion {
     this.deps.requireAccess();
@@ -196,37 +232,78 @@ export class MerchantMemoryService {
     }
     try {
       return this.deps.db.transaction((): MerchantSuggestion => {
-        const current = this.deps.db.prepare(`SELECT r.id AS id, l.description AS description FROM invoice_reconciliation r
+        const db = this.deps.db;
+        const current = db.prepare(`SELECT r.id AS id, l.description AS description FROM invoice_reconciliation r
           JOIN invoice_lines l ON l.id = r.invoice_line_id WHERE r.id = ?`).get(reconciliationId) as { id: string; description: string | null } | undefined;
         if (!current) return { status: "unavailable", candidates: [], reason: "source-missing" };
         if (typeof current.description !== "string" || current.description.length > 512) return { status: "none", candidates: [] };
         const key = this.norm.normalize(current.description);
         if (!key) return { status: "none", candidates: [] };
         const integrity = this.integrity();
-        if (integrity.missing || integrity.stale || integrity.rekey) {
-          return { status: "unavailable", candidates: [], reason: "catch-up-required", integrity };
+        const scope = this.scopedIntegrity(key, integrity);
+        if (scope === null || scope.missing || scope.stale || scope.rekey) {
+          return { status: "unavailable", candidates: [], reason: "catch-up-required", integrity, ...(scope ? { scope } : {}) };
         }
         this.deps.afterIntegrity?.();
-        const rows = this.deps.db.prepare(`SELECT s.source_id AS sourceId, s.snap_description AS description,
-            s.snap_product_id AS productId, o.state AS state, o.replacement_product_id AS replacement
-          FROM merchant_memory_source s
-          LEFT JOIN merchant_memory_override o ON o.source_kind = '${MERCHANT_MEMORY_SOURCE_KIND}' AND o.source_id = s.source_id
-          WHERE s.eligible = 1 AND s.normalizer = ? AND s.match_key = ? ORDER BY s.source_id LIMIT ${MAX_ROWS + 1}`)
-          .all(this.norm.version, key) as Array<{ sourceId: string; description: string; productId: string; state: string | null; replacement: string | null }>;
-        if (rows.length > MAX_ROWS) return { status: "unavailable", candidates: [], reason: "error", integrity };
-        const active = this.deps.db.prepare("SELECT 1 FROM catalog_products WHERE id = ? AND is_active = 1");
-        const eligible = rows.flatMap((row) => {
-          if (row.state === "disabled" || row.state === "revoked") return [];
-          const productId = row.state === "corrected" ? row.replacement : row.productId;
-          return productId && active.get(productId) ? [{ sourceId: row.sourceId, description: row.description, productId }] : [];
-        });
-        return { ...merchantEvidenceCandidates(current.description, current.id, eligible, true), integrity };
+        const effective = `SELECT s.source_id AS sourceId,
+              CASE WHEN o.state = 'corrected' THEN o.replacement_product_id ELSE s.snap_product_id END AS productId
+            FROM merchant_memory_source s
+            LEFT JOIN merchant_memory_override o ON o.source_kind = '${MERCHANT_MEMORY_SOURCE_KIND}' AND o.source_id = s.source_id
+            WHERE s.eligible = 1 AND s.normalizer = @v AND s.match_key = @key AND s.source_id <> @self
+              AND (o.state IS NULL OR o.state NOT IN ('disabled', 'revoked'))`;
+        const groups = db.prepare(`SELECT e.productId AS productId, count(*) AS n, count(*) OVER () AS total
+            FROM (${effective}) e JOIN catalog_products p ON p.id = e.productId AND p.is_active = 1
+            GROUP BY e.productId ORDER BY e.productId LIMIT ${MERCHANT_MEMORY_SHOWN_CANDIDATES}`)
+          .all({ v: this.norm.version, key, self: current.id }) as Array<{ productId: string; n: number | bigint; total: number | bigint }>;
+        if (!groups.length) return { status: "none", candidates: [] };
+        const evidence = db.prepare(`SELECT e.sourceId AS sourceId FROM (${effective}) e
+            WHERE e.productId = @product ORDER BY e.sourceId LIMIT ${MERCHANT_MEMORY_SHOWN_EVIDENCE}`);
+        const candidateCount = Number(groups[0]!.total);
+        const candidates = groups.map((g) => ({
+          productId: g.productId,
+          sourceIds: (evidence.all({ v: this.norm.version, key, self: current.id, product: g.productId }) as Array<{ sourceId: string }>).map((r) => r.sourceId),
+          sourceCount: Number(g.n),
+        }));
+        return { status: "suggestions", ambiguous: candidateCount > 1, candidates, candidateCount, integrity, scope };
       })();
     } catch {
       // Optional intelligence must not turn a core action into a failure. Per-row problems no
       // longer reach here; only systemic ones (e.g. a missing table) do.
       return { status: "unavailable", candidates: [], reason: "error" };
     }
+  }
+
+  /**
+   * R6 (MI-IR-04). Of the global pending work, how much could affect `key`? null = too much to
+   * inspect inline (fail closed). Runs inside the caller's read transaction.
+   */
+  private scopedIntegrity(key: string, global: MerchantIntegrity): MerchantIntegrity | null {
+    if (!global.missing && !global.stale && !global.rekey) return { missing: 0, stale: 0, rekey: 0 };
+    if (global.missing > MERCHANT_MEMORY_INLINE_PENDING || global.rekey > MERCHANT_MEMORY_INLINE_PENDING) return null;
+    const db = this.deps.db;
+    const carries = (d: unknown) => typeof d === "string" && d.length <= 512 && this.norm.normalize(d) === key;
+    let missing = 0, rekey = 0, stale = 0;
+    if (global.missing) {
+      // The same join catch-up projects from: what it WOULD key each unprojected link by.
+      const rows = db.prepare(`SELECT l.description AS d FROM invoice_reconciliation r
+          LEFT JOIN invoice_lines l ON l.id = r.invoice_line_id
+          WHERE r.status = 'LINKED_PRODUCT' AND NOT EXISTS (SELECT 1 FROM merchant_memory_source s WHERE s.source_id = r.id)
+          LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all() as Array<{ d: unknown }>;
+      if (rows.length > MERCHANT_MEMORY_INLINE_PENDING) return null;
+      missing = rows.filter((r) => carries(r.d)).length;
+    }
+    if (global.rekey) {
+      const rows = db.prepare(`SELECT snap_description AS d FROM merchant_memory_source WHERE eligible = 1 AND normalizer <> ?
+          LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all(this.norm.version) as Array<{ d: unknown }>;
+      if (rows.length > MERCHANT_MEMORY_INLINE_PENDING) return null;
+      rekey = rows.filter((r) => carries(r.d)).length;
+    }
+    if (global.stale) {
+      const n = db.prepare(`SELECT count(*) AS n ${STALE_JOIN} WHERE s.eligible = 1 AND ${STALE_PREDICATE}
+          AND ((s.normalizer = ? AND s.match_key = ?) OR s.normalizer <> ?)`).get(this.norm.version, key, this.norm.version) as { n: number | bigint };
+      stale = Number(n.n);
+    }
+    return { missing, stale, rekey };
   }
 
   // ── Owner management ────────────────────────────────────────────────────────────────────────
