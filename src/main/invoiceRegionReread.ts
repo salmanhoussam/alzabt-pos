@@ -89,28 +89,42 @@ export function tesseractRegionEngine(worker: Worker, image: string | Buffer, re
  * The image LAST read, kept in main memory only (never on disk, never sent to the renderer), bound
  * to its SHA-256. A region reread is accepted only for that exact image; reading another photo
  * replaces it, and `clear()` forgets it. Holds no ledger or merchant data.
+ *
+ * OCR R4.2 (OCR-IR-03): every `remember` and `clear` starts a new GENERATION. A reread captures the
+ * generation it started in and returns null if the session moved on while the engine ran — a new
+ * photo, a re-read of the SAME bytes, a rotation (which clears) — so a late result can never be
+ * restored into a later session. The check runs after every await, not only before.
  */
 export class RegionReadSession {
   private last: { readonly bytes: Buffer; readonly sha256: string; readonly width: number; readonly height: number } | null = null;
+  private generation = 0;
 
   remember(bytes: Buffer, width: number, height: number): { readonly sha256: string; readonly width: number; readonly height: number } {
     if (!Buffer.isBuffer(bytes) || bytes.length === 0 || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
       throw new DomainError("INVALID_INPUT", "Region source image refused");
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
+    this.generation += 1;
     this.last = { bytes: Buffer.from(bytes), sha256, width, height };
     return { sha256, width, height };
   }
 
-  clear(): void { this.last = null; }
+  clear(): void { this.generation += 1; this.last = null; }
 
-  /** null when nothing was read yet or the designation names another image. */
+  /**
+   * null when nothing was read yet, the designation names another image, or (R4.2) the session was
+   * replaced or cleared before the reread completed.
+   */
   async reread(designation: TableDesignation, engineFor: (image: Buffer) => Promise<{ readonly engine: RegionEngine; readonly dispose: () => Promise<void> }>): Promise<RegionReread | null> {
     const last = this.last;
+    const generation = this.generation;
     if (!last || designation.imageSha256 !== last.sha256) return null;
+    const current = () => this.generation === generation && this.last === last;
     const { engine, dispose } = await engineFor(last.bytes);
     try {
-      return await rereadRegion(engine, { designation, imageSha256: last.sha256, image: { width: last.width, height: last.height } });
+      if (!current()) return null;
+      const result = await rereadRegion(engine, { designation, imageSha256: last.sha256, image: { width: last.width, height: last.height } });
+      return current() ? result : null;
     } finally {
       await dispose();
     }

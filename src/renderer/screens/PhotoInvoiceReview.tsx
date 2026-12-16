@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { TableDesignation } from "../../domain/ocrRegion";
 import type { InvoicePhotoRegionResultDto } from "../../shared/ipcContract";
-import { type DragRect, designationFromDrag, manualPrefill, newDesignationId, type ReadImage } from "../photoRegion";
+import { type AppliedRegion, type DragRect, designationFromDrag, manualPrefill, newDesignationId, type ReadImage, recordApplied, regionApplyDecision } from "../photoRegion";
 import { formatDecimal, parseDecimal } from "../../domain/money";
 import { useT } from "../i18n";
 import { dirFor } from "../../shared/i18n";
@@ -111,6 +111,7 @@ export function PhotoInvoiceReview({
   image = null,
   onDesignate,
   regionResult = null,
+  regionDesignation = null,
   regionState = "idle",
 }: {
   rows: readonly ExtractedRow[];
@@ -129,6 +130,8 @@ export function PhotoInvoiceReview({
   image?: ReadImage | null;
   onDesignate?: (designation: TableDesignation) => void;
   regionResult?: InvoicePhotoRegionResultDto | null;
+  /** OCR R4.2: the designation `regionResult` was produced for (consumption and overlap checks). */
+  regionDesignation?: TableDesignation | null;
   regionState?: "idle" | "reading" | "unavailable" | "failed";
 }) {
   const [rows, setRows] = useState<ReviewRow[]>(() => startReview(mode === "photo-only" && extracted.length === 0 ? [manualRow()] : extracted));
@@ -159,6 +162,14 @@ export function PhotoInvoiceReview({
     const d = drag && image ? designationFromDrag(drag, width, image, newDesignationId()) : null;
     setDrag(null);
     if (d && onDesignate) { setDesignating(false); onDesignate(d); }
+  };
+  // OCR R4.2 (OCR-IR-04): region proposals already applied in this review (reset with the review on a re-read).
+  const [applied, setApplied] = useState<readonly AppliedRegion[]>([]);
+  const applyDecision = regionApplyDecision(regionResult, regionDesignation, applied);
+  const applyRegion = () => {
+    if (!regionResult || !regionDesignation) return;
+    for (const item of regionResult.items) { const p = manualPrefill(item); addManual(null, p.text, p.name); }
+    setApplied((a) => recordApplied(a, regionDesignation));
   };
   const set = (id: string, f: (r: ReviewRow) => ReviewRow) => {
     onEdit?.();
@@ -296,10 +307,23 @@ export function PhotoInvoiceReview({
                       <li key={i} data-testid="photo-region-item">{manualPrefill(item).text}</li>
                     ))}
                   </ul>
-                  <button type="button" className="btn small" data-testid="photo-region-add"
-                    onClick={() => { for (const item of regionResult.items) { const p = manualPrefill(item); addManual(null, p.text, p.name); } }}>
-                    أضف هذه الأسطر يدوياً للمراجعة
-                  </button>
+                  {applyDecision.kind === "add" && (
+                    <button type="button" className="btn small" data-testid="photo-region-add" onClick={applyRegion}>
+                      أضف هذه الأسطر يدوياً للمراجعة
+                    </button>
+                  )}
+                  {(applyDecision.kind === "consumed" || applyDecision.kind === "overlaps") && (
+                    <>
+                      <p className="small" data-testid={applyDecision.kind === "consumed" ? "photo-region-added" : "photo-region-overlap"}>
+                        {applyDecision.kind === "consumed"
+                          ? "أُضيفت أسطر هذه المنطقة للمراجعة. الضغط مرة ثانية لا يكرّرها."
+                          : "هذه المنطقة تتداخل مع منطقة أضفت أسطرها سابقاً، فقد تتكرّر الأسطر. لا يُضاف شيء إلا إذا قصدت ذلك."}
+                      </p>
+                      <button type="button" className="btn small ghost" data-testid="photo-region-add-again" onClick={applyRegion}>
+                        أضفها مرة أخرى عن قصد
+                      </button>
+                    </>
+                  )}
                 </>
               ) : (
                 <p className="small" data-testid="photo-region-empty">

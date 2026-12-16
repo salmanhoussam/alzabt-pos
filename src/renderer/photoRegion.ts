@@ -46,6 +46,44 @@ export function acceptRegionResult(current: { readonly designation: TableDesigna
   return decideReread({ designation: current.designation, imageSha256: current.image.sha256 }, result).accept;
 }
 
+/**
+ * OCR R4.2 (OCR-IR-04) — proposal consumption. A region proposal is applied ONCE by the ordinary
+ * button; after that it is consumed. A proposal whose region overlaps a region already applied on
+ * the same image is not applied by the ordinary button either, because its rows may repeat rows
+ * already added. In both cases only the explicit «add again on purpose» action applies it — a
+ * deliberate manual addition is never blocked, it is just never accidental. Applying never edits or
+ * removes an existing row (it appends), so manual corrections are preserved.
+ */
+export interface AppliedRegion {
+  readonly designationId: string;
+  readonly imageSha256: string;
+  readonly region: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+}
+export type RegionApplyDecision =
+  | { readonly kind: "none" }
+  | { readonly kind: "add" }
+  | { readonly kind: "consumed" }
+  | { readonly kind: "overlaps"; readonly regions: number };
+
+const overlap = (a: AppliedRegion["region"], b: AppliedRegion["region"]) =>
+  Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0);
+
+export function regionApplyDecision(result: InvoicePhotoRegionResultDto | null, designation: TableDesignation | null,
+  applied: readonly AppliedRegion[]): RegionApplyDecision {
+  if (!result || result.status !== "items" || result.items.length === 0) return { kind: "none" };
+  if (!designation || designation.id !== result.designationId || designation.imageSha256 !== result.imageSha256) return { kind: "none" };
+  const sameImage = applied.filter((a) => a.imageSha256 === result.imageSha256);
+  if (sameImage.some((a) => a.designationId === result.designationId)) return { kind: "consumed" };
+  const overlapping = sameImage.filter((a) => overlap(a.region, designation.region)).length;
+  return overlapping > 0 ? { kind: "overlaps", regions: overlapping } : { kind: "add" };
+}
+
+/** Record an application (ordinary or deliberate). Idempotent per designation. */
+export function recordApplied(applied: readonly AppliedRegion[], designation: TableDesignation): readonly AppliedRegion[] {
+  if (applied.some((a) => a.designationId === designation.id && a.imageSha256 === designation.imageSha256)) return applied;
+  return [...applied, { designationId: designation.id, imageSha256: designation.imageSha256, region: { ...designation.region } }];
+}
+
 /** The manual-row prefill for one designated item: the name only, plus the read text for reference. */
 export function manualPrefill(item: InvoicePhotoPartialItemDto): { readonly name: string; readonly text: string } {
   const cell = (c: InvoicePhotoPartialItemDto["quantity"]) => (c.values.length ? c.values.join(" / ") : "—");

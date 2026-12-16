@@ -21,7 +21,7 @@ import { formatDecimal } from "../../domain/money";
 import type { ExtractedRow, ReviewPlan } from "../../domain/photoInvoiceReview";
 import type { AdminProductDto, InvoicePhotoRegionResultDto, ReadInvoicePhotoResponse } from "../../shared/ipcContract";
 import type { TableDesignation } from "../../domain/ocrRegion";
-import { acceptRegionResult, regionRequest } from "../photoRegion";
+import { acceptRegionResult, type ReadImage, regionRequest } from "../photoRegion";
 import { PhotoInvoiceReview, type RowMeta } from "./PhotoInvoiceReview";
 
 type Read = Extract<ReadInvoicePhotoResponse, { status: "read" }>;
@@ -108,24 +108,51 @@ export function PhotoInvoiceFlow({
   // CURRENT designation, so a result that arrives after a redraw is refused (acceptRegionResult).
   const designationRef = useRef<TableDesignation | null>(null);
   const [regionResult, setRegionResult] = useState<InvoicePhotoRegionResultDto | null>(null);
+  const [regionFor, setRegionFor] = useState<TableDesignation | null>(null);
   const [regionState, setRegionState] = useState<"idle" | "reading" | "unavailable" | "failed">("idle");
+  // OCR R4.2 (OCR-IR-03): the region GENERATION and the CURRENT image, read after every await. A
+  // rotation, a re-read, a new photo or closing the flow bumps the generation, so a result that
+  // completes later is dropped even if it names the same designation and the same image bytes. The
+  // image is read from a ref, never from the `read` captured when the request started.
+  const regionGen = useRef(0);
+  const imageRef = useRef<ReadImage | null>(null);
+  /** The image designation is offered on: null while a rotation or re-read is pending or after it failed. */
+  const [regionImage, setRegionImage] = useState<ReadImage | null>(null);
+  const invalidateRegion = (image: ReadImage | null) => {
+    regionGen.current += 1;
+    imageRef.current = image;
+    setRegionImage(image);
+    designationRef.current = null;
+    setRegionResult(null);
+    setRegionFor(null);
+    setRegionState("idle");
+  };
   const designate = async (d: TableDesignation) => {
+    const gen = regionGen.current;
     designationRef.current = d;
     setRegionResult(null);
+    setRegionFor(null);
     setRegionState("reading");
     try {
       const r = await call(pos().readInvoicePhoto({ mode: "read", region: regionRequest(d) }));
+      if (regionGen.current !== gen) return; // the photo, its reading or the flow changed meanwhile
       if (designationRef.current !== d) return; // a newer drawing replaced this one
       if (r.status !== "region") return setRegionState("unavailable");
-      if (!acceptRegionResult({ designation: designationRef.current, image: read?.status === "read" ? read.image ?? null : null }, r.region)) return setRegionState("failed");
+      if (!acceptRegionResult({ designation: designationRef.current, image: imageRef.current }, r.region)) return setRegionState("failed");
       setRegionResult(r.region);
+      setRegionFor(d);
       setRegionState("idle");
     } catch {
-      if (designationRef.current === d) setRegionState("failed");
+      if (regionGen.current === gen && designationRef.current === d) setRegionState("failed");
     }
+  };
+  const close = (created: number) => {
+    invalidateRegion(null);
+    onClose(created);
   };
 
   const start = async (mode: Mode) => {
+    invalidateRegion(null);
     setStage("reading");
     setLastMode(mode);
     setError(null);
@@ -134,8 +161,7 @@ export function PhotoInvoiceFlow({
       if (r.status !== "read") return setStage("start");
       setRead(r);
       designationRef.current = null;
-      setRegionResult(null);
-      setRegionState("idle");
+      invalidateRegion(r.mode === "read" || r.mode === undefined ? r.image ?? null : null);
       setTurns(r.orientation?.quarterTurns ?? 0);
       setEdited(false);
       setStage("review");
@@ -198,12 +224,16 @@ export function PhotoInvoiceFlow({
   const rotate = async (delta: 1 | -1) => {
     if (!read || rotating) return;
     const next = (turns + delta + 4) % 4;
+    // R4.2: the shown photo is about to change orientation; any region in flight or on screen refers
+    // to the old one. Main forgets the read image on a photo-only read, so designation is offered
+    // again only after «إعادة القراءة» returns a new image identity.
+    invalidateRegion(null);
     setRotating(true);
     setError(null);
     try {
       const r = await call(pos().readInvoicePhoto({ mode: "photo-only", ...again, quarterTurns: next }));
       if (r.status === "read") {
-        setRead({ ...read, preview: r.preview, orientation: r.orientation });
+        setRead({ ...read, preview: r.preview, orientation: r.orientation, image: undefined });
         setTurns(next);
       }
     } catch (e) {
@@ -217,12 +247,14 @@ export function PhotoInvoiceFlow({
     if (!read) return;
     if (edited && !confirmed) return setAskReread(true);
     setAskReread(false);
+    invalidateRegion(null);
     setRotating(true);
     setError(null);
     try {
       const r = await call(pos().readInvoicePhoto({ mode: "read", ...again, quarterTurns: turns }));
       if (r.status === "read") {
         setRead(r);
+        invalidateRegion(r.image ?? null);
         setEdited(false);
         setReviewKey((k) => k + 1);
       }
@@ -309,9 +341,10 @@ export function PhotoInvoiceFlow({
                 meta={meta}
                 currency={read.currency}
                 preview={read.preview}
-                image={read.mode === "read" ? read.image ?? null : null}
+                image={read.mode === "read" ? regionImage : null}
                 onDesignate={(d) => void designate(d)}
                 regionResult={regionResult}
+                regionDesignation={regionFor}
                 regionState={regionState}
                 unexplained={read.unexplained}
                 mode={read.mode ?? "read"}
@@ -320,7 +353,7 @@ export function PhotoInvoiceFlow({
                   setPlan(p);
                   setStage("confirm");
                 }}
-                onCancel={() => onClose(0)}
+                onCancel={() => close(0)}
               />
             </div>
             {stage === "confirm" && plan && (
