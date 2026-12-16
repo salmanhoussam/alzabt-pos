@@ -5,4 +5,4 @@
  */
 import base from "../../vitest.config.mts";
 
-export default { ...base, test: { ...base.test, include: ["validation/mi01-r6/merchantMemoryScale.test.ts"], testTimeout: 3_600_000 } };
+export default { ...base, test: { ...base.test, include: ["validation/mi01-r6/*.test.ts"], testTimeout: 3_600_000 } };

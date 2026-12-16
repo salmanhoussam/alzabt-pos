@@ -88,14 +88,18 @@ export interface MerchantCandidateView {
 export type MerchantSuggestion =
   | { readonly status: "unavailable" | "none"; readonly candidates: readonly [];
       readonly reason?: "catch-up-required" | "source-missing" | "error";
-      readonly integrity?: MerchantIntegrity; readonly scope?: MerchantIntegrity }
+      /** R6: pending work that could affect THIS key (absent when there was too much to inspect). */
+      readonly integrity?: MerchantIntegrity }
   | { readonly status: "suggestions"; readonly ambiguous: boolean;
       readonly candidates: readonly MerchantCandidateView[];
       /** Exact number of distinct candidate products (may exceed `candidates.length`). */
       readonly candidateCount: number;
-      readonly integrity: MerchantIntegrity;
-      /** Pending work that could affect THIS key (all zero here); `integrity` is the global count. */
-      readonly scope: MerchantIntegrity };
+      /**
+       * R6: pending work that could affect THIS key — all zero here, by construction. The GLOBAL
+       * accounting is `integrity()` (and `inspect()`); it is not recomputed on every retrieval because
+       * at ~120k links it costs ~0.8 s (validation/mi01-r6 profile).
+       */
+      readonly integrity: MerchantIntegrity };
 
 export interface MerchantSourceView {
   readonly sourceId: string;
@@ -223,7 +227,8 @@ export class MerchantMemoryService {
    * Unprojected and old-version sources are re-normalized here, up to MERCHANT_MEMORY_INLINE_PENDING;
    * above that the retrieval fails closed as before. Stale records are scoped by their snapshot key
    * (a changed source is demoted and never contributes again), and an old-version stale record is
-   * always treated as affecting.
+   * always treated as affecting. The global accounting is no longer run per retrieval (cost: see
+   * scopedIntegrity).
    */
   suggest(reconciliationId: string): MerchantSuggestion {
     this.deps.requireAccess();
@@ -239,10 +244,10 @@ export class MerchantMemoryService {
         if (typeof current.description !== "string" || current.description.length > 512) return { status: "none", candidates: [] };
         const key = this.norm.normalize(current.description);
         if (!key) return { status: "none", candidates: [] };
-        const integrity = this.integrity();
-        const scope = this.scopedIntegrity(key, integrity);
-        if (scope === null || scope.missing || scope.stale || scope.rekey) {
-          return { status: "unavailable", candidates: [], reason: "catch-up-required", integrity, ...(scope ? { scope } : {}) };
+        const integrity = this.scopedIntegrity(key);
+        if (integrity === null) return { status: "unavailable", candidates: [], reason: "catch-up-required" };
+        if (integrity.missing || integrity.stale || integrity.rekey) {
+          return { status: "unavailable", candidates: [], reason: "catch-up-required", integrity };
         }
         this.deps.afterIntegrity?.();
         const effective = `SELECT s.source_id AS sourceId,
@@ -264,7 +269,7 @@ export class MerchantMemoryService {
           sourceIds: (evidence.all({ v: this.norm.version, key, self: current.id, product: g.productId }) as Array<{ sourceId: string }>).map((r) => r.sourceId),
           sourceCount: Number(g.n),
         }));
-        return { status: "suggestions", ambiguous: candidateCount > 1, candidates, candidateCount, integrity, scope };
+        return { status: "suggestions", ambiguous: candidateCount > 1, candidates, candidateCount, integrity };
       })();
     } catch {
       // Optional intelligence must not turn a core action into a failure. Per-row problems no
@@ -274,36 +279,47 @@ export class MerchantMemoryService {
   }
 
   /**
-   * R6 (MI-IR-04). Of the global pending work, how much could affect `key`? null = too much to
-   * inspect inline (fail closed). Runs inside the caller's read transaction.
+   * R6 (MI-IR-04). The pending work that could affect `key`; null = too much to inspect inline (fail
+   * closed). Runs inside the caller's read transaction, so it sees the same snapshot as the lookup.
+   *
+   * - stale: scoped in SQL to records keyed `key` under the current normalizer, plus every record on
+   *   another normalizer version (always treated as affecting). Index range scans only (~0.1 ms).
+   * - missing (unprojected links) and rekey (old-version records): their descriptions are
+   *   re-normalized here, at most MERCHANT_MEMORY_INLINE_PENDING of each. Finding the unprojected
+   *   links is a global anti-join (~190 ms at 120k links), so its result is CACHED and keyed by the
+   *   database's state: `total_changes()` (every write on this connection) and `PRAGMA data_version`
+   *   (every commit by another connection). Any write invalidates it; nothing else can change it.
    */
-  private scopedIntegrity(key: string, global: MerchantIntegrity): MerchantIntegrity | null {
-    if (!global.missing && !global.stale && !global.rekey) return { missing: 0, stale: 0, rekey: 0 };
-    if (global.missing > MERCHANT_MEMORY_INLINE_PENDING || global.rekey > MERCHANT_MEMORY_INLINE_PENDING) return null;
+  private scopedIntegrity(key: string): MerchantIntegrity | null {
     const db = this.deps.db;
+    const v = this.norm.version;
     const carries = (d: unknown) => typeof d === "string" && d.length <= 512 && this.norm.normalize(d) === key;
-    let missing = 0, rekey = 0, stale = 0;
-    if (global.missing) {
-      // The same join catch-up projects from: what it WOULD key each unprojected link by.
-      const rows = db.prepare(`SELECT l.description AS d FROM invoice_reconciliation r
-          LEFT JOIN invoice_lines l ON l.id = r.invoice_line_id
-          WHERE r.status = 'LINKED_PRODUCT' AND NOT EXISTS (SELECT 1 FROM merchant_memory_source s WHERE s.source_id = r.id)
-          LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all() as Array<{ d: unknown }>;
-      if (rows.length > MERCHANT_MEMORY_INLINE_PENDING) return null;
-      missing = rows.filter((r) => carries(r.d)).length;
-    }
-    if (global.rekey) {
-      const rows = db.prepare(`SELECT snap_description AS d FROM merchant_memory_source WHERE eligible = 1 AND normalizer <> ?
-          LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all(this.norm.version) as Array<{ d: unknown }>;
-      if (rows.length > MERCHANT_MEMORY_INLINE_PENDING) return null;
-      rekey = rows.filter((r) => carries(r.d)).length;
-    }
-    if (global.stale) {
-      const n = db.prepare(`SELECT count(*) AS n ${STALE_JOIN} WHERE s.eligible = 1 AND ${STALE_PREDICATE}
-          AND ((s.normalizer = ? AND s.match_key = ?) OR s.normalizer <> ?)`).get(this.norm.version, key, this.norm.version) as { n: number | bigint };
-      stale = Number(n.n);
-    }
-    return { missing, stale, rekey };
+    const pending = this.pendingDescriptions();
+    if (pending === null) return null;
+    const count = (sql: string, ...args: unknown[]) => Number((db.prepare(sql).get(...args) as { n: number | bigint }).n);
+    const stale = count(`SELECT count(*) AS n ${STALE_JOIN} WHERE s.eligible = 1 AND s.normalizer = ? AND s.match_key = ? AND ${STALE_PREDICATE}`, v, key)
+      + count(`SELECT count(*) AS n ${STALE_JOIN} WHERE s.eligible = 1 AND (s.normalizer < ? OR s.normalizer > ?) AND ${STALE_PREDICATE}`, v, v);
+    return { missing: pending.missing.filter(carries).length, stale, rekey: pending.rekey.filter(carries).length };
+  }
+
+  private pendingCache: { readonly state: string; readonly value: { readonly missing: readonly unknown[]; readonly rekey: readonly unknown[] } | null } | null = null;
+
+  /** Descriptions of unprojected links and old-version records, or null when either exceeds the bound. */
+  private pendingDescriptions(): { readonly missing: readonly unknown[]; readonly rekey: readonly unknown[] } | null {
+    const db = this.deps.db;
+    const changes = (db.prepare("SELECT total_changes() AS t").get() as { t: number | bigint }).t;
+    const version = (db.prepare("PRAGMA data_version").get() as { data_version: number | bigint }).data_version;
+    const state = `${changes}:${version}:${this.norm.version}`;
+    if (this.pendingCache?.state === state) return this.pendingCache.value;
+    const missing = (db.prepare(`SELECT l.description AS d FROM invoice_reconciliation r
+        LEFT JOIN invoice_lines l ON l.id = r.invoice_line_id
+        WHERE r.status = 'LINKED_PRODUCT' AND NOT EXISTS (SELECT 1 FROM merchant_memory_source s WHERE s.source_id = r.id)
+        LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all() as Array<{ d: unknown }>).map((r) => r.d);
+    const rekey = (db.prepare(`SELECT snap_description AS d FROM merchant_memory_source WHERE eligible = 1 AND (normalizer < ? OR normalizer > ?)
+        LIMIT ${MERCHANT_MEMORY_INLINE_PENDING + 1}`).all(this.norm.version, this.norm.version) as Array<{ d: unknown }>).map((r) => r.d);
+    const value = missing.length > MERCHANT_MEMORY_INLINE_PENDING || rekey.length > MERCHANT_MEMORY_INLINE_PENDING ? null : { missing, rekey };
+    this.pendingCache = { state, value };
+    return value;
   }
 
   // ── Owner management ────────────────────────────────────────────────────────────────────────

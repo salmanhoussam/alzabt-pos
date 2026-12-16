@@ -9,6 +9,8 @@ import {
   newLedgerSession, type MerchantSuggestion,
 } from "../../src/application/merchantMemoryService";
 import { normalizeForSearch } from "../../src/domain/arabic";
+import { openDatabase } from "../../src/persistence/db";
+import { MIGRATIONS } from "../../src/persistence/migrations";
 import { type Harness, makeHarness, tempDir } from "../helpers/harness";
 import { bulkLinked, catchUpAll, confirmedLink, memoryFor, product, reviewRow } from "../helpers/merchantMemory";
 
@@ -97,20 +99,37 @@ describe("MI-IR-03 — aggregation is complete; only presentation is bounded", (
 });
 
 describe("MI-IR-04 — pending work blocks only the keys it could affect", () => {
+  it("the cached pending scan is invalidated by any write, on this or another connection", () => {
+    const q = reviewRow(h, "Cable");
+    confirmedLink(h, "Cable", B);
+    catchUpAll(mem());
+    const m = mem();
+    expect(m.suggest(q)).toMatchObject({ status: "suggestions" }); // fills the cache: nothing pending
+    confirmedLink(h, "cable ", A); // a same-key link written AFTER the cache was filled
+    expect(m.suggest(q)).toMatchObject({ status: "unavailable", integrity: { missing: 1 } }); // the cache did not hide it
+    m.catchUp();
+    expect(m.suggest(q)).toMatchObject({ status: "suggestions", ambiguous: true });
+    const other = openDatabase(t.dbPath, MIGRATIONS, { fileMustExist: true });
+    try {
+      bulkLinked(other, 1, () => "CABLE", A, "w"); // committed by ANOTHER connection
+      expect(m.suggest(q)).toMatchObject({ status: "unavailable", integrity: { missing: 1 } });
+    } finally { other.close(); }
+  });
   it("an unrelated, unprojected link no longer suppresses an available suggestion", () => {
     const q = reviewRow(h, "Cable");
     confirmedLink(h, "Cable", B);
     catchUpAll(mem());
     confirmedLink(h, "Bolt M8", A); // not projected yet
+    expect(mem().integrity()).toEqual({ missing: 1, stale: 0, rekey: 0 }); // global debt exists…
     expect(mem().suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }],
-      integrity: { missing: 1, stale: 0, rekey: 0 }, scope: { missing: 0, stale: 0, rekey: 0 } });
+      integrity: { missing: 0, stale: 0, rekey: 0 } }); // …but none of it can affect this key
   });
   it("a same-key unprojected link still makes it unavailable (correctness first)", () => {
     const q = reviewRow(h, "Cable");
     confirmedLink(h, "Cable", B);
     catchUpAll(mem());
     confirmedLink(h, "  CABLE ", A); // same normalized key, not projected
-    expect(mem().suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", scope: { missing: 1 } });
+    expect(mem().suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { missing: 1 } });
     catchUpAll(mem());
     expect(mem().suggest(q)).toMatchObject({ status: "suggestions", ambiguous: true });
   });
@@ -120,8 +139,8 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     catchUpAll(mem());
     bulkLinked(h.db, MERCHANT_MEMORY_INLINE_PENDING + 1, (i) => `unrelated ${i}`, A);
     const r = mem().suggest(q);
-    expect(r).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { missing: MERCHANT_MEMORY_INLINE_PENDING + 1 } });
-    expect("scope" in r).toBe(false);
+    expect(mem().integrity()).toMatchObject({ missing: MERCHANT_MEMORY_INLINE_PENDING + 1 });
+    expect(r).toEqual({ status: "unavailable", candidates: [], reason: "catch-up-required" }); // too much to inspect: no per-key claim
     catchUpAll(mem());
     expect(mem().suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }] });
   });
@@ -130,7 +149,8 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     confirmedLink(h, "Cable", B);
     catchUpAll(mem());
     bulkLinked(h.db, MERCHANT_MEMORY_INLINE_PENDING, (i) => `unrelated ${i}`, A);
-    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", integrity: { missing: MERCHANT_MEMORY_INLINE_PENDING }, scope: { missing: 0 } });
+    expect(mem().integrity()).toMatchObject({ missing: MERCHANT_MEMORY_INLINE_PENDING });
+    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", integrity: { missing: 0 } });
   });
   it("an unrelated stale record does not suppress; a same-key stale record does", () => {
     const q = reviewRow(h, "Cable");
@@ -139,9 +159,10 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     const same = confirmedLink(h, "cable", A);
     catchUpAll(mem());
     h.db.prepare("UPDATE invoice_reconciliation SET matched_product_id = ? WHERE id = ?").run(B, other); // non-app write
-    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", integrity: { stale: 1 }, scope: { stale: 0 } });
+    expect(mem().integrity()).toMatchObject({ stale: 1 });
+    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", integrity: { stale: 0 } });
     h.db.prepare("UPDATE invoice_reconciliation SET matched_product_id = ? WHERE id = ?").run(B, same); // non-app write
-    expect(mem().suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", scope: { stale: 1 } });
+    expect(mem().suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { stale: 1 } });
     catchUpAll(mem());
     expect(mem().suggest(q)).toMatchObject({ status: "suggestions", ambiguous: false, candidates: [{ productId: B, sourceCount: 1 }] });
   });
@@ -152,8 +173,9 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     catchUpAll(mem()); // both keyed under v1
     bulkLinked(h.db, 1, () => "Cable", B, "z");
     expect(mem(v2).catchUp(1)).toMatchObject({ rekeyed: 1, projected: 1 }); // one old record left, unrelated
+    expect(mem(v2).integrity()).toEqual({ missing: 0, stale: 0, rekey: 1 });
     expect(mem(v2).suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }],
-      integrity: { missing: 0, stale: 0, rekey: 1 }, scope: { missing: 0, stale: 0, rekey: 0 } });
+      integrity: { missing: 0, stale: 0, rekey: 0 } });
   });
   it("a same-key old-version record still makes it unavailable until re-keyed", () => {
     const v2 = { normalizer: { version: MERCHANT_MEMORY_NORMALIZER + 1, normalize: normalizeForSearch } };
@@ -161,8 +183,9 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     bulkLinked(h.db, 1, () => "Cable", B, "a");
     bulkLinked(h.db, 1, () => "Bolt M8", A, "b");
     catchUpAll(mem());
-    expect(mem(v2).suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { rekey: 2 }, scope: { rekey: 1 } });
+    expect(mem(v2).integrity()).toMatchObject({ rekey: 2 });
+    expect(mem(v2).suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { rekey: 1 } });
     catchUpAll(mem(v2));
-    expect(mem(v2).suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }], scope: { rekey: 0 } });
+    expect(mem(v2).suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }], integrity: { rekey: 0 } });
   });
 });

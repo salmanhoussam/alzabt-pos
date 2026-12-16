@@ -89,7 +89,13 @@ it("MI R6 scale: 100k unrelated, large matching sets, conflicts beyond presentat
     expect(many).toMatchObject({ status: "suggestions", ambiguous: true, candidateCount: conflictProducts.length });
     expect(many.status === "suggestions" && many.candidates.length).toBe(MERCHANT_MEMORY_SHOWN_CANDIDATES);
     record("latency-100k", { integrityMs: repeat(30, () => m.integrity()), suggestSmallMs: repeat(30, () => m.suggest(qOne)),
-      suggestLarge20kMs: repeat(30, () => m.suggest(qBig)), suggestConflicts25Ms: repeat(30, () => m.suggest(qMany)), memory: heap() });
+      suggestLarge20kMs: repeat(30, () => m.suggest(qBig)), suggestConflicts25Ms: repeat(30, () => m.suggest(qMany)),
+      // COLD = the first retrieval after a write (the cached pending scan is invalidated and rebuilt).
+      suggestColdAfterWriteMs: stats(Array.from({ length: 10 }, (_, i) => {
+        h.db.prepare("UPDATE catalog_products SET name_ar = name_ar WHERE id = ?").run(Z); // any write invalidates
+        return ms(() => m.suggest(i % 2 ? qBig : qOne))[0];
+      })),
+      memory: heap() });
 
     // ── 3. revocation at scale: the single late conflict revoked → unambiguous ──
     const late = h.db.prepare("SELECT source_id AS id, first_digest AS d FROM merchant_memory_source WHERE snap_product_id = ? AND match_key = ?")
@@ -102,10 +108,11 @@ it("MI R6 scale: 100k unrelated, large matching sets, conflicts beyond presentat
     const unrelated = (h.db.prepare("SELECT id FROM invoice_reconciliation WHERE id LIKE 'u-%' ORDER BY id LIMIT 1").get() as { id: string }).id;
     h.db.prepare("UPDATE invoice_reconciliation SET matched_product_id = ? WHERE id = ?").run(A, unrelated); // non-app write
     const [scopedMs, scoped] = ms(() => m.suggest(qOne));
-    expect(scoped).toMatchObject({ status: "suggestions", integrity: { stale: 1 }, scope: { stale: 0 } });
+    expect(scoped).toMatchObject({ status: "suggestions", integrity: { stale: 0 } });
+    expect(m.integrity()).toMatchObject({ stale: 1 });
     const sameKey = (h.db.prepare("SELECT id FROM invoice_reconciliation WHERE id LIKE 'k-%' ORDER BY id LIMIT 1").get() as { id: string }).id;
     h.db.prepare("UPDATE invoice_reconciliation SET matched_product_id = ? WHERE id = ?").run(B, sameKey); // non-app write
-    expect(m.suggest(qOne)).toMatchObject({ status: "unavailable", reason: "catch-up-required", scope: { stale: 1 } });
+    expect(m.suggest(qOne)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { stale: 1 } });
     const [demoteMs, demoted] = ms(() => m.catchUp(500));
     expect(demoted).toMatchObject({ demoted: 2, integrity: { missing: 0, stale: 0, rekey: 0 } });
     expect(m.suggest(qOne)).toMatchObject({ status: "suggestions", candidates: [{ productId: A, sourceCount: 2 }] });
