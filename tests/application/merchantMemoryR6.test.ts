@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  MERCHANT_MEMORY_INLINE_PENDING, MERCHANT_MEMORY_NORMALIZER, MERCHANT_MEMORY_SHOWN_CANDIDATES, MERCHANT_MEMORY_SHOWN_EVIDENCE,
+  MERCHANT_MEMORY_NORMALIZER, MERCHANT_MEMORY_SHOWN_CANDIDATES, MERCHANT_MEMORY_SHOWN_EVIDENCE,
   newLedgerSession, type MerchantSuggestion,
 } from "../../src/application/merchantMemoryService";
 import { normalizeForSearch } from "../../src/domain/arabic";
@@ -133,24 +133,30 @@ describe("MI-IR-04 — pending work blocks only the keys it could affect", () =>
     catchUpAll(mem());
     expect(mem().suggest(q)).toMatchObject({ status: "suggestions", ambiguous: true });
   });
-  it("more pending sources than can be inspected inline → unavailable until catch-up", () => {
+  // TRANSITION R6 → R7 (independent review 2026-12-16 R2, MI-IR-04 "partial"): R6 failed closed above
+  // 1,000 pending sources (MERCHANT_MEMORY_INLINE_PENDING), so 1,001 UNRELATED pending links suppressed
+  // the suggestion. R7 keeps an exact index of every pending source; this is the reviewer's control.
+  it("R7: 1,001 unrelated pending sources no longer suppress (reviewer R2 control); the count is exact", () => {
     const q = reviewRow(h, "Cable");
     confirmedLink(h, "Cable", B);
     catchUpAll(mem());
-    bulkLinked(h.db, MERCHANT_MEMORY_INLINE_PENDING + 1, (i) => `unrelated ${i}`, A);
-    const r = mem().suggest(q);
-    expect(mem().integrity()).toMatchObject({ missing: MERCHANT_MEMORY_INLINE_PENDING + 1 });
-    expect(r).toEqual({ status: "unavailable", candidates: [], reason: "catch-up-required" }); // too much to inspect: no per-key claim
-    catchUpAll(mem());
-    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }] });
+    bulkLinked(h.db, 1001, (i) => `unrelated ${i}`, A);
+    expect(mem().integrity()).toMatchObject({ missing: 1001 });
+    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }], integrity: { missing: 0, stale: 0, rekey: 0 } });
+    confirmedLink(h, "CABLE", A); // one same-key pending among 1,001 unrelated → blocks, and is counted
+    expect(mem().suggest(q)).toMatchObject({ status: "unavailable", reason: "catch-up-required", integrity: { missing: 1 } });
   });
-  it("exactly the inline bound of unrelated pending sources is inspected and does not suppress", () => {
+  // TRANSITION R6 → R7: the bound is now a RESOURCE guard (memory of the index), not a completeness
+  // shortcut. Above it retrieval still fails closed with no per-key claim. Shrunk here by the test seam.
+  it("R7: above the resource guard the retrieval still fails closed, until catch-up", () => {
     const q = reviewRow(h, "Cable");
     confirmedLink(h, "Cable", B);
     catchUpAll(mem());
-    bulkLinked(h.db, MERCHANT_MEMORY_INLINE_PENDING, (i) => `unrelated ${i}`, A);
-    expect(mem().integrity()).toMatchObject({ missing: MERCHANT_MEMORY_INLINE_PENDING });
-    expect(mem().suggest(q)).toMatchObject({ status: "suggestions", integrity: { missing: 0 } });
+    bulkLinked(h.db, 11, (i) => `unrelated ${i}`, A);
+    expect(mem({ pendingGuard: 10 }).suggest(q)).toEqual({ status: "unavailable", candidates: [], reason: "catch-up-required" });
+    expect(mem({ pendingGuard: 11 }).suggest(q)).toMatchObject({ status: "suggestions" });
+    catchUpAll(mem());
+    expect(mem({ pendingGuard: 10 }).suggest(q)).toMatchObject({ status: "suggestions", candidates: [{ productId: B }] });
   });
   it("an unrelated stale record does not suppress; a same-key stale record does", () => {
     const q = reviewRow(h, "Cable");
