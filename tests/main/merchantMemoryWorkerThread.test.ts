@@ -23,7 +23,7 @@ afterEach(async () => { for (const x of hosts.splice(0)) await x.stop(); h.db.cl
 function host(session = newLedgerSession(), ledgerPath = t.dbPath, extra: { maxRestarts?: number } = {}) {
   const logs: Array<{ event: string; data: object }> = [];
   const x = new MerchantMemoryWorkerHost({
-    spawn: () => new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath, session, timeZone: "Asia/Beirut", appVersion: "test" } }),
+    spawn: () => new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath, session, timeZone: "Asia/Beirut", appVersion: "test", fence: new SharedArrayBuffer(8) } }), // R7.1 TRANSITION: a worker refuses to start without a fence
     session,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),

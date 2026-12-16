@@ -75,6 +75,11 @@ export interface MerchantMemoryDeps {
   readonly afterIntegrity?: () => void;
   /** Test seam: resource guard of the pending index (default MERCHANT_MEMORY_PENDING_GUARD). */
   readonly pendingGuard?: number;
+  /**
+   * R7.1 (MI-R7-IR-01): the restore fence of the worker's own connection (merchantMemoryFence.ts).
+   * Checked before EVERY projection write transaction; a closed fence means no write starts.
+   */
+  readonly writeFence?: { enter(): boolean; leave(): void };
 }
 
 /** R7: one windowed catch-up step (worker). `complete` = a whole pass over both tables found no work. */
@@ -281,7 +286,11 @@ export class MerchantMemoryService {
     const projectedIds: string[] = [];
     const rekeyedIds: string[] = [];
     const demotedIds: string[] = [];
-    const result = db.transaction(() => {
+    const fence = this.deps.writeFence;
+    if (fence && !fence.enter()) throw new Error("merchant memory: writes fenced (restore staged or staging)");
+    let result: { rekeyed: number; projected: number; demoted: number };
+    try {
+    result = db.transaction(() => {
       const stamp = this.deps.now().toISOString();
       let rekeyed = 0, projected = 0, demoted = 0;
       const snap = this.q("SELECT snap_description AS d FROM merchant_memory_source WHERE source_id = ? AND eligible = 1 AND normalizer <> ?");
@@ -335,6 +344,9 @@ export class MerchantMemoryService {
       }
       return { rekeyed, projected, demoted };
     }).immediate();
+    } finally {
+      fence?.leave();
+    }
     this.carryForward(indexBefore, projectedIds, rekeyedIds, demotedIds);
     return result;
   }

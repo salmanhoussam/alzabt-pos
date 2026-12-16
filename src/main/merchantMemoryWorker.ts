@@ -10,6 +10,7 @@
  */
 import { parentPort, workerData } from "node:worker_threads";
 import { createWorkerCore, type WorkerRequest } from "../application/merchantMemoryWorkerCore";
+import { MerchantMemoryFence } from "../application/merchantMemoryFence";
 import { openMerchantMemoryConnection } from "../persistence/merchantMemoryConnection";
 import { MIGRATIONS } from "../persistence/migrations";
 
@@ -18,11 +19,14 @@ interface WorkerInit {
   readonly session: string;
   readonly timeZone: string;
   readonly appVersion: string;
+  /** R7.1: main's restore fence (merchantMemoryFence.ts). Required: a worker never writes unfenced. */
+  readonly fence: SharedArrayBuffer;
 }
 
 const port = parentPort;
 if (!port) throw new Error("merchant memory worker: must run as a worker thread");
 const init = workerData as WorkerInit;
+const fence = new MerchantMemoryFence(init.fence); // throws on a missing/invalid buffer: no unfenced worker
 const db = openMerchantMemoryConnection(init.ledgerPath, MIGRATIONS);
 const core = createWorkerCore({
   db,
@@ -35,6 +39,7 @@ const core = createWorkerCore({
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
   clock: () => Date.now(),
+  writeFence: fence,
 });
 port.on("message", (request: WorkerRequest) => {
   if (request && request.kind === "stop") {

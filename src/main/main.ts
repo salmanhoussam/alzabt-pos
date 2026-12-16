@@ -51,6 +51,8 @@ import { invokeWithDemoPolicy, restrictDemoIpcOptions } from "./demoPolicy";
 import { createLedgerServices } from "./ledgerServices";
 import { Worker } from "node:worker_threads";
 import { MerchantMemoryWorkerHost } from "./merchantMemoryWorkerHost";
+import { MerchantMemoryFence } from "../application/merchantMemoryFence";
+import { fenceRestoreActions } from "./merchantMemoryRestoreFence";
 import type { MerchantMemoryPort } from "./ipcHandlers";
 import { probeEntryData, readRealEntryState } from "./entryState";
 import { isOwnerPreviewBuild, isSyntheticValidationBuild, syntheticBuildAllowed } from "./syntheticBuild";
@@ -1183,9 +1185,14 @@ function startTill(): void {
   // requests and awaits; authorization (live owner) is checked here before sending and again on the
   // reply. REAL ledger only: this is startTill; the Demo path never starts it and its channel options
   // drop merchant memory (demoPolicy.restrictDemoIpcOptions). Amend stays on main's connection.
+  // R7.1 (MI-R7-IR-01): the worker's writes obey the restore lock through a shared fence. Closed from
+  // the start if a restore is already pending; closed before staging; never reopened once staged.
+  const merchantMemoryFence = new MerchantMemoryFence();
+  if (restoreLock.engaged) merchantMemoryFence.quiesce(0);
   const merchantMemoryHost = new MerchantMemoryWorkerHost({
     spawn: () => new Worker(join(__dirname, "merchantMemoryWorker.js"), {
-      workerData: { ledgerPath: plan.ledgerPath, session: assembled.merchantMemorySession, timeZone: FIXTURE_TERMINAL.timeZone, appVersion: app.getVersion() },
+      workerData: { ledgerPath: plan.ledgerPath, session: assembled.merchantMemorySession, timeZone: FIXTURE_TERMINAL.timeZone, appVersion: app.getVersion(),
+        fence: merchantMemoryFence.buffer },
     }),
     session: assembled.merchantMemorySession,
     setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
@@ -1272,7 +1279,7 @@ function startTill(): void {
     saveCatalogExport,
     exportBackup: () => exportBackup(plan.ledgerPath),
     restoreLock,
-    backupRestore: ((actions: BackupRestoreActions) => isVerifiedEarlyAccessEntry() ? holdEarlyAccessRestoreActions(actions) : actions)(holdSyntheticRestoreActions(isSyntheticValidationBuild(), createBackupRestoreActions({
+    backupRestore: ((actions: BackupRestoreActions) => isVerifiedEarlyAccessEntry() ? holdEarlyAccessRestoreActions(actions) : actions)(holdSyntheticRestoreActions(isSyntheticValidationBuild(), fenceRestoreActions(createBackupRestoreActions({
       userDataDir: userData,
       ledger: () => db,
       appVersion: BUILD_INFO.version,
@@ -1301,7 +1308,7 @@ function startTill(): void {
         }, 1500);
       },
       log,
-    }))),
+    }), merchantMemoryFence, { onStaged: () => { void merchantMemoryHost.stop(); }, log: { warn: (event, data) => log.warn(event, { ...data }) } }))),
     exportOnlineCatalog: (snapshot) => exportOnlineCatalogPackage(service, snapshot),
     // Slice H1. The bridge owns the listener, the port and the QR; the SERVICE owns who may open
     // one. Created unconditionally because a till with a window can always serve a phone — the

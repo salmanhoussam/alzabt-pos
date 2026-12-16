@@ -49,6 +49,8 @@ export interface WorkerCoreDeps {
   readonly busyIntervalMs?: number;
   readonly idleIntervalMs?: number;
   readonly normalizer?: { readonly version: number; readonly normalize: (text: string) => string };
+  /** R7.1 (MI-R7-IR-01): the restore fence shared with main. Every projection write checks it. */
+  readonly writeFence?: { enter(): boolean; leave(): void };
 }
 
 export interface WorkerCore {
@@ -71,6 +73,7 @@ export function createWorkerCore(deps: WorkerCoreDeps): WorkerCore {
     appVersion: deps.appVersion,
     schemaVersion: deps.schemaVersion,
     ...(deps.normalizer ? { normalizer: deps.normalizer } : {}),
+    ...(deps.writeFence ? { writeFence: deps.writeFence } : {}),
   });
   // Belt and braces: even a future message kind could not reach a write on behalf of a person.
   (service as unknown as { amend: unknown }).amend = noOperator;
