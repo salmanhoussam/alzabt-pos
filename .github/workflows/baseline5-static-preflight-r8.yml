@@ -1,0 +1,136 @@
+# Isolated B5 static preflight. Does not run the product or the merged CI.
+name: B5 R8 Windows static preflight - NOT ACCEPTED
+'on':
+  push:
+    branches: [codex/baseline5-static-preflight-r8-20261216]
+    paths: ['.github/workflows/baseline5-static-preflight-r8.yml']
+permissions:
+  contents: read
+  id-token: none
+jobs:
+  static-preflight:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Install YAML parser only (no application dependencies)
+      shell: pwsh
+      run: |
+        python -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.2
+        if ($LASTEXITCODE -ne 0) { throw 'YAML parser install failed' }
+    - name: Reconstruct exact R6 review YAML and validate complete graph
+      shell: python
+      run: |
+        import hashlib, json, os, re, subprocess
+        from pathlib import Path
+        import yaml
+        
+        def need(ok, msg):
+            if not ok: raise ValueError(msg)
+        def git(*a): return subprocess.check_output(["git",*a],env={**os.environ,"GIT_NO_REPLACE_OBJECTS":"1"})
+        def sha1(b): return hashlib.sha1(b).hexdigest()
+        def blob(b): return sha1(b"blob "+str(len(b)).encode()+b"\0"+b)
+        base="d6c4000da5f935ece8a5cc6c50e55a24f2909528"
+        inventory="validation/integration/baseline5/inventory-r1/source-inventory.json"
+        need(git("rev-parse","HEAD^").decode().strip()==base,"unexpected preflight parent")
+        need(os.environ["GITHUB_REF"]=="refs/heads/codex/baseline5-static-preflight-r8-20261216","wrong branch")
+        need(os.environ["GITHUB_REPOSITORY"]=="salmanhoussam/alzabt-pos","wrong repository")
+        need(git("rev-parse","HEAD").decode().strip()==os.environ["GITHUB_SHA"],"wrong checkout")
+        delta=git("diff","--name-status",base,"HEAD").decode().splitlines()
+        need(delta==["A\t.github/workflows/baseline5-static-preflight-r8.yml"],"unexpected preflight delta")
+        raw=git("show",base+":"+inventory)
+        need(blob(raw)=="c87a31970d692c43848b23a671ee18a3737e5a44","inventory mismatch")
+        inv=json.loads(raw)
+        prefix={"C":"","2A":"p2a-","2B1":"p2b1-","2B2":"p2b2-","2C":"p2c-","3":"p3-"}
+        lock="b5-review-lock"; final="b5-master-gate"
+        output=["# B5 direct merge review draft: no execution authorized.","name: Baseline5 master direct merge - REVIEW ONLY","'on':","  workflow_call: {}","permissions:","  contents: read","  actions: read","  id-token: none","jobs:","  "+lock+":","    runs-on: windows-2022","    timeout-minutes: 5","    steps:","    - shell: pwsh","      run: throw 'B5 source admission and semantic adapters require review; execution not authorized'"]
+        keys=[]; slots=0; adapters=0; copies=0; audit=[]
+        for s in inv["sources"]:
+            stage=s["id"]
+            if stage not in prefix: continue
+            raw=git("show",s["commit"]+":"+s["workflow"])
+            need(blob(raw)==s["workflowBlob"],"source blob mismatch "+stage)
+            lines=raw.decode("utf-8").split("\n")
+            env=[x for x in lines[lines.index("env:")+1:lines.index("jobs:")] if x.strip()]
+            defs=[d for d in inv["definitions"] if d["stage"]==stage]
+            mapping={d["id"]:prefix[stage]+d["id"] for d in defs}
+            for d in defs:
+                job=d["id"]; dst=mapping[job]
+                a,b=d["lines"]; r=lines[a-1:b]
+                while r and not r[-1].strip():r.pop()
+                need(r[0]=="  "+job+":","wrong source job")
+                dep=next((x for x in r if re.match(r"^    needs:",x)),None)
+                deps=re.sub(r"[\[\]\s]","",dep.split(":",1)[1]).split(",") if dep else []
+                deps=[x for x in deps if x]
+                destdeps=[lock]+[mapping[x] for x in deps]
+                cond=next((x for x in r if re.match(r"^    if:",x)),None)
+                inner=re.sub(r"\s*\}\}$","",re.sub(r"^if: \$\{\{\s*","",cond.strip())) if cond else "success()"
+                def rename(x):return re.sub(r"\bneeds\.([A-Za-z0-9_-]+)\.",lambda m:"needs."+mapping[m[1]]+".",x)
+                arr=[rename(x) for x in r[1:] if not re.match(r"^    (needs|if):",x)]
+                if "    env:" in arr:
+                    i=arr.index("    env:"); e=i+1
+                    while e<len(arr) and re.match(r"^      \S",arr[e]):e+=1
+                    local={x.strip().split(":")[0] for x in arr[i+1:e]}
+                    arr[e:e]=["    "+x for x in env if x.strip().split(":")[0] not in local]
+                else:
+                    i=arr.index("    steps:");arr[i:i]=["    env:"]+["    "+x for x in env]
+                i=0
+                while i<len(arr):
+                    if arr[i]=="        RESULTS: \x24{{ toJSON(needs) }}":
+                        k=next(k for k in range(i+1,len(arr)) if arr[k]=="      run: |")
+                        old="; ".join(f"'{x}'='{mapping[x]}'" for x in deps)
+                        arr[k+1:k+1]=["        $ErrorActionPreference = 'Stop'","        $b5Needs = ConvertFrom-Json -InputObject $env:RESULTS -AsHashtable","        $b5Map = [ordered]@{"+old+"}",f"        if ($b5Needs.Count -ne {len(destdeps)} -or !$b5Needs.ContainsKey('{lock}')) {{ throw 'B5 dependency set mismatch' }}","        $b5Original = [ordered]@{}","        foreach ($k in $b5Map.Keys) { if (!$b5Needs.ContainsKey($b5Map[$k])) { throw 'Missing source dependency' }; $b5Original[$k] = $b5Needs[$b5Map[$k]] }","        $env:RESULTS = ConvertTo-Json -InputObject $b5Original -Depth 20 -Compress"]
+                        adapters+=1
+                    i+=1
+                if (stage,job) in [("2A","phase2-gate"),("2C","phase2c-gate")]:
+                    p=arr.index("        pattern: b4-*-gate");start=p
+                    while not re.match(r"^    - uses: actions/download-artifact@",arr[start]):start-=1
+                    end=p+1
+                    while end<len(arr) and not re.match(r"^    - ",arr[end]):end+=1
+                    names=["b4-component-gate","b4-deferred-gate","b4-control-gate"] if stage=="2A" else ["b4-build-gate","b4-payload-gate"]
+                    chunk=arr[start:end]
+                    arr[start:end]=["        name: "+n if x=="        pattern: b4-*-gate" else "        path: reports/"+n if x=="        path: reports" else x for n in names for x in chunk if x!="        merge-multiple: false"]
+                    copies+=len(names)
+                output+=["",f"  # Source {stage}/{job}",f"  {dst}:","    needs: ["+", ".join(destdeps)+"]","    if: \x24{{ needs."+lock+".result == 'success' && ("+rename(inner)+") }}",*arr]
+                keys.append(dst);slots+=len(d["instances"]);audit.append({"stage":stage,"sourceJob":job,"target":dst,"slots":len(d["instances"])})
+        need(len(keys)==len(set(keys))==48 and slots==104,"source inventory mismatch")
+        need(adapters==10 and copies==5,"adapter counts")
+        output+=["",f"  {final}:","    needs: ["+", ".join([lock,*keys])+"]","    if: \x24{{ always() }}","    runs-on: windows-2022","    timeout-minutes: 10","    steps:","    - shell: pwsh","      env:","        RESULTS: \x24{{ toJSON(needs) }}","      run: |","        $r = ConvertFrom-Json -InputObject $env:RESULTS -AsHashtable","        $r | ConvertTo-Json -Depth 20","        if ($r.Count -ne 49 -or @($r.Values | Where-Object { $_.result -ne 'success' }).Count -ne 0) { throw 'Required B5 job did not succeed' }","        throw 'B5 semantic qualification and M5 environment enforcement not yet wired; NOT ACCEPTED'",""]
+        merged="\n".join(output).encode("utf-8")
+        need(len(merged)==263270 and sha1(merged)=="ec5a054595eb53f5d08dfc99e10c9a74c595c9c4" and blob(merged)=="5f2933f771af0b34d97a953279ae25955ca5e49c","R6 reproducibility mismatch")
+        class Unique(yaml.SafeLoader):pass
+        def unique(loader,node,deep=False):
+            out={}
+            for k,v in node.value:
+                k=loader.construct_object(k,deep=deep);need(k not in out,"duplicate YAML key "+str(k));out[k]=loader.construct_object(v,deep=deep)
+            return out
+        Unique.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,unique)
+        doc=yaml.load(merged,Loader=Unique)
+        jobs=doc["jobs"]
+        need(doc["on"]=={"workflow_call":{}},"review trigger changed")
+        need(set(jobs)=={lock,final,*keys},"missing job")
+        need(set(jobs[final]["needs"])=={lock,*keys},"final dependency coverage")
+        need("throw " in jobs[lock]["steps"][0]["run"],"review lock removed")
+        seen=set()
+        def visit(k,stack):
+            need(k not in stack,"cycle "+k)
+            if k in seen:return
+            for d in jobs[k].get("needs",[]):need(d in jobs,"unknown dep");visit(d,stack|{k})
+            seen.add(k)
+        for k in jobs:visit(k,set())
+        out=Path(os.environ["RUNNER_TEMP"])/"b5-preflight";out.mkdir(exist_ok=False)
+        (out/"baseline5-master-r6.review.yml").write_bytes(merged)
+        result={"status":"STATIC_PREFLIGHT_PASS","sourceWorkflows":6,"sourceJobs":48,"sourceSlots":104,"reviewJobs":50,"plannedSlots":106,"reviewYamlSha1":sha1(merged),"reviewYamlGitBlob":blob(merged),"reviewYamlSha256":hashlib.sha256(merged).hexdigest(),"r7FullAdapter":"NOT_EXECUTED","productTests":"NOT_RUN","approval":False,"releaseAuthorized":False,"commit":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"jobs":audit}
+        (out/"preflight.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
+        print(json.dumps(result,indent=2))
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: b5-r8-static-preflight
+        path: ${{ runner.temp }}/b5-preflight/
+        if-no-files-found: error
+        retention-days: 30
