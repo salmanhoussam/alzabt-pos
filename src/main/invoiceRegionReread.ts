@@ -94,6 +94,9 @@ export function tesseractRegionEngine(worker: Worker, image: string | Buffer, re
  * generation it started in and returns null if the session moved on while the engine ran — a new
  * photo, a re-read of the SAME bytes, a rotation (which clears) — so a late result can never be
  * restored into a later session. The check runs after every await, not only before.
+ *
+ * OCR R4.3 (OCR-IR-05, independent review 2026-12-16 R2): the last await is the engine's disposal, so
+ * the final check runs after it, immediately before the result is returned.
  */
 export class RegionReadSession {
   private last: { readonly bytes: Buffer; readonly sha256: string; readonly width: number; readonly height: number } | null = null;
@@ -121,12 +124,19 @@ export class RegionReadSession {
     if (!last || designation.imageSha256 !== last.sha256) return null;
     const current = () => this.generation === generation && this.last === last;
     const { engine, dispose } = await engineFor(last.bytes);
+    let result: RegionReread | null;
     try {
-      if (!current()) return null;
-      const result = await rereadRegion(engine, { designation, imageSha256: last.sha256, image: { width: last.width, height: last.height } });
-      return current() ? result : null;
+      result = current()
+        ? await rereadRegion(engine, { designation, imageSha256: last.sha256, image: { width: last.width, height: last.height } })
+        : null;
     } finally {
+      // A recognition error still propagates after disposal, and a disposal error still replaces
+      // the result (unchanged from R4.2).
       await dispose();
     }
+    // OCR R4.3 (OCR-IR-05): `dispose()` is the LAST await. A clear, a new photo or a re-read of the
+    // same bytes during disposal must still win, so the result is published only after it, and only
+    // if this is still the generation and the image the reread started with.
+    return result !== null && current() ? result : null;
   }
 }
