@@ -83,9 +83,21 @@ export interface Identifier {
 }
 export interface HardwareObservation {
   readonly values: Readonly<Record<string, Quantity | Identifier>>;
-  /** True when any quantity-like token could not be read exactly, or a dimension was seen twice. */
+  /**
+   * True when any digit-bearing token was not read as a typed value: it could not be read exactly
+   * (`unresolved`), a dimension was seen twice, or it was a number this module does not interpret
+   * (`uninterpreted`). An incomplete observation never yields `compatible`.
+   */
   readonly incomplete: boolean;
   readonly unresolved: readonly string[];
+  /**
+   * HW R3 (HW-IR-03). A bare number this module cannot type — `30 kA`, `2 pole`, the `20` in
+   * `M8 20`, a count such as `50`, the integer second factor in `M8x20` — recorded verbatim with
+   * the word after it, never interpreted and never compared by magnitude. Its presence alone forbids
+   * `compatible`: the number may be a specification (breaking capacity, poles, length) that differs
+   * between the two descriptions, and no list of industrial words can be complete enough to tell.
+   */
+  readonly uninterpreted: readonly string[];
 }
 
 const MAX_TEXT = 512;
@@ -141,24 +153,31 @@ function quantity(dimension: QuantityDimension, unit: Quantity["unit"], value: R
 
 /** Strictly observed values. Never infers a missing value, never converts across dimensions. */
 export function observeHardware(text: string): HardwareObservation {
-  if (typeof text !== "string" || text.length > MAX_TEXT) return { values: {}, incomplete: true, unresolved: ["<input>"] };
+  if (typeof text !== "string" || text.length > MAX_TEXT) return { values: {}, incomplete: true, unresolved: ["<input>"], uninterpreted: [] };
   const ts = tokens(text);
   const found = new Map<string, Quantity | Identifier>();
   const repeated = new Set<string>();
   const unresolved: string[] = [];
+  const uninterpreted: string[] = [];
   const bearingContext = ts.some((t) => BEARING_CONTEXT.has(t));
   const put = (key: string, value: Quantity | Identifier) => { if (found.has(key)) repeated.add(key); else found.set(key, value); };
 
   for (let i = 0; i < ts.length; i++) {
     const t = ts[i]!;
     // Thread, optionally with pitch: m8, m8.5, m10x1.25. The `m` must be ATTACHED: "5 m 10" is metres.
+    // R3: only a FRACTIONAL second factor is read as pitch (m10x1.25, m10x1,5). An integer second
+    // factor is ambiguous — `M8x20` is usually a length, `M12x1` a pitch — so it is kept
+    // uninterpreted rather than guessed either way.
     const thread = /^m(\d[\d.,٫٬]*)(?:x(\d[\d.,٫٬]*))?$/u.exec(t);
     if (thread) {
       const d = readNumber(thread[1]!);
       const p = thread[2] === undefined ? null : readNumber(thread[2]);
       if (!d.ok || (p !== null && !p.ok)) { unresolved.push(t); continue; }
       put("thread", quantity("thread", "mm", d.value, [1n, 1n], t));
-      if (p !== null && p.ok) put("pitch", quantity("pitch", "mm", p.value, [1n, 1n], t));
+      if (p !== null && p.ok) {
+        if (p.value[1] === 1n) uninterpreted.push(`x${thread[2]!}`);
+        else put("pitch", quantity("pitch", "mm", p.value, [1n, 1n], t));
+      }
       continue;
     }
     // DIN standard: "din 933" or "din933".
@@ -189,11 +208,23 @@ export function observeHardware(text: string): HardwareObservation {
       continue;
     }
     // Any other token carrying a digit (2.5.3, 1/2, 3x2.5, mm2, 2,500 with no unit) was not understood
-    // and is recorded. Only a plain integer with no unit (a count such as "50") is left aside.
-    if (/\p{N}/u.test(t) && !/^\d+$/u.test(t)) unresolved.push(t);
+    // and is recorded as unresolved. R2 left a plain integer aside as "a count"; HW-IR-03 showed that
+    // silently drops real specifications (`30 kA`, `2 pole`, `M8 20`). R3 keeps it — with the word
+    // after it, when that word carries no digit — as uninterpreted evidence that forbids `compatible`.
+    if (/^\d+$/u.test(t)) {
+      const next = ts[i + 1];
+      uninterpreted.push(next !== undefined && !/\p{N}/u.test(next) ? `${t} ${next}` : t);
+      continue;
+    }
+    if (/\p{N}/u.test(t)) unresolved.push(t);
   }
   for (const key of repeated) { found.delete(key); unresolved.push(`<repeated ${key}>`); }
-  return { values: Object.fromEntries(found), incomplete: unresolved.length > 0, unresolved };
+  return {
+    values: Object.fromEntries(found),
+    incomplete: unresolved.length > 0 || uninterpreted.length > 0,
+    unresolved,
+    uninterpreted,
+  };
 }
 
 function sameRational(a: Quantity, b: Quantity): boolean {
@@ -207,8 +238,8 @@ function hyphenOnly(a: string, b: string): boolean {
 
 /**
  * conflict     — an observed value differs in the same dimension (allowed even when incomplete);
- * insufficient — nothing comparable, a size of unknown dimension, an unresolved token, or different
- *                observed dimensions;
+ * insufficient — nothing comparable, a size of unknown dimension, an unresolved or uninterpreted
+ *                token on either side, or different observed dimensions;
  * compatible   — every observed dimension matches exactly and nothing was unresolved.
  * `compatible` is never product identity.
  */
@@ -300,8 +331,9 @@ function canonicalDecimal(q: Quantity): string {
 }
 
 /**
- * Strictly observed tokens, in the R1 record shape. A description with ANY unresolved or repeated
- * token returns `{}` (review required), exactly as R1 did for repeated observations.
+ * Strictly observed tokens, in the R1 record shape. A description with ANY unresolved, repeated or
+ * (R3) uninterpreted token returns `{}` (review required), exactly as R1 did for repeated
+ * observations, so the typed and compatibility APIs never disagree on `compatible`.
  */
 export function observeHardwareSpecifications(text: string): HardwareSpecification {
   const o = observeHardware(text);
