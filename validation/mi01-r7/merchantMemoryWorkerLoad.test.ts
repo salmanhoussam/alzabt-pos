@@ -84,18 +84,29 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
     const roundTrips: number[] = [];
     const outcomes: Record<string, number> = {};
     let busyErrors = 0, crashAt = -1;
+    const progressSamples: Array<{ atMs: number; state?: string; projected?: number; batches?: number; batchSize?: number; overBudget?: number }> = [];
     const t0 = performance.now();
+    // Second run (2274f66): with a core write on EVERY iteration the scheduler can never report idle —
+    // `complete` needs a whole pass with no work, and each write is new work. The scheduler kept
+    // projecting; the stop condition was wrong. Now: core writes for the first CORE_WRITES iterations
+    // (load during catch-up), then no writes and wait for idle. Stats are recorded on every exit path.
+    const CORE_WRITES = 150;
+    const recordLoad = (extra: object) => record("worker-under-core-load", { secondWave: 100_000, crashAtMs: Math.round(crashAt),
+      coreWriteIdleBaselineMs: stats(baseline), coreWriteDuringCatchUpMs: stats(during), coreWritesDuring: during.length, busyErrors,
+      mainEventLoopLagMs: stats(lagSamples), suggestRoundTripMs: stats(roundTrips), outcomes, progressSamples: progressSamples.filter((_, i) => i % 20 === 0),
+      host: host1.metrics(), memory: heap(), bytesBefore: before, bytes: dbBytes(t.dbPath), ...extra });
     try {
       for (let i = 0; ; i++) {
-        try { during.push(coreWrite(1000 + i)); } catch (e) { if (/busy|locked/i.test(String(e))) busyErrors++; else throw e; }
+        if (i < CORE_WRITES) { try { during.push(coreWrite(1000 + i)); } catch (e) { if (/busy|locked/i.test(String(e))) busyErrors++; else throw e; } }
         const r0 = performance.now(); const r = await host1.suggest(qOne); roundTrips.push(performance.now() - r0);
         const k = `${r.status}${r.status === "unavailable" ? `:${(r as { reason?: string }).reason}` : ""}`;
         outcomes[k] = (outcomes[k] ?? 0) + 1;
         if (r.status === "suggestions") expect(r.candidates.every((c) => c.productId === A)).toBe(true); // never a wrong answer
         if (i === 40 && crashAt < 0) { crashAt = performance.now() - t0; await (liveWorker as Worker | null)?.terminate(); }
         const p = await host1.progress();
-        if (i > 60 && p?.state === "idle") break;
-        if (performance.now() - t0 > 900_000) throw new Error("worker catch-up did not finish in 15 min");
+        progressSamples.push({ atMs: Math.round(performance.now() - t0), ...(p ? { state: p.state, projected: p.projected, batches: p.batches, batchSize: p.batchSize, overBudget: p.overBudget } : {}) });
+        if (i >= CORE_WRITES && p?.state === "idle") break;
+        if (performance.now() - t0 > 1_800_000) { recordLoad({ catchUpWallMs: Math.round(performance.now() - t0), finished: false }); throw new Error("worker catch-up did not finish in 30 min"); }
         await sleep(5);
       }
     } finally { clearInterval(probe); }
@@ -105,9 +116,7 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
     const g = openMerchantMemoryConnection(t.dbPath, MIGRATIONS);
     let integrityAfter;
     try { integrityAfter = memoryOn(g, newLedgerSession()).integrity(); } finally { g.close(); }
-    record("worker-under-core-load", { secondWave: 100_000, catchUpWallMs: Math.round(catchUpWallMs), crashAtMs: Math.round(crashAt), integrityAfter,
-      coreWriteIdleBaselineMs: stats(baseline), coreWriteDuringCatchUpMs: stats(during), coreWritesDuring: during.length, busyErrors,
-      mainEventLoopLagMs: stats(lagSamples), suggestRoundTripMs: stats(roundTrips), outcomes, host: host1.metrics(), memory: heap(), bytesBefore: before, bytes: dbBytes(t.dbPath) });
+    recordLoad({ catchUpWallMs: Math.round(catchUpWallMs), finished: true, integrityAfter });
     expect(integrityAfter).toEqual({ missing: 0, stale: 0, rekey: 0 });
     expect(busyErrors).toBe(0);
     expect(host1.metrics().restarts).toBeGreaterThanOrEqual(1);
@@ -134,7 +143,7 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
       warnings: logs.filter((l) => (l.data as { state?: string }).state && (l.data as { state?: string }).state !== "complete").slice(0, 12) });
     record("final-b", { bytes: dbBytes(t.dbPath), memory: heap() });
   } catch (error) {
-    record("part-b-error", { phase, name: error instanceof Error ? error.name : "unknown", message: String(error instanceof Error ? error.message : error).slice(0, 800),
+    record("part-b-error", { phase, errorName: error instanceof Error ? error.name : "unknown", message: String(error instanceof Error ? error.message : error).slice(0, 800),
       stack: error instanceof Error ? (error.stack ?? "").split("\n").slice(0, 8).join(" | ") : "", warnings: logs.slice(-12) });
     throw error;
   } finally {
