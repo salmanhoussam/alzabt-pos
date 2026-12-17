@@ -20,6 +20,7 @@ import { matchesSearch } from "../../../domain/arabic";
 import type {
   AdminProductDto,
   DifferenceDto,
+  MerchantSuggestionDto,
   ReconciliationDto,
   ReconciliationFilterDto,
 } from "../../../shared/ipcContract";
@@ -217,12 +218,24 @@ function ResolutionPanel({
   const [selectedProduct, setSelectedProduct] = useState<string | null>(item.matchedProductId);
   const [newSku, setNewSku] = useState("");
   const [newNameAr, setNewNameAr] = useState(item.line?.description ?? "");
+  // MI-01 R6 (G-11): what the shop's OWN past confirmed links say about this description. Read-only;
+  // choosing a candidate only fills the radio below — the link itself is still `resolveLinkProduct`.
+  const [memory, setMemory] = useState<MerchantSuggestionDto | null>(null);
 
   useEffect(() => {
     call(pos().listProducts())
       .then(setProducts)
       .catch(() => setProducts([]));
   }, []);
+  useEffect(() => {
+    let current = true;
+    setMemory(null);
+    call(pos().suggestMerchantMemory({ reconciliationId: item.id }))
+      .then((r) => { if (current) setMemory(r); })
+      // Optional: a refusal or an unavailable terminal shows nothing rather than blocking the panel.
+      .catch(() => { if (current) setMemory(null); });
+    return () => { current = false; };
+  }, [item.id]);
 
   const unmappedUnit = item.differences.some((d) => d.field === "base_unit" && !d.comparable);
   const matches = useMemo(
@@ -296,8 +309,33 @@ function ResolutionPanel({
     </label>
   );
 
+  const productName = (id: string) => products.find((p) => p.id === id)?.nameAr ?? id;
+  const memoryHint =
+    memory?.status === "suggestions" ? (
+      <div className="inv-memory" data-testid="merchant-memory" data-ambiguous={memory.ambiguous ? "1" : "0"}>
+        {memory.ambiguous ? (
+          <p className="small">{t("inv.memory.many").replace("{n}", String(memory.candidateCount))}</p>
+        ) : (
+          <p className="small">{t("inv.memory.one").replace("{n}", String(memory.candidates[0]!.sourceCount))}</p>
+        )}
+        <ul>
+          {memory.candidates.map((c) => (
+            <li key={c.productId}>
+              <span>{productName(c.productId)}</span> <span className="muted" dir="ltr">×{c.sourceCount}</span>{" "}
+              <button type="button" className="btn small ghost" onClick={() => setSelectedProduct(c.productId)} data-testid="merchant-memory-choose">
+                {t("inv.memory.choose")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : memory?.status === "unavailable" && memory.reason === "catch-up-required" ? (
+      <p className="muted small" data-testid="merchant-memory-unavailable">{t("inv.memory.unavailable")}</p>
+    ) : null;
+
   const productChooser = (
     <div className="inv-candidates">
+      {memoryHint}
       <input
         type="search"
         value={query}

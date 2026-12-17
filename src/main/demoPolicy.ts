@@ -109,6 +109,10 @@ export const DEMO_CHANNEL_POLICY = Object.freeze({
   resolveLinkProduct: "deny",
   resolveCreateProduct: "deny",
   resolveUpdateCatalog: "deny",
+  // MI-01 R6 (G-11): no merchant memory in a Demo — the read is denied with the writes.
+  suggestMerchantMemory: "deny",
+  inspectMerchantMemory: "deny",
+  amendMerchantMemory: "deny",
   pickInvoiceLogo: "deny",
   printInvoice: "allow",
   saveInvoicePdf: "deny",

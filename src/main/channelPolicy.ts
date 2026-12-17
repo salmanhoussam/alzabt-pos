@@ -274,6 +274,11 @@ export const CHANNEL_POLICY: Readonly<Record<ChannelName, Access>> = Object.free
   resolveLinkProduct: "owner",
   resolveCreateProduct: "owner",
   resolveUpdateCatalog: "owner",
+  // MI-01 R6 (G-11): merchant memory serves the owner-only reconciliation queue, so it is owner too —
+  // including the read. A suggestion reveals which products past invoice lines were linked to.
+  suggestMerchantMemory: "owner",
+  inspectMerchantMemory: "owner",
+  amendMerchantMemory: "owner",
   // Product Master (migration 9). Master data and the shop's own photographs.
   //
   // 🔴 THE MUTATIONS ARE OWNER. Changing a product's photo is a master-data act, like its price.

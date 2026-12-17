@@ -201,6 +201,9 @@ const CH = {
   resolveLinkProduct: "pos:resolveLinkProduct",
   resolveCreateProduct: "pos:resolveCreateProduct",
   resolveUpdateCatalog: "pos:resolveUpdateCatalog",
+  suggestMerchantMemory: "pos:suggestMerchantMemory",
+  inspectMerchantMemory: "pos:inspectMerchantMemory",
+  amendMerchantMemory: "pos:amendMerchantMemory",
   pickInvoiceLogo: "pos:pickInvoiceLogo",
   printInvoice: "pos:printInvoice",
   saveInvoicePdf: "pos:saveInvoicePdf",
@@ -471,6 +474,22 @@ const api: PosApi = {
       fields: [...req.fields],
       canonicalUnit: req.canonicalUnit,
       nameEn: req.nameEn,
+    }),
+  suggestMerchantMemory: (req) => ipcRenderer.invoke(CH.suggestMerchantMemory, { reconciliationId: req.reconciliationId }),
+  inspectMerchantMemory: (req) =>
+    ipcRenderer.invoke(CH.inspectMerchantMemory, {
+      ...(req.after !== undefined ? { after: req.after } : {}),
+      ...(req.limit !== undefined ? { limit: req.limit } : {}),
+    }),
+  amendMerchantMemory: (req) =>
+    ipcRenderer.invoke(CH.amendMerchantMemory, {
+      session: req.session,
+      sourceId: req.sourceId,
+      sourceDigest: req.sourceDigest,
+      expectedRevision: req.expectedRevision,
+      operationId: req.operationId,
+      action: req.action,
+      ...(req.replacementProductId !== undefined ? { replacementProductId: req.replacementProductId } : {}),
     }),
 
   pickInvoiceLogo: () => ipcRenderer.invoke(CH.pickInvoiceLogo),

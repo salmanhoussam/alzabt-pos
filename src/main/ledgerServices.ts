@@ -9,6 +9,7 @@ import { AdvanceService, formatAdvanceNo } from "../application/advanceService";
 import { SaleReceiptService } from "../application/saleReceiptService";
 import { DailyMoneyService } from "../application/dailyMoneyService";
 import { OperatorService } from "../application/operatorService";
+import { MerchantMemoryService, newLedgerSession } from "../application/merchantMemoryService";
 import { FIXTURE_CASHIERS } from "../fixtures/cashiers";
 import { FIXTURE_TERMINAL } from "../fixtures/terminal";
 import type { Catalog } from "../domain/catalog";
@@ -220,5 +221,32 @@ export function createLedgerServices(db: Db, ports: LedgerServicePorts) {
     terminal: { timeZone: FIXTURE_TERMINAL.timeZone, currency: FIXTURE_TERMINAL.currency },
   });
 
-  return { service, invoices, parties, ledgerService, advanceService, saleReceiptService, dailyMoney };
+  // MI-01 R6 (G-11): merchant memory on the SAME connection. The session is minted HERE, at this
+  // ledger's open, so every amendment is bound to it and nothing from before a restore (which always
+  // reopens the ledger) can be replayed. Access is the reconciliation queue's: the live owner.
+  const liveOwner = () => {
+    if (!ports.isCurrentLedger()) throw new Error("ledger is not open");
+    ports.assertOpen();
+    service.assertOwner();
+    const cashier = service.currentCashier();
+    if (!cashier) throw new Error("not signed in");
+    return { id: cashier.id, name: cashier.name, tier: "owner" as const };
+  };
+  const merchantMemorySession = newLedgerSession();
+  const merchantMemory = new MerchantMemoryService({
+    db,
+    requireAccess: () => { liveOwner(); },
+    requireOwner: liveOwner,
+    ledgerSession: merchantMemorySession,
+    now: () => new Date(),
+    timeZone: FIXTURE_TERMINAL.timeZone,
+    appVersion: ports.appVersion,
+    schemaVersion: MIGRATIONS.length,
+  });
+  // R7 (OD-MI-1): no merchant-memory batch runs on this (main) connection any more. Retrieval,
+  // projection and catch-up run in the worker thread on its own connection (main.ts); main keeps
+  // `merchantMemory` for amend only, and exposes the session and the live-owner check the worker
+  // port needs. `merchantMemoryOwner` is the same check as above: current, open ledger + live owner.
+  return { service, invoices, parties, ledgerService, advanceService, saleReceiptService, dailyMoney, merchantMemory,
+    merchantMemorySession, merchantMemoryOwner: liveOwner };
 }
