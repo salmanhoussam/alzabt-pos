@@ -19,7 +19,8 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); if (saved === u
 
 describe("ISO-1 probe helper", () => {
   it("the launcher carries command, args, cwd and env, and records the account it really ran as", () => {
-    const r = runViaLauncher(dir, process.execPath, ["-e", "process.stdout.write(process.cwd() + '|' + process.env.ISO_MARK + '|' + process.argv[1]); process.exit(3)", "arg-1"], { cwd: dir, env: { ...process.env, ISO_MARK: "m-42" }, timeoutMs: 20_000 });
+    // TRANSITION (ISO R2): the marker now travels as a declared forged key; free-form parent env no longer crosses.
+    const r = runViaLauncher(dir, process.execPath, ["-e", "process.stdout.write(process.cwd() + '|' + process.env.E2E_CDP_PORT + '|' + process.argv[1]); process.exit(3)", "arg-1"], { cwd: dir, forged: { E2E_CDP_PORT: "m-42" }, timeoutMs: 20_000 });
     expect(r.user.toLowerCase()).toBe(userInfo().username.toLowerCase());
     expect(r.status).toBe(3);
     expect(r.stdout.split("|")[1]).toBe("m-42");
@@ -31,9 +32,12 @@ describe("ISO-1 probe helper", () => {
     expect(probeCredential()).toBeNull();
   });
   it.each([
-    ["wrong schema", { schema: "x", user: "aziso0123abcd", password: "p", workDir: "w" }],
-    ["user not a probe name", { schema: "alzabt-iso-probe-v1", user: "runneradmin", password: "p", workDir: "w" }],
-    ["missing password", { schema: "alzabt-iso-probe-v1", user: "aziso0123abcd", workDir: "w" }],
+    // TRANSITION (ISO R2): the record schema is v2 and must be in state "ready"; a v1 record is now refused.
+    ["wrong schema", { schema: "x", state: "ready", user: "aziso0123abcd", password: "p", workDir: "w" }],
+    ["v1 record (pre-R2)", { schema: "alzabt-iso-probe-v1", user: "aziso0123abcd", password: "p", workDir: "w" }],
+    ["not ready (provisioning interrupted)", { schema: "alzabt-iso-probe-v2", state: "provisioning", user: "aziso0123abcd", password: "p", workDir: "w" }],
+    ["user not a probe name", { schema: "alzabt-iso-probe-v2", state: "ready", user: "runneradmin", password: "p", workDir: "w" }],
+    ["missing password", { schema: "alzabt-iso-probe-v2", state: "ready", user: "aziso0123abcd", workDir: "w" }],
   ])("a malformed credential record is refused: %s", (_l, rec) => {
     const p = join(dir, "cred.json");
     writeFileSync(p, JSON.stringify(rec));

@@ -342,7 +342,7 @@ describe("live refusal on this machine with forged CI values and a forged marker
     for (const fn of ["requireIsolatedAccount", "requireVerifiedHostedRunner"]) {
       const src = `import { ${fn} } from ${JSON.stringify(guard)}; try { ${fn}(); console.log("ALLOWED"); } catch (e) { console.log("REFUSED " + e.message); }`;
       const out = probe
-        ? (() => { const r = runAsProbe(probe, process.execPath, ["--input-type=module", "-e", src], { cwd: process.cwd(), env: forged, timeoutMs: 60_000 }); expect(r.status).toBe(0); return r.stdout; })()
+        ? (() => { const r = runAsProbe(probe, process.execPath, ["--input-type=module", "-e", src], { cwd: process.cwd(), timeoutMs: 60_000, forged: { ...env(), RUNNER_TEMP: fakeTemp, ALZABT_E2E_ATTESTATION: marker } }); expect(r.status).toBe(0); return r.stdout; })()
         : execFileSync(process.execPath, ["--input-type=module", "-e", src], { env: forged, encoding: "utf8" });
       expect(out).toMatch(/^REFUSED ISO-1/);
       expect(out).not.toContain("ALLOWED");

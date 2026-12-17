@@ -327,7 +327,10 @@ describe("re-review H2, live: manual Demo scripts cannot launch a caller-selecte
     expect(existsSync(bogus)).toBe(false);
     const env = { ...process.env, E2E_EXECUTABLE: bogus, E2E_DEMO_ARGS: "[]", E2E_CDP_PORT: "1", E2E_CONFIRM_HELPER: bogus, E2E_DEMO_MAPPING: bogus };
     const r = probe
-      ? runAsProbe(probe, process.execPath, [join(E2E, f)], { cwd: ROOT, env, timeoutMs: 60_000 })
+      // ISO R2: the probe child gets ONLY the allowlisted environment (tests/helpers/isoProbe.ts), never {...process.env}.
+      ? runAsProbe(probe, process.execPath, [join(E2E, f)], { cwd: ROOT, timeoutMs: 60_000, forged: {
+          GITHUB_ACTIONS: process.env.GITHUB_ACTIONS, RUNNER_ENVIRONMENT: process.env.RUNNER_ENVIRONMENT, RUNNER_OS: process.env.RUNNER_OS,
+          E2E_EXECUTABLE: bogus, E2E_DEMO_ARGS: "[]", E2E_CDP_PORT: "1", E2E_CONFIRM_HELPER: bogus, E2E_DEMO_MAPPING: bogus } })
       : spawnSync(process.execPath, [join(E2E, f)], { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 });
     const out = `${r.stdout}${r.stderr}`;
     expect(r.status).not.toBe(0);
