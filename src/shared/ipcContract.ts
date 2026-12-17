@@ -2032,9 +2032,49 @@ export interface InvoicePhotoRowDto {
   readonly alternativeNames: readonly string[];
   readonly warnings: ReadonlyArray<"CONFLICT" | "SINGLE_READING" | "NOT_PLAIN_ARITHMETIC">;
 }
+/** Uninterpreted OCR evidence in original-image coordinates; not a confirmed item or an empty-cell claim. */
+export interface InvoicePhotoObservationDto {
+  readonly text: string;
+  readonly y: number;
+  readonly h: number;
+  readonly x0: number;
+  readonly x1: number;
+  readonly source: "original" | "deskewed" | "digits";
+  readonly kind: "engine" | "geometry";
+  readonly wordBoxes?: ReadonlyArray<{ readonly text: string; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }>;
+}
+/** Candidate text only; unobserved does not mean physically blank, and no value is confirmed. */
+export interface InvoicePhotoPartialCellDto {
+  readonly state: "observed" | "unobserved" | "unreadable" | "conflicting" | "ambiguous" | "missing";
+  readonly values: readonly string[];
+}
+export interface InvoicePhotoPartialItemDto {
+  readonly description: InvoicePhotoPartialCellDto;
+  readonly quantity: InvoicePhotoPartialCellDto;
+  readonly unitPrice: InvoicePhotoPartialCellDto;
+  readonly lineTotal: InvoicePhotoPartialCellDto;
+  readonly evidenceIds: readonly string[];
+}
+/** OCR R4 / Viewer V2: a person's table-region designation, in ORIGINAL-image pixels of the read image. */
+export interface InvoicePhotoRegionRequestDto {
+  readonly designationId: string;
+  readonly imageSha256: string;
+  readonly region: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+  readonly columns?: ReadonlyArray<{ readonly role: "description" | "quantity" | "price"; readonly x0: number; readonly x1: number }>;
+}
+/** A region reread: a separate observation set over the same pixels, bound to its designation and image. */
+export interface InvoicePhotoRegionResultDto {
+  readonly designationId: string;
+  readonly imageSha256: string;
+  readonly recipe: string;
+  readonly status: "items" | "no-header" | "multiple-headers" | "invalid";
+  readonly items: readonly InvoicePhotoPartialItemDto[];
+  readonly excluded: ReadonlyArray<{ readonly id: string; readonly reason: "outside-region" | "crosses-region" | "heading" | "metadata" }>;
+}
 export type ReadInvoicePhotoResponse =
   | { readonly status: "cancelled" }
   | { readonly status: "unavailable" }
+  | { readonly status: "region"; readonly region: InvoicePhotoRegionResultDto }
   | {
       readonly status: "read";
       /** "photo-only": no OCR ran (handwritten invoice) — rows are typed by hand beside the photo. */
@@ -2044,6 +2084,11 @@ export type ReadInvoicePhotoResponse =
       /** Lines with amounts that no relation explained: for manual entry from the photo (with their crop). */
       /** Stage A: `name` = the name read at that place (prefills a manual row; never a number). */
       readonly unexplained: ReadonlyArray<{ readonly text: string; readonly name: string; readonly y: number; readonly crop: string | null }>;
+      /** Raw, unclassified readings retained for review; independent of the candidate row count. */
+      readonly observations?: readonly InvoicePhotoObservationDto[];
+      readonly observationRefs?: ReadonlyArray<{ readonly id: string; readonly index: number }>;
+      readonly partialItems?: readonly InvoicePhotoPartialItemDto[];
+      readonly reviewEvidence?: ReadonlyArray<{ readonly id: string; readonly category: "heading" | "metadata" | "item-like" | "uncertain" }>;
       readonly ms: number;
       /** The photo itself (JPEG data URL) shown beside the rows. */
       readonly preview: string | null;
@@ -2052,6 +2097,8 @@ export type ReadInvoicePhotoResponse =
        * orientation (1 = none) and the operator's clockwise quarter-turns (0..3).
        */
       readonly orientation?: { readonly exif: number; readonly quarterTurns: number };
+      /** OCR R4: identity and size of the upright image the coordinates refer to (for region designation). */
+      readonly image?: { readonly sha256: string; readonly width: number; readonly height: number };
     };
 
 /** PHONE-INVOICE-ORIENTATION-01: how a photo should be read. */
@@ -2062,6 +2109,8 @@ export interface ReadInvoicePhotoRequest {
   readonly quarterTurns?: number;
   /** Read the SAME desktop-picked file again (after a rotation) instead of opening the picker. */
   readonly reuseLast?: boolean;
+  /** OCR R4 / Viewer V2: reread ONE designated region of the image last read. No picker opens. */
+  readonly region?: InvoicePhotoRegionRequestDto;
 }
 
 /** What the preload script exposes as `window.pos`. */

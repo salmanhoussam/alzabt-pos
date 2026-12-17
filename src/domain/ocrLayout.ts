@@ -23,6 +23,15 @@
  */
 export type OcrSource = "original" | "deskewed" | "digits";
 
+/** Raw engine word observation in original-image coordinates, not a reconstructed table cell. */
+export interface PositionedWord {
+  readonly text: string;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
 export interface PositionedLine {
   readonly text: string;
   /** Vertical centre in ORIGINAL-photo pixels. */
@@ -33,6 +42,8 @@ export interface PositionedLine {
   readonly x1: number;
   readonly source: OcrSource;
   readonly kind: "engine" | "geometry";
+  /** Word evidence only; absence is not evidence of an empty table cell. */
+  readonly wordBoxes?: readonly PositionedWord[];
 }
 
 interface BBox {
@@ -73,21 +84,26 @@ export function positionedLines(
   map: { readonly skewDegrees: number; readonly width: number; readonly height: number } = { skewDegrees: 0, width: 0, height: 0 },
 ): PositionedLine[] {
   const out: PositionedLine[] = [];
-  const words: Array<{ text: string; x: number; y: number; h: number; x0: number; x1: number }> = [];
+  const words: Array<PositionedWord & { x: number; y: number; h: number }> = [];
+  const mapPoint = (x: number, y: number) => source === "deskewed" ? toOriginal(x, y, map.skewDegrees, map.width, map.height) : { x, y };
   const place = (b: BBox) => {
-    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
-    return source === "deskewed" ? toOriginal(cx, cy, map.skewDegrees, map.width, map.height) : { x: cx, y: cy };
+    const centre = mapPoint((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+    const corners = [mapPoint(b.x0, b.y0), mapPoint(b.x0, b.y1), mapPoint(b.x1, b.y0), mapPoint(b.x1, b.y1)];
+    return {
+      x: centre.x, y: centre.y,
+      x0: Math.min(...corners.map((p) => p.x)), x1: Math.max(...corners.map((p) => p.x)),
+      y0: Math.min(...corners.map((p) => p.y)), y1: Math.max(...corners.map((p) => p.y)),
+    };
   };
+  const evidence = ({ text, x0, y0, x1, y1 }: PositionedWord): PositionedWord => ({ text, x0, y0, x1, y1 });
   for (const b of data.blocks ?? []) for (const p of b.paragraphs ?? []) for (const l of p.lines ?? []) {
+    const lineWords = (l.words ?? []).filter((w) => w.text.trim()).map((w) => ({ text: w.text, ...place(w.bbox), h: w.bbox.y1 - w.bbox.y0 }));
     if (l.text.trim()) {
       const c = place(l.bbox);
-      out.push({ text: l.text.replace(/\n$/, ""), y: c.y, h: l.bbox.y1 - l.bbox.y0, x0: l.bbox.x0, x1: l.bbox.x1, source, kind: "engine" });
+      // Keep the original line-height tolerance; a rotated wide box's enclosing height is not the glyph height.
+      out.push({ text: l.text.replace(/\n$/, ""), y: c.y, h: l.bbox.y1 - l.bbox.y0, x0: c.x0, x1: c.x1, source, kind: "engine", wordBoxes: lineWords.map(evidence) });
     }
-    for (const w of l.words ?? []) {
-      if (!w.text.trim()) continue;
-      const c = place(w.bbox);
-      words.push({ text: w.text, x: c.x, y: c.y, h: w.bbox.y1 - w.bbox.y0, x0: w.bbox.x0, x1: w.bbox.x1 });
-    }
+    words.push(...lineWords);
   }
   const hs = words.map((w) => w.h).sort((a, b) => a - b);
   const tol = (hs[Math.floor(hs.length / 2)] ?? 20) * 0.6;
@@ -110,7 +126,24 @@ export function positionedLines(
       x1: Math.max(...ws.map((w) => w.x1)),
       source,
       kind: "geometry",
+      wordBoxes: ws.map(evidence),
     });
   }
+  return out;
+}
+
+/**
+ * OCR R4 (G-16): the engine's own block/paragraph structure for each ENGINE line, keyed by the
+ * line's position in `positionedLines` output. Kept beside, not inside, PositionedLine so existing
+ * observations, their identities and every existing fixture stay byte-identical. This is weak
+ * evidence (under PSM 4 the engine assumes one column) and is scored, never trusted.
+ */
+export interface EngineLineStructure { readonly index: number; readonly block: number; readonly paragraph: number; readonly line: number }
+export function engineStructure(data: TesseractLikeData): EngineLineStructure[] {
+  const out: EngineLineStructure[] = [];
+  let index = 0;
+  (data.blocks ?? []).forEach((b, block) => (b.paragraphs ?? []).forEach((p, paragraph) => (p.lines ?? []).forEach((l, line) => {
+    if (l.text.trim()) out.push({ index: index++, block, paragraph, line });
+  })));
   return out;
 }

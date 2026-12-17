@@ -78,6 +78,18 @@ export function startReview(rows: readonly ExtractedRow[]): ReviewRow[] {
   }));
 }
 
+/**
+ * Stage a new reading beside the current review. The caller must obtain an explicit decision
+ * before replacing existing rows; no identity matching or automatic merge is implied here.
+ */
+export function stageReviewReread(current: readonly ReviewRow[], next: readonly ExtractedRow[]) {
+  return {
+    current: current.map((r) => ({ ...r, extracted: { ...r.extracted }, decision: { ...r.decision } })),
+    proposed: startReview(next.map((row) => ({ ...row }))),
+    requiresConfirmation: current.length > 0,
+  };
+}
+
 /** qty (milli) × unit price (minor) = total (minor), exactly, rounding half-up at the milli step. */
 export function lineTotalOf(quantityMilli: number, unitPriceMinor: bigint): bigint {
   const raw = BigInt(quantityMilli) * unitPriceMinor; // minor × 1000

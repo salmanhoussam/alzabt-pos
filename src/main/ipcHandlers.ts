@@ -38,7 +38,10 @@ import type { DailyMoneyService } from "../application/dailyMoneyService";
 import { type ChannelAmounts, type DailyMoneyReport, type MoneyPart, MONEY_CHANNELS } from "../domain/dailyMoney";
 import type { AdvanceCorrectionDto, AdvanceDto, AdvanceRefundDto, CollectionDocumentDto, PendingAdvanceDto, SaleReceiptDto } from "../shared/ipcContract";
 import { rowsFromPositioned } from "../domain/invoiceOcrRows";
+import { classifyReviewEvidence, observationId, reconstructPartialItems } from "../domain/ocrPartialReview";
 import type { PositionedLine } from "../domain/ocrLayout";
+import { type TableDesignation, validateDesignation } from "../domain/ocrRegion";
+import type { RegionReread } from "./invoiceRegionReread";
 import type { BackupRestoreActions } from "./backupRestore";
 import type { RestoreLock } from "./restoreLock";
 import type { PartyRow } from "../persistence/partyRepository";
@@ -94,12 +97,9 @@ import {
 import { type Logger, nullLogger } from "./logger";
 import { CONFIRMATION_DIGEST_MAX } from "../shared/invoiceConfirmation";
 import { accessFor } from "./channelPolicy";
-
 // Supplier-invoice photo processing is unavailable in this build. Keep this
 // refusal in main, before a picker, OCR engine or staged invoice is accessed.
-function refuseSupplierInvoiceProcessing(): void {
-  throw new DomainError("NOT_AVAILABLE", "Supplier invoice photo processing is not available on this terminal");
-}
+import { refuseSupplierInvoiceProcessing } from "./supplierInvoicePolicy";
 
 /**
  * A handler answers synchronously, or with a promise for the two channels that genuinely cannot:
@@ -250,7 +250,14 @@ export interface IpcHandlerOptions {
     readonly preview: string | null;
     readonly crop: (y: number, h: number) => string | null;
     readonly orientation?: { readonly exif: number; readonly quarterTurns: number };
+    /** OCR R4: identity and size of the upright image the coordinates refer to. */
+    readonly image?: { readonly sha256: string; readonly width: number; readonly height: number };
   } | null>;
+  /**
+   * OCR R4 / Viewer V2: reread one designated region of the image LAST read (main keeps it in
+   * memory, bound to its SHA-256). null = nothing to reread. Never writes anything.
+   */
+  readonly readInvoicePhotoRegion?: (designation: TableDesignation) => Promise<RegionReread | null>;
   /**
    * Native photo picker for a product. Main shows the dialog, reads the file and NORMALIZES it
    * (decode, re-encode, bound the dimensions), then returns the bytes it produced — so the only
@@ -674,6 +681,173 @@ export function loginRefusalContext(error: DomainError): LoginRefusalErrorContex
     return small(c.minutesRemaining) ? { reason: "LOGIN_PIN_LOCKED", minutesRemaining: c.minutesRemaining } : null;
   }
   return null;
+}
+
+/** DEC-35z16: two server-made 32-hex ids, checked before they can ever name a file. */
+function phoneInvoiceRef(v: unknown): { batchId: string; id: string } {
+  const o = objectWithOptional(v, ["batchId", "id"], []);
+  if (typeof o.batchId !== "string" || !/^[0-9a-f]{32}$/.test(o.batchId)) invalid("'batchId' must be 32 lower-case hex");
+  if (typeof o.id !== "string" || !/^[0-9a-f]{32}$/.test(o.id)) invalid("'id' must be 32 lower-case hex");
+  return { batchId: o.batchId, id: o.id };
+}
+
+/** Internal read/review logic. This is not an IPC handler or authorization boundary.
+ * The production IPC entry must retain its refusal and authorization before this function.
+ */
+export async function readInvoicePhotoService(service: PosService, options: IpcHandlerOptions, p: unknown, log: Logger = options.logger ?? nullLogger) {
+  // OCR-REVIEW-UX: an optional { mode } — absent = "read" (unchanged); "photo-only" = the photo beside manual rows.
+  let mode: "read" | "photo-only" = "read";
+  let phoneInvoice: { batchId: string; id: string } | undefined;
+  const orient: { quarterTurns?: number; reuseLast?: boolean } = {};
+  if (p !== undefined && p !== null) {
+    const o = objectWithOptional(p, [], ["mode", "phoneInvoice", "quarterTurns", "reuseLast", "region"]);
+    // OCR R4 / Viewer V2: a region reread is its own request — no picker, no rotation, read mode only.
+    if ("region" in o && o.region !== undefined) {
+      if (Object.keys(o).some((k) => k !== "region" && k !== "mode") || (o.mode !== undefined && o.mode !== "read")) {
+        invalid("'region' is a read-mode request on its own");
+      }
+      return readInvoicePhotoRegionService(options, regionDesignation(o.region), log);
+    }
+    // PHONE-INVOICE-ORIENTATION-01: an operator rotation (0..3 clockwise quarter-turns) and "read the same file again".
+    if ("quarterTurns" in o && o.quarterTurns !== undefined) {
+      if (typeof o.quarterTurns !== "number" || !Number.isInteger(o.quarterTurns) || o.quarterTurns < 0 || o.quarterTurns > 3) invalid("'quarterTurns' must be 0, 1, 2 or 3");
+      orient.quarterTurns = o.quarterTurns;
+    }
+    if ("reuseLast" in o && o.reuseLast !== undefined) {
+      if (typeof o.reuseLast !== "boolean") invalid("'reuseLast' must be a boolean");
+      orient.reuseLast = o.reuseLast;
+    }
+    if ("mode" in o && o.mode !== "read" && o.mode !== "photo-only") invalid("'mode' must be read or photo-only");
+    if (o.mode === "photo-only") mode = "photo-only";
+    // DEC-35z16: a staged phone photo instead of the file picker. Ids only — main resolves the file.
+    if ("phoneInvoice" in o && o.phoneInvoice !== undefined) phoneInvoice = phoneInvoiceRef(o.phoneInvoice);
+  }
+  if (!options.readInvoicePhoto) return { status: "unavailable" as const };
+  let reading: Awaited<ReturnType<NonNullable<IpcHandlerOptions["readInvoicePhoto"]>>>;
+  try {
+    reading = await options.readInvoicePhoto(mode, phoneInvoice, orient);
+  } catch (e) {
+    // DEC-35zzzz: a REFUSED reading (not an image, OCR failed) is logged here with its code and the engine's
+    // short reason — the screen shows only a bilingual sentence and the code. Unexpected faults are logged by
+    // wrapAsync as ipc-internal-error. Never the invoice's text.
+    if (e instanceof DomainError) {
+      // Reader error text is untrusted: it may contain a file path or invoice text. Keep the
+      // original fixed timeout detail required by the existing contract, but never echo arbitrary text.
+      const detail = e.code === "OCR_FAILED" && e.message === "Invoice reading failed: worker timed out"
+        ? "Invoice reading failed: worker timed out" : "Invoice photo could not be read";
+      log.warn("invoice-photo-refused", { mode, code: e.code, detail });
+      throw new DomainError(e.code, detail);
+    }
+    // wrapAsync retains its existing internal-error envelope without logging the reader's raw error.
+    throw new Error("Invoice photo reader failed");
+  }
+  if (reading === null) return { status: "cancelled" as const };
+  if (mode === "photo-only" && reading.lines.length !== 0) {
+    const detail = "Photo-only reader returned OCR observations";
+    log.warn("invoice-photo-refused", { mode, code: "OCR_FAILED", detail });
+    throw new DomainError("OCR_FAILED", detail);
+  }
+  // Reject over-budget evidence rather than silently truncating material needed for review.
+  let characters = 0, words = 0, numericTokens = 0;
+  const evidenceLimit = (): never => {
+    const detail = "Invoice observation limit exceeded";
+    log.warn("invoice-photo-refused", { mode, code: "OCR_FAILED", detail });
+    throw new DomainError("OCR_FAILED", detail);
+  };
+  if (reading.lines.length > 2000) evidenceLimit();
+  for (const line of reading.lines) {
+    characters += line.text.length;
+    words += line.wordBoxes?.length ?? 0;
+    const lineNumericTokens = (line.text.match(/[0-9٠-٩۰-۹]+(?:[.,٫][0-9٠-٩۰-۹]+)?/g) ?? []).length;
+    numericTokens += lineNumericTokens;
+    if (lineNumericTokens > 10 || numericTokens > 3000) evidenceLimit();
+    if (line.text.length > 4096 || (line.wordBoxes?.length ?? 0) > 300) evidenceLimit();
+    for (const word of line.wordBoxes ?? []) characters += word.text.length;
+    if (characters > 2_000_000 || words > 50_000) evidenceLimit();
+  }
+  const currency = service.getCatalog().currency;
+  // CURRENCY-P1: the reading's minor units use the catalog currency's OWN exponent (`money.ts`), the same contract
+  // every stored amount uses. It said `LBP ? 0 : 2`, so a read «1,500» LBP became minor 1500 = 15.00 LBP, 100 times
+  // too small against the domain, the review screen (`formatDecimal`) and the catalog prices it is compared with.
+  const exponent = currencyExponent(currency);
+  const r = rowsFromPositioned(reading.lines, exponent);
+  const partialItems = mode === "read" ? reconstructPartialItems(reading.lines) : [];
+  log.info("invoice-photo-read", { mode, source: phoneInvoice ? "phone" : "picker", exif: reading.orientation?.exif ?? 1, quarterTurns: reading.orientation?.quarterTurns ?? 0, rows: r.rows.length, unexplained: r.unexplained.length, ms: reading.ms });
+  return {
+    status: "read" as const,
+    mode,
+    currency,
+    rows: r.rows.map((x) => ({
+      id: x.id,
+      rawText: x.rawText,
+      name: x.name,
+      quantityMilli: x.quantityMilli,
+      supplierPriceMinor: x.supplierPriceMinor === null ? null : x.supplierPriceMinor.toString(),
+      lineTotalMinor: x.lineTotalMinor === null ? null : x.lineTotalMinor.toString(),
+      arithmeticOk: x.arithmeticOk,
+      relation: x.relation,
+      discountPercent: x.discountPercent,
+      y: x.y,
+      crop: reading.crop(x.y, x.h),
+      readings: x.readings,
+      alternativeNames: x.alternativeNames,
+      warnings: x.warnings,
+    })),
+    unexplained: r.unexplained.map((u) => ({ text: u.text, name: u.name, y: u.y, crop: reading.crop(u.y, u.h) })),
+    // Keep raw evidence even when a line cannot safely be associated with an item or a cell.
+    observations: reading.lines.map((line) => ({
+      text: line.text, y: line.y, h: line.h, x0: line.x0, x1: line.x1, source: line.source, kind: line.kind,
+      ...(line.wordBoxes ? { wordBoxes: line.wordBoxes.map((word) => ({ ...word })) } : {}),
+    })),
+    observationRefs: reading.lines.map((line, index) => ({ id: observationId(line), index })),
+    partialItems,
+    reviewEvidence: classifyReviewEvidence(reading.lines, partialItems),
+    ms: reading.ms,
+    preview: reading.preview,
+    ...(reading.orientation ? { orientation: reading.orientation } : {}),
+    ...(reading.image ? { image: { sha256: reading.image.sha256, width: reading.image.width, height: reading.image.height } } : {}),
+  };
+}
+
+/** Structural check of a renderer designation (main re-validates against the actual image). */
+function regionDesignation(v: unknown): TableDesignation {
+  const o = objectWithOptional(v, ["designationId", "imageSha256", "region"], ["columns"]);
+  const r = objectWithOptional(o.region, ["x0", "y0", "x1", "y1"], []);
+  const columns = o.columns === undefined ? undefined : (Array.isArray(o.columns) ? o.columns : invalid("'columns' must be a list"))
+    .map((c) => { const x = objectWithOptional(c, ["role", "x0", "x1"], []); return { role: x.role, x0: x.x0, x1: x.x1 }; });
+  const d = { id: o.designationId, imageSha256: o.imageSha256, region: { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 },
+    ...(columns ? { columns } : {}), origin: "human" } as TableDesignation;
+  if (validateDesignation(d, { width: Number.MAX_SAFE_INTEGER, height: Number.MAX_SAFE_INTEGER }) !== null) invalid("'region' is not a valid designation");
+  return d;
+}
+
+/** Internal region reread logic. Like readInvoicePhotoService, the IPC entry keeps its refusal before this. */
+async function readInvoicePhotoRegionService(options: IpcHandlerOptions, designation: TableDesignation, log: Logger) {
+  if (!options.readInvoicePhotoRegion) return { status: "unavailable" as const };
+  let result: RegionReread | null;
+  try {
+    result = await options.readInvoicePhotoRegion(designation);
+  } catch (e) {
+    if (e instanceof DomainError) {
+      log.warn("invoice-photo-region-refused", { code: e.code });
+      throw new DomainError(e.code, "Invoice photo region could not be read");
+    }
+    throw new Error("Invoice photo region reader failed");
+  }
+  if (result === null) return { status: "unavailable" as const };
+  if (result.designationId !== designation.id || result.imageSha256 !== designation.imageSha256) {
+    log.warn("invoice-photo-region-refused", { code: "OCR_FAILED", detail: "region result identity mismatch" });
+    throw new DomainError("OCR_FAILED", "Invoice photo region could not be read");
+  }
+  const rec = result.reconstruction;
+  log.info("invoice-photo-region-read", { status: rec.status, items: rec.items.length, excluded: rec.excluded.length });
+  return {
+    status: "region" as const,
+    region: { designationId: result.designationId, imageSha256: result.imageSha256, recipe: result.recipe, status: rec.status,
+      items: rec.items.map((i) => ({ description: { ...i.description, values: [...i.description.values] }, quantity: { ...i.quantity, values: [...i.quantity.values] },
+        unitPrice: { ...i.unitPrice, values: [...i.unitPrice.values] }, lineTotal: { ...i.lineTotal, values: [...i.lineTotal.values] }, evidenceIds: [...i.evidenceIds] })),
+      excluded: rec.excluded.map((e) => ({ id: e.id, reason: e.reason })) },
+  };
 }
 
 export function createIpcHandlers(service: PosService, options: IpcHandlerOptions = {}): Record<ChannelName, Handler> {
@@ -2133,70 +2307,7 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     }),
     readInvoicePhoto: wrapAsync("readInvoicePhoto", async (p) => {
       refuseSupplierInvoiceProcessing();
-      // OCR-REVIEW-UX: an optional { mode } — absent = "read" (unchanged); "photo-only" = the photo beside manual rows.
-      let mode: "read" | "photo-only" = "read";
-      let phoneInvoice: { batchId: string; id: string } | undefined;
-      const orient: { quarterTurns?: number; reuseLast?: boolean } = {};
-      if (p !== undefined && p !== null) {
-        const o = objectWithOptional(p, [], ["mode", "phoneInvoice", "quarterTurns", "reuseLast"]);
-        // PHONE-INVOICE-ORIENTATION-01: an operator rotation (0..3 clockwise quarter-turns) and "read the same file again".
-        if ("quarterTurns" in o && o.quarterTurns !== undefined) {
-          if (typeof o.quarterTurns !== "number" || !Number.isInteger(o.quarterTurns) || o.quarterTurns < 0 || o.quarterTurns > 3) invalid("'quarterTurns' must be 0, 1, 2 or 3");
-          orient.quarterTurns = o.quarterTurns;
-        }
-        if ("reuseLast" in o && o.reuseLast !== undefined) {
-          if (typeof o.reuseLast !== "boolean") invalid("'reuseLast' must be a boolean");
-          orient.reuseLast = o.reuseLast;
-        }
-        if ("mode" in o && o.mode !== "read" && o.mode !== "photo-only") invalid("'mode' must be read or photo-only");
-        if (o.mode === "photo-only") mode = "photo-only";
-        // DEC-35z16: a staged phone photo instead of the file picker. Ids only — main resolves the file.
-        if ("phoneInvoice" in o && o.phoneInvoice !== undefined) phoneInvoice = phoneInvoiceRef(o.phoneInvoice);
-      }
-      if (!options.readInvoicePhoto) return { status: "unavailable" as const };
-      let reading: Awaited<ReturnType<NonNullable<IpcHandlerOptions["readInvoicePhoto"]>>>;
-      try {
-        reading = await options.readInvoicePhoto(mode, phoneInvoice, orient);
-      } catch (e) {
-        // DEC-35zzzz: a REFUSED reading (not an image, OCR failed) is logged here with its code and the engine's
-        // short reason — the screen shows only a bilingual sentence and the code. Unexpected faults are logged by
-        // wrapAsync as ipc-internal-error. Never the invoice's text.
-        if (e instanceof DomainError) log.warn("invoice-photo-refused", { mode, code: e.code, detail: e.message.slice(0, 200) });
-        throw e;
-      }
-      if (reading === null) return { status: "cancelled" as const };
-      const currency = service.getCatalog().currency;
-      // CURRENCY-P1: the reading's minor units use the catalog currency's OWN exponent (`money.ts`), the same contract
-      // every stored amount uses. It said `LBP ? 0 : 2`, so a read «1,500» LBP became minor 1500 = 15.00 LBP, 100 times
-      // too small against the domain, the review screen (`formatDecimal`) and the catalog prices it is compared with.
-      const exponent = currencyExponent(currency);
-      const r = rowsFromPositioned(reading.lines, exponent);
-      log.info("invoice-photo-read", { mode, source: phoneInvoice ? "phone" : "picker", exif: reading.orientation?.exif ?? 1, quarterTurns: reading.orientation?.quarterTurns ?? 0, rows: r.rows.length, unexplained: r.unexplained.length, ms: reading.ms });
-      return {
-        status: "read" as const,
-        mode,
-        currency,
-        rows: r.rows.map((x) => ({
-          id: x.id,
-          rawText: x.rawText,
-          name: x.name,
-          quantityMilli: x.quantityMilli,
-          supplierPriceMinor: x.supplierPriceMinor === null ? null : x.supplierPriceMinor.toString(),
-          lineTotalMinor: x.lineTotalMinor === null ? null : x.lineTotalMinor.toString(),
-          arithmeticOk: x.arithmeticOk,
-          relation: x.relation,
-          discountPercent: x.discountPercent,
-          y: x.y,
-          crop: reading.crop(x.y, x.h),
-          readings: x.readings,
-          alternativeNames: x.alternativeNames,
-          warnings: x.warnings,
-        })),
-        unexplained: r.unexplained.map((u) => ({ text: u.text, name: u.name, y: u.y, crop: reading.crop(u.y, u.h) })),
-        ms: reading.ms,
-        preview: reading.preview,
-        ...(reading.orientation ? { orientation: reading.orientation } : {}),
-      };
+      return readInvoicePhotoService(service, options, p, log);
     }),
     // DEC-35z16 (PILOT): the phone-invoice queue. Lists and releases staged FILES; no ledger write.
     listPhoneInvoices: wrap("listPhoneInvoices", (p) => {
@@ -2216,14 +2327,6 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       return { released };
     }),
   };
-
-  /** DEC-35z16: two server-made 32-hex ids, checked before they can ever name a file. */
-  function phoneInvoiceRef(v: unknown): { batchId: string; id: string } {
-    const o = objectWithOptional(v, ["batchId", "id"], []);
-    if (typeof o.batchId !== "string" || !/^[0-9a-f]{32}$/.test(o.batchId)) invalid("'batchId' must be 32 lower-case hex");
-    if (typeof o.id !== "string" || !/^[0-9a-f]{32}$/.test(o.id)) invalid("'id' must be 32 lower-case hex");
-    return { batchId: o.batchId, id: o.id };
-  }
 
   function saleReceipts(): SaleReceiptService {
     if (!options.saleReceipts) throw new DomainError("NOT_AVAILABLE", "Receipts are not available on this terminal");
