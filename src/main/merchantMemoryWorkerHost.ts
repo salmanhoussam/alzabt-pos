@@ -26,7 +26,13 @@ export interface WorkerLike {
   terminate(): Promise<number> | void;
 }
 export interface MerchantMemoryHostDeps {
-  readonly spawn: () => WorkerLike;
+  /** `writer` = this worker's generation; passed to the worker as its fence writer token (R7.2). */
+  readonly spawn: (writer: number) => WorkerLike;
+  /**
+   * R7.2 (MI-R71-IR-02): called with a worker's generation once its `exit` event has fired — confirmed
+   * termination, never a timeout. main.ts clears that writer's stranded fence marker here.
+   */
+  readonly onWriterExit?: (writer: number) => void;
   readonly session: string;
   readonly setTimer: (fn: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
@@ -73,7 +79,7 @@ export class MerchantMemoryWorkerHost {
     const generation = ++this.generation;
     let worker: WorkerLike;
     try {
-      worker = this.deps.spawn();
+      worker = this.deps.spawn(generation);
     } catch (error) {
       this.deps.log.warn("merchant-memory-worker", { state: "spawn-failed", error: error instanceof Error ? error.name : "unknown" });
       return this.scheduleRestart();
@@ -88,6 +94,9 @@ export class MerchantMemoryWorkerHost {
       this.deps.log.warn("merchant-memory-worker", { state: "error", error: error instanceof Error ? error.name : "unknown" });
     });
     worker.on("exit", (code) => {
+      // R7.2: the thread has terminated (confirmed by its own exit event). Recover ITS fence marker,
+      // whatever generation is current: the recovery is keyed to this writer's token only.
+      try { this.deps.onWriterExit?.(generation); } catch { /* recovery is best-effort; the fence stays closed */ }
       if (generation !== this.generation) return;
       this.worker = null;
       this.failInFlight(generation);

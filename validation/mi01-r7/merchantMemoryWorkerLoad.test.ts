@@ -59,7 +59,7 @@ it("MI R7 worker under core load at 121k + 100k", async () => {
     let liveWorker: Worker | null = null;
     const startHost = (s: string) => {
       const x = new MerchantMemoryWorkerHost({
-        spawn: () => { const wk = new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath: t.dbPath, session: s, timeZone: "Asia/Beirut", appVersion: "bench", fence: new SharedArrayBuffer(8) } }); // R7.1: fence required liveWorker = wk; return wk as unknown as WorkerLike; },
+        spawn: (writer) => { const wk = new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath: t.dbPath, session: s, timeZone: "Asia/Beirut", appVersion: "bench", fence: new SharedArrayBuffer(8), writer } }); // R7.1: fence required liveWorker = wk; return wk as unknown as WorkerLike; },
         session: s, setTimer: (fn, n) => setTimeout(fn, n), clearTimer: (x) => clearTimeout(x as ReturnType<typeof setTimeout>),
         log: { info: (event, data) => logs.push({ event, data }), warn: (event, data) => logs.push({ event, data }) },
         requestTimeoutMs: 30_000, backoffMs: [200, 200, 200],

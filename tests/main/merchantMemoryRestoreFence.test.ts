@@ -7,6 +7,10 @@
  *      fails), reopened when staging is refused or throws, BUSY when an in-flight batch does not end;
  *   D. the REAL worker on a REAL ledger: fenced mid-catch-up → no further writes; released → resumes;
  *   E. a fence closed before the worker starts (a restore already pending) → it never writes.
+ *
+ * TRANSITION (R7.2, 2026-12-17): `fenceRestoreActions` now requires `pending()`; these R7.1 cases pass
+ * `pending: () => false` — exactly their original scenario (no journal on disk). The real worker now
+ * also requires its writer token (`writer`). No assertion changed.
  */
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
@@ -97,21 +101,21 @@ describe("C. restore wrapper", () => {
   it("staged → fence stays closed and the worker is stopped", () => {
     const f = new MerchantMemoryFence(); const onStaged = vi.fn();
     const a = actions(() => { expect(f.closed).toBe(true); return { status: "staged" }; }); // quiesced BEFORE staging
-    expect(fenceRestoreActions(a, f, { onStaged, log }).applyRestore(req)).toEqual({ status: "staged" });
+    expect(fenceRestoreActions(a, f, { onStaged, pending: () => false, log }).applyRestore(req)).toEqual({ status: "staged" });
     expect(f.closed).toBe(true);
     expect(onStaged).toHaveBeenCalledTimes(1);
   });
   it("a failed relaunch is still `staged` (backupRestore contract) → the fence stays closed", () => {
     const f = new MerchantMemoryFence();
     const a = actions(() => ({ status: "staged" })); // backupRestore logs restore-relaunch-failed and returns staged
-    fenceRestoreActions(a, f, { onStaged: () => { throw new Error("stop failed"); }, log }).applyRestore(req);
+    fenceRestoreActions(a, f, { onStaged: () => { throw new Error("stop failed"); }, pending: () => false, log }).applyRestore(req);
     expect(f.closed).toBe(true);
   });
   it("refused or throwing staging → the fence is reopened (recovery)", () => {
     const f = new MerchantMemoryFence();
-    fenceRestoreActions(actions(() => ({ status: "refused", reason: "NO_PREVIEW", detail: null })), f, { onStaged: vi.fn(), log }).applyRestore(req);
+    fenceRestoreActions(actions(() => ({ status: "refused", reason: "NO_PREVIEW", detail: null })), f, { onStaged: vi.fn(), pending: () => false, log }).applyRestore(req);
     expect(f.closed).toBe(false);
-    expect(() => fenceRestoreActions(actions(() => { throw new Error("disk full while staging"); }), f, { onStaged: vi.fn(), log }).applyRestore(req)).toThrow("disk full");
+    expect(() => fenceRestoreActions(actions(() => { throw new Error("disk full while staging"); }), f, { onStaged: vi.fn(), pending: () => false, log }).applyRestore(req)).toThrow("disk full");
     expect(f.closed).toBe(false);
   });
   it("an in-flight worker batch that does not end → BUSY, nothing staged, fence reopened", async () => {
@@ -120,7 +124,7 @@ describe("C. restore wrapper", () => {
       Atomics.store(a, 1, 1); parentPort.postMessage("in"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);`, { eval: true, workerData: { b: f.buffer } });
     await new Promise((r) => w.once("message", r));
     const a = actions(() => ({ status: "staged" }));
-    expect(fenceRestoreActions(a, f, { onStaged: vi.fn(), log, quiesceTimeoutMs: 50 }).applyRestore(req)).toEqual({ status: "refused", reason: "BUSY", detail: null });
+    expect(fenceRestoreActions(a, f, { onStaged: vi.fn(), pending: () => false, log, quiesceTimeoutMs: 50 }).applyRestore(req)).toEqual({ status: "refused", reason: "BUSY", detail: null });
     expect(a.applyRestore).not.toHaveBeenCalled();
     expect(f.closed).toBe(false);
     await w.terminate();
@@ -129,7 +133,7 @@ describe("C. restore wrapper", () => {
 
 function startHost(fence: MerchantMemoryFence, session = newLedgerSession()) {
   const x = new MerchantMemoryWorkerHost({
-    spawn: () => new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath: t.dbPath, session, timeZone: "Asia/Beirut", appVersion: "test", fence: fence.buffer } }),
+    spawn: (writer) => new Worker(ENTRY, { execArgv: ["--import", "tsx"], workerData: { ledgerPath: t.dbPath, session, timeZone: "Asia/Beirut", appVersion: "test", fence: fence.buffer, writer } }),
     session, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (x) => clearTimeout(x as ReturnType<typeof setTimeout>),
     log: { info() {}, warn() {} }, requestTimeoutMs: 20_000,
   });

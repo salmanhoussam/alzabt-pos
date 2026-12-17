@@ -21,19 +21,23 @@ interface WorkerInit {
   readonly appVersion: string;
   /** R7.1: main's restore fence (merchantMemoryFence.ts). Required: a worker never writes unfenced. */
   readonly fence: SharedArrayBuffer;
+  /** R7.2: this worker's writer token (the host's generation) — what its IN_TXN marker holds. */
+  readonly writer: number;
 }
 
 const port = parentPort;
 if (!port) throw new Error("merchant memory worker: must run as a worker thread");
-const init = workerData as WorkerInit;
-const fence = new MerchantMemoryFence(init.fence); // throws on a missing/invalid buffer: no unfenced worker
-const db = openMerchantMemoryConnection(init.ledgerPath, MIGRATIONS);
+const init = (workerData ?? {}) as Partial<WorkerInit>;
+// R7.2 (MI-R71-IR-01): attach to main's fence FIRST. A missing, non-shared or short buffer, or an
+// invalid writer token, throws here — before any database is opened. No worker ever writes unfenced.
+const fence = MerchantMemoryFence.attachWriter(init.fence, init.writer);
+const db = openMerchantMemoryConnection(init.ledgerPath as string, MIGRATIONS);
 const core = createWorkerCore({
   db,
-  session: init.session,
+  session: init.session as string,
   now: () => new Date(),
-  timeZone: init.timeZone,
-  appVersion: init.appVersion,
+  timeZone: init.timeZone as string,
+  appVersion: init.appVersion as string,
   schemaVersion: MIGRATIONS.length,
   post: (reply) => port.postMessage(reply),
   setTimer: (fn, ms) => setTimeout(fn, ms),

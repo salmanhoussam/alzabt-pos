@@ -332,7 +332,18 @@ export function stageRestore(opts: StageOptions): { readonly id: string; readonl
     writeAtomic(fs, journalPath(opts.userDataDir), journal);
     return { id, preview };
   } catch (err) {
-    for (const dir of [incoming, staged]) {
+    // R7.2 (independent review 2026-12-17 R2, MI-ABBAS-R2-01): an error raised AFTER the journal's
+    // rename took effect leaves a pending restore that references `staged`. Removing it would leave
+    // the next start a journal pointing at nothing. No journal existed when this call began (checked
+    // above), so any journal now is this one. If it exists — or its presence cannot be determined —
+    // the staging folder is kept; only the incoming copy is removed.
+    let journalMayReferenceStaging: boolean;
+    try {
+      journalMayReferenceStaging = fs.stat(journalPath(opts.userDataDir)) !== null;
+    } catch {
+      journalMayReferenceStaging = true;
+    }
+    for (const dir of journalMayReferenceStaging ? [incoming] : [incoming, staged]) {
       try {
         fs.removeTree(dir);
       } catch {

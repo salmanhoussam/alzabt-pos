@@ -1190,10 +1190,13 @@ function startTill(): void {
   const merchantMemoryFence = new MerchantMemoryFence();
   if (restoreLock.engaged) merchantMemoryFence.quiesce(0);
   const merchantMemoryHost = new MerchantMemoryWorkerHost({
-    spawn: () => new Worker(join(__dirname, "merchantMemoryWorker.js"), {
+    spawn: (writer) => new Worker(join(__dirname, "merchantMemoryWorker.js"), {
       workerData: { ledgerPath: plan.ledgerPath, session: assembled.merchantMemorySession, timeZone: FIXTURE_TERMINAL.timeZone, appVersion: app.getVersion(),
-        fence: merchantMemoryFence.buffer },
+        fence: merchantMemoryFence.buffer, writer },
     }),
+    // R7.2 (MI-R71-IR-02): only after the worker's exit event — confirmed termination — clear the
+    // marker it may have left inside a transaction. Keyed to that writer's token; never on a timeout.
+    onWriterExit: (writer) => { merchantMemoryFence.recoverWriter(writer); },
     session: assembled.merchantMemorySession,
     setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
@@ -1308,7 +1311,7 @@ function startTill(): void {
         }, 1500);
       },
       log,
-    }), merchantMemoryFence, { onStaged: () => { void merchantMemoryHost.stop(); }, log: { warn: (event, data) => log.warn(event, { ...data }) } }))),
+    }), merchantMemoryFence, { onStaged: () => { void merchantMemoryHost.stop(); }, pending: () => restoreLock.engaged, log: { warn: (event, data) => log.warn(event, { ...data }) } }))),
     exportOnlineCatalog: (snapshot) => exportOnlineCatalogPackage(service, snapshot),
     // Slice H1. The bridge owns the listener, the port and the QR; the SERVICE owns who may open
     // one. Created unconditionally because a till with a window can always serve a phone — the
