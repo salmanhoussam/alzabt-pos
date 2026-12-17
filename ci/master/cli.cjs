@@ -60,7 +60,8 @@ const commands = {
       imageOS: e.ImageOS ?? null, imageVersion: e.ImageVersion ?? null, runnerName: e.RUNNER_NAME ?? null, runnerOS: e.RUNNER_OS, runnerArch: e.RUNNER_ARCH, runnerEnvironment: e.RUNNER_ENVIRONMENT,
       node: process.version, npm: (() => { try { return execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim(); } catch { return null; } })(),
       lockSha256: lib.sha256(fs.readFileSync('package-lock.json')),
-      testExit: Number(opt('exit', 'NaN')), startedAt: opt('started', null), endedAt: new Date().toISOString(),
+      // Pilot R1 finding: a skipped test step passes an EMPTY exit value, which Number() turned into 0. Not run is null.
+      testExit: /^-?\d+$/.test(String(opt('exit', ''))) ? Number(opt('exit', '')) : null, startedAt: opt('started', null), endedAt: new Date().toISOString(),
     });
   },
   digests() { const dir = opt('dir'); writeJson(path.join(dir, 'digests.json'), digestsOf(dir)); },
