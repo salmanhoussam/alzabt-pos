@@ -407,6 +407,21 @@ jobs:
           if ($entry) { throw "Add/Remove Programs entry left behind" }
           Write-Host "Uninstalled: executable, auto-start entry and Add/Remove Programs entry removed"
 
+      # UNQUALIFIED-EVALUATION-ONLY artifact (owner authorization 2026-12-17, Option B; one evaluation attempt).
+      # Uploaded only when the build, the silent install, every installed-app check above and the silent
+      # uninstall have all passed. The upgrade/rollback chain below still runs unchanged and can still fail
+      # the job; the fully qualified upload at the end of this job is unchanged. NOT a release, NOT accepted,
+      # NOT qualified for upgrading an existing shop. Synthetic evaluation only. Public repository: anyone
+      # signed in to GitHub can download artifacts of this run.
+      - name: Upload installer — UNQUALIFIED-EVALUATION-ONLY (installed checks + uninstall passed; upgrade chain not yet run)
+        if: ${{ success() && steps.install.outcome == 'success' && steps.uninstall.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alzabt-pos-windows-installer-UNQUALIFIED-EVALUATION-ONLY
+          path: release/standard/*Setup*.exe
+          if-no-files-found: error
+          retention-days: 3
+
       # ── Upgrade preservation, on the REAL per-user profile ──────────────────────────────────────
       # Builds the three previous releases from their exact commits: 7c7edcc (Gate 2.1 — the build
       # hash-verified at the shop, schema v2), 24bdc22 (field-pilot catalog, schema v3) and
