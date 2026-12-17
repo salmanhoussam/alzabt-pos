@@ -79,7 +79,7 @@ import {
 } from "./invoiceLogo";
 import { createBackupRestoreActions, type BackupRestoreActions } from "./backupRestore";
 import { restoreNoticeFor, runPendingRestore } from "./restoreStartup";
-import { RestoreLock } from "./restoreLock";
+import { createJournalRestoreLock } from "./restoreJournalProbe";
 import { JOURNAL_FILE, RESTORE_DIR } from "../persistence/restoreEngine";
 import { AUTO_START_MARKER_FILE, applyAutoStart } from "./autoStart";
 import { diag, diagEnabled } from "./diagnostics";
@@ -1088,7 +1088,11 @@ function startTill(): void {
   }
   // Shut the moment a restore is staged, until this process ends (src/main/restoreLock.ts). Every
   // transaction provider below checks it first — the phone server writes through them, not IPC.
-  const restoreLock = new RestoreLock(() => existsSync(join(userData, RESTORE_DIR, JOURNAL_FILE)));
+  // MI R7.3: "absent" only on a positive ENOENT; an unreadable journal state keeps the lock engaged
+  // (src/main/restoreJournalProbe.ts). Never build this lock with existsSync — it flattens errors into false.
+  const restoreLock = createJournalRestoreLock(join(userData, RESTORE_DIR, JOURNAL_FILE), {
+    onUnknown: (code) => log.warn("restore-journal-state-unknown", { code }),
+  });
   log.info("db-open-start", { existingLedger: plan.existing, schemaVersionOfBuild: MIGRATIONS.length });
 
   db = openDatabase(plan.ledgerPath, MIGRATIONS, {
