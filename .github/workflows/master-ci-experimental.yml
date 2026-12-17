@@ -8,7 +8,7 @@
 #
 # Triggered by a push to exactly this branch (workflow_dispatch needs the file on the default branch, which this
 # pilot must not touch). No retries anywhere; a re-run mixes attempts and the compare/gate refuse it.
-name: B5 Master CI EXPERIMENTAL pilot R1 - NOT ACCEPTED
+name: B5 Master CI EXPERIMENTAL pilot R2 - NOT ACCEPTED
 on:
   push:
     branches: [hussein/master-ci-experimental-20261217]
@@ -59,6 +59,7 @@ jobs:
         git log --format='%H %P %s' "$BASE_COMMIT"..HEAD > evidence/source-integrations.txt
         git diff --stat "$BASE_COMMIT" HEAD -- src > evidence/application-delta.txt
         git diff --stat "$BASE_COMMIT" HEAD -- ci .github > evidence/ci-delta.txt
+        node ci/master/cli.cjs digests --dir evidence
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
       with:
@@ -185,7 +186,16 @@ jobs:
         $ErrorActionPreference = 'Stop'
         $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
         $nodeDir = Split-Path (Get-Command node).Source
-        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/iso-probe-account.ps1 -Mode Create -Credential $cred -Grant $env:GITHUB_WORKSPACE,$nodeDir *>&1 | Tee-Object evidence/provision.log
+        # Start-Process -Credential needs the Secondary Logon service; on the runner it was Stopped/Manual (pilot R1).
+        Start-Service seclogon
+        (Get-Service seclogon).Status.ToString() | Set-Content evidence/seclogon-after-start.txt
+        # Pilot R1 defect: an array passed to `powershell.exe -File` does not arrive as separate [string[]] elements
+        # (the R1 log shows the literal text '$env:GITHUB_WORKSPACE'). Send ONE exact, quoted command instead.
+        $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
+        $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/iso-probe-account.ps1'
+        $cmd = "& $(& $q $script) -Mode Create -Credential $(& $q $cred) -Grant $(& $q $env:GITHUB_WORKSPACE),$(& $q $nodeDir); exit `$LASTEXITCODE"
+        $cmd | Set-Content evidence/provision-command.txt
+        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))) *>&1 | Tee-Object evidence/provision.log
         $code = $LASTEXITCODE
         $line = @(Get-Content evidence/provision.log | Where-Object { $_ -match '^\{' })[-1]
         if ($line) { $line | Set-Content evidence/provision.json } else { '{"ok":false,"error":"no result line"}' | Set-Content evidence/provision.json }
@@ -205,7 +215,10 @@ jobs:
       shell: pwsh
       run: |
         $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
-        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/iso-probe-account.ps1 -Mode Remove -Credential $cred *>&1 | Tee-Object evidence/cleanup.log
+        $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
+        $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/iso-probe-account.ps1'
+        $cmd = "& $(& $q $script) -Mode Remove -Credential $(& $q $cred); exit `$LASTEXITCODE"
+        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))) *>&1 | Tee-Object evidence/cleanup.log
         $code = $LASTEXITCODE
         $line = @(Get-Content evidence/cleanup.log | Where-Object { $_ -match '^\{' })[-1]
         if ($line) { $line | Set-Content evidence/cleanup.json } else { '{"ok":false,"problems":["no result line"]}' | Set-Content evidence/cleanup.json }
@@ -303,6 +316,7 @@ jobs:
         if [ ! -f art/compare/comparison.json ]; then echo '{"verdict":"NOT-QUALIFIED","reasons":["compare evidence missing"]}' > evidence/verdict.json; cat evidence/verdict.json; exit 1; fi
         node ci/master/cli.cjs gate --artifacts art --known ci/master/known-exceptions.json --out evidence/verdict.json | tee evidence/gate-summary.json
         code=${PIPESTATUS[0]}
+        node ci/master/cli.cjs digests --dir evidence
         exit $code
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}
