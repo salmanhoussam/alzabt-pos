@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import ts from "typescript";
 // @ts-ignore — js-yaml ships no types in this repository
 import yaml from "js-yaml";
+import { probeCredential, runAsProbe } from "../helpers/isoProbe";
 
 const ROOT = join(__dirname, "..", "..");
 const E2E = join(ROOT, "e2e");
@@ -316,16 +317,18 @@ describe("windows-delivery: failure propagation (M4, fail-fast), simulated", () 
 // scripts must exit non-zero with the ISO-1 refusal, and must not reach their own «NOT RUN» input checks (which come
 // after the guard). Meaningful on any account except the hosted runner's; there it is SKIPPED, never a pass.
 const onRunner = userInfo().username.toLowerCase() === "runneradmin";
+// ISO-1 probe (2026-12-17): on the hosted runner, when the workflow provisioned the disposable standard account
+// (scripts/iso-probe-account.ps1), the script runs AS that account — a genuinely unauthorized one — instead of
+// being skipped. Without it, the runner still SKIPS (never a pass). Off the runner: unchanged, direct.
+const probe = onRunner ? probeCredential() : null;
 describe("re-review H2, live: manual Demo scripts cannot launch a caller-selected executable here", () => {
-  it.skipIf(onRunner).each(["demo-onboarding.mjs", "demo-journey-j1.mjs"])("%s refuses before its input checks", (f) => {
+  it.skipIf(onRunner && probe === null).each(["demo-onboarding.mjs", "demo-journey-j1.mjs"])("%s refuses before its input checks", (f) => {
     const bogus = join(tmpdir(), "iso1-no-such-dir", "Alzabt POS.exe");
     expect(existsSync(bogus)).toBe(false);
-    const r = spawnSync(process.execPath, [join(E2E, f)], {
-      cwd: ROOT,
-      env: { ...process.env, E2E_EXECUTABLE: bogus, E2E_DEMO_ARGS: "[]", E2E_CDP_PORT: "1", E2E_CONFIRM_HELPER: bogus, E2E_DEMO_MAPPING: bogus },
-      encoding: "utf8",
-      timeout: 60_000,
-    });
+    const env = { ...process.env, E2E_EXECUTABLE: bogus, E2E_DEMO_ARGS: "[]", E2E_CDP_PORT: "1", E2E_CONFIRM_HELPER: bogus, E2E_DEMO_MAPPING: bogus };
+    const r = probe
+      ? runAsProbe(probe, process.execPath, [join(E2E, f)], { cwd: ROOT, env, timeoutMs: 60_000 })
+      : spawnSync(process.execPath, [join(E2E, f)], { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 });
     const out = `${r.stdout}${r.stderr}`;
     expect(r.status).not.toBe(0);
     expect(out).toContain("ISO-1: machine-level test action refused");

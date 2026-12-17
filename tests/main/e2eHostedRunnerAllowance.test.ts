@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import * as iso from "../../e2e/_isolation.mjs";
 // @ts-ignore — plain ESM helper without type declarations
 import { attest } from "../../e2e/_hostedRunnerAttest.mjs";
+import { probeCredential, runAsProbe } from "../helpers/isoProbe";
 
 const {
   OIDC_AUDIENCE,
@@ -323,7 +324,11 @@ describe("the unchanged local door (alzabt-test)", () => {
 // launched: the child only imports the guard. Meaningful only on an account that is NOT allowlisted and NOT runneradmin;
 // elsewhere it is SKIPPED (reported as skipped, never as a pass).
 const me = userInfo().username.toLowerCase();
-const meaningful = process.platform === "win32" && me !== "alzabt-test" && me !== "runneradmin";
+// ISO-1 probe (2026-12-17): on the hosted runner (runneradmin) the child runs AS the disposable standard account the
+// workflow provisioned (scripts/iso-probe-account.ps1) — not allowlisted, not runneradmin — so the refusal is real.
+// No probe provisioned → still SKIPPED there, never a pass. Elsewhere: unchanged.
+const probe = process.platform === "win32" && me === "runneradmin" ? probeCredential() : null;
+const meaningful = (process.platform === "win32" && me !== "alzabt-test" && me !== "runneradmin") || probe !== null;
 describe("live refusal on this machine with forged CI values and a forged marker", () => {
   it.skipIf(!meaningful)("both guards throw before anything else can happen", () => {
     const fakeTemp = mkdtempSync(join(tmpdir(), "iso1-forged-"));
@@ -336,7 +341,9 @@ describe("live refusal on this machine with forged CI values and a forged marker
     const guard = new URL("../../e2e/_isolation.mjs", import.meta.url).href;
     for (const fn of ["requireIsolatedAccount", "requireVerifiedHostedRunner"]) {
       const src = `import { ${fn} } from ${JSON.stringify(guard)}; try { ${fn}(); console.log("ALLOWED"); } catch (e) { console.log("REFUSED " + e.message); }`;
-      const out = execFileSync(process.execPath, ["--input-type=module", "-e", src], { env: forged, encoding: "utf8" });
+      const out = probe
+        ? (() => { const r = runAsProbe(probe, process.execPath, ["--input-type=module", "-e", src], { cwd: process.cwd(), env: forged, timeoutMs: 60_000 }); expect(r.status).toBe(0); return r.stdout; })()
+        : execFileSync(process.execPath, ["--input-type=module", "-e", src], { env: forged, encoding: "utf8" });
       expect(out).toMatch(/^REFUSED ISO-1/);
       expect(out).not.toContain("ALLOWED");
     }
