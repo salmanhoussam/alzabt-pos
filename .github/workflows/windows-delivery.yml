@@ -413,8 +413,8 @@ jobs:
       # the job; the fully qualified upload at the end of this job is unchanged. NOT a release, NOT accepted,
       # NOT qualified for upgrading an existing shop. Synthetic evaluation only. Public repository: anyone
       # signed in to GitHub can download artifacts of this run.
-      - name: Upload installer — UNQUALIFIED-EVALUATION-ONLY (installed checks + uninstall passed; upgrade chain not yet run)
-        if: ${{ success() && steps.install.outcome == 'success' && steps.uninstall.outcome == 'success' }}
+      - name: Evaluation artifact — UNQUALIFIED-EVALUATION-ONLY installer (after installed checks + uninstall; upgrade chain not yet run)
+        if: ${{ success() && steps.uninstall.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: alzabt-pos-windows-installer-UNQUALIFIED-EVALUATION-ONLY
