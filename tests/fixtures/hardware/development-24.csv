@@ -1,0 +1,25 @@
+﻿id,left,right,expected_relation,category,dimension,expected_values,unit
+H01,برغي M8,bolt M8,same,fastener,thread,8,mm
+H02,برغي M8,bolt M10,incompatible,fastener,thread,8 vs 10,mm
+H03,boulon M10,bolt M10,same,fastener,thread,10,mm
+H04,écrou M8,nut M8,same,fastener,thread,8,mm
+H05,rondelle M8,washer M8,same,fastener,diameter,8,mm
+H06,nut M8,washer M8,incompatible,fastener,category,nut vs washer,
+H07,bearing 6204-2RS,roulement 6204-2RS,same,bearing,code,6204-2RS,
+H08,bearing 6204,bearing 6205,incompatible,bearing,code,6204 vs 6205,
+H09,رمان 6204,roulement 6204,same,bearing,code,6204,
+H10,bearing 6204-2RS,bearing 6204-ZZ,incompatible,bearing,seal,2RS vs ZZ,
+H11,قاطع 220 V 10 A,breaker 220 V 10 A,same,electrical,rating,220V 10A,
+H12,breaker 220 V 10 A,breaker 110 V 10 A,incompatible,electrical,voltage,220 vs 110,V
+H13,breaker 220 V 10 A,breaker 220 V 16 A,incompatible,electrical,current,10 vs 16,A
+H14,كيس 50 PCS,pack 50 pieces,same,packaging,count,50,piece
+H15,box of bolts,pack 50 PCS,insufficient,packaging,count,unknown vs 50,piece
+H16,ABC-SYN 6204,XYZ-SYN 6204,insufficient,manufacturer,manufacturer,ABC-SYN vs XYZ-SYN,
+H17,DIN 933 M8,DIN 933 M10,incompatible,fastener,thread,8 vs 10,mm
+H18,مسامير,bolts M8,insufficient,fastener,thread,unknown vs 8,mm
+H19,5 mm cable,5 inch cable,incompatible,electrical,length,5 mm vs 5 inch,
+H20,M٨ bolt,M8 bolt,same,fastener,thread,8,mm
+H21,رونديل M8,rondelle M8,same,fastener,diameter,8,mm
+H22,قطع M8,bolt M8,insufficient,fastener,category,unknown vs bolt,
+H23,bolt DIN 933 M8,bolt M8,related-not-identical,fastener,standard,DIN 933 vs unspecified,
+H24,رمان 6205,bearing 6204,incompatible,bearing,code,6205 vs 6204,
