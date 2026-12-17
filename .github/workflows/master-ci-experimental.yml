@@ -180,65 +180,97 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
         [ordered]@{ user = [Environment]::UserName; elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); seclogon = (Get-Service seclogon).Status.ToString(); seclogonStart = (Get-Service seclogon).StartType.ToString() } | ConvertTo-Json | Set-Content evidence/host.json
         Get-Content evidence/host.json
-    - name: Provision the disposable probe account (ISO R2)
+    - name: Provision the disposable probe account (ISO R2) — positive receipt required
+      id: provision
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
+        . ./ci/master/iso-ci.ps1
         $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
-        $nodeDir = Split-Path (Get-Command node).Source
-        # Start-Process -Credential needs the Secondary Logon service; on the runner it was Stopped/Manual (pilot R1).
+        # 1. Fully resolved, existence-checked absolute paths (no unexpanded text can reach the script).
+        $ws = Resolve-ProbeDirectory $env:GITHUB_WORKSPACE
+        $nodeDir = Resolve-ProbeDirectory (Split-Path (Get-Command node -CommandType Application | Select-Object -First 1).Source)
+        $script = (Resolve-Path -LiteralPath (Join-Path $ws 'scripts/iso-probe-account.ps1')).ProviderPath
+        [ordered]@{ script = $script; credential = $cred; grants = @($ws, $nodeDir) } | ConvertTo-Json | Set-Content evidence/provision-args.json
+        # 6. seclogon is needed by Start-Process -Credential. Its prior state is recorded and restored in cleanup.
+        #    Starting it grants no privilege: it only lets a caller that already holds the probe's password start a
+        #    process as that standard account.
+        $before = (Get-Service seclogon).Status.ToString()
         Start-Service seclogon
-        (Get-Service seclogon).Status.ToString() | Set-Content evidence/seclogon-after-start.txt
-        # Pilot R1 defect: an array passed to `powershell.exe -File` does not arrive as separate [string[]] elements
-        # (the R1 log shows the literal text '$env:GITHUB_WORKSPACE'). Send ONE exact, quoted command instead.
-        $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
-        $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/iso-probe-account.ps1'
-        $cmd = "& $(& $q $script) -Mode Create -Credential $(& $q $cred) -Grant $(& $q $env:GITHUB_WORKSPACE),$(& $q $nodeDir); exit `$LASTEXITCODE"
-        $cmd | Set-Content evidence/provision-command.txt
-        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))) *>&1 | Tee-Object evidence/provision.log
-        $code = $LASTEXITCODE
-        $line = @(Get-Content evidence/provision.log | Where-Object { $_ -match '^\{' })[-1]
-        if ($line) { $line | Set-Content evidence/provision.json } else { '{"ok":false,"error":"no result line"}' | Set-Content evidence/provision.json }
-        if ($code -ne 0) { throw "provisioning failed ($code)" }
+        [ordered]@{ before = $before; afterStart = (Get-Service seclogon).Status.ToString() } | ConvertTo-Json | Set-Content evidence/seclogon.json
+        # 1+2. ONE encoded command, a genuine -Grant array, and the child PROCESS exit code.
+        $args1 = "-Mode Create -Credential $(ConvertTo-ProbeQuoted $cred) -Grant $(ConvertTo-ProbeQuoted $ws),$(ConvertTo-ProbeQuoted $nodeDir)"
+        $code = Invoke-ProbeScript $script $args1 (Join-Path $PWD 'evidence/provision')
+        $res = Read-ProbeResult (Join-Path $PWD 'evidence/provision')
+        if ($null -ne $res) { $res | ConvertTo-Json -Depth 6 | Set-Content evidence/provision.json } else { [ordered]@{ ok = $false; error = "no result line (process exit $code)" } | ConvertTo-Json | Set-Content evidence/provision.json }
+        # 4. Mask the password in GitHub's log from here on; it is never written by this step.
+        if (Test-Path -LiteralPath $cred) { $pw = (Get-Content -Raw -LiteralPath $cred | ConvertFrom-Json).password; if ($pw) { Write-Output "::add-mask::$pw" }; $pw = $null }
+        if (-not (Test-ProbePositive $code $res)) { throw "provisioning not positive (process exit $code)" }
     - name: Run the three ISO-1 files under the probe account (exit code recorded; no retry)
       id: test
+      if: ${{ steps.provision.outcome == 'success' }}
       shell: pwsh
       run: |
         $env:ALZABT_ISO_PROBE_CREDENTIAL = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
         $report = Join-Path $PWD 'evidence/iso-report.json'
+        $global:LASTEXITCODE = $null
         npx --no-install vitest run tests/main/e2eIso1Coverage.test.ts tests/main/e2eHostedRunnerAllowance.test.ts --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/iso-vitest.log | Select-Object -Last 25
         $code = $LASTEXITCODE
-        "exit=$code" >> $env:GITHUB_OUTPUT
+        if ($null -eq $code) { $code = 95 }
+        [ordered]@{ exit = [int]$code; reportPresent = (Test-Path -LiteralPath $report) } | ConvertTo-Json | Set-Content evidence/test-receipt.json
+        # Independent of the test's own identity check: did the probe account actually log on? (-LoadUserProfile
+        # creates its profile, keyed by SID, only when a process really runs as that account.)
+        $sid = (Get-Content -Raw evidence/provision.json | ConvertFrom-Json).sid
+        $prof = @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid })
+        [ordered]@{ sid = $sid; profileSeen = ($prof.Count -eq 1); localPath = $(if ($prof.Count) { $prof[0].LocalPath } else { $null }); lastUseTime = $(if ($prof.Count) { "$($prof[0].LastUseTime)" } else { $null }) } | ConvertTo-Json | Set-Content evidence/probe-evidence.json
+        Get-Content evidence/test-receipt.json, evidence/probe-evidence.json
         exit 0
-    - name: Remove the probe account (always) and verify no residue
+    - name: Secret scan, remove the probe account (always), verify no residue, restore seclogon
       if: ${{ always() }}
       shell: pwsh
-      run: |
-        $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
-        $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
-        $script = Join-Path $env:GITHUB_WORKSPACE 'scripts/iso-probe-account.ps1'
-        $cmd = "& $(& $q $script) -Mode Remove -Credential $(& $q $cred); exit `$LASTEXITCODE"
-        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))) *>&1 | Tee-Object evidence/cleanup.log
-        $code = $LASTEXITCODE
-        $line = @(Get-Content evidence/cleanup.log | Where-Object { $_ -match '^\{' })[-1]
-        if ($line) { $line | Set-Content evidence/cleanup.json } else { '{"ok":false,"problems":["no result line"]}' | Set-Content evidence/cleanup.json }
-        $residue = [ordered]@{ probeUsers = @(Get-LocalUser | Where-Object { $_.Name -match '^aziso[0-9a-f]{8}$' } | ForEach-Object Name); credentialFile = (Test-Path $cred) }
-        $residue | ConvertTo-Json | Set-Content evidence/residue.json
-        Get-Content evidence/cleanup.json, evidence/residue.json
-        if ($code -ne 0) { throw "cleanup reported problems ($code)" }
-    - name: Summarize, receipt and digests
-      if: ${{ always() }}
-      shell: pwsh
-      env:
-        TEST_EXIT: ${{ steps.test.outputs.exit }}
       run: |
         $ErrorActionPreference = 'Stop'
-        if (!(Test-Path evidence/iso-report.json)) { '{"testResults":[]}' | Set-Content evidence/iso-report.json }
-        if (!(Test-Path evidence/provision.json)) { '{"ok":false,"error":"not run"}' | Set-Content evidence/provision.json }
-        if (!(Test-Path evidence/cleanup.json)) { '{"ok":false,"problems":["not run"]}' | Set-Content evidence/cleanup.json }
-        node ci/master/cli.cjs identities --report evidence/iso-report.json --root . --out evidence/iso-identities.json
-        node ci/master/cli.cjs iso --known ci/master/known-exceptions.json --ids evidence/iso-identities.json --provision evidence/provision.json --cleanup evidence/cleanup.json --out evidence/iso.json
-        node ci/master/cli.cjs receipt --kind iso --name iso-probe --exit "$env:TEST_EXIT" --out evidence/receipt.json
+        . ./ci/master/iso-ci.ps1
+        $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
+        # 4. Prove the password never reached the evidence (scanned BEFORE removal deletes the record).
+        $pw = $null
+        if (Test-Path -LiteralPath $cred) { try { $pw = (Get-Content -Raw -LiteralPath $cred | ConvertFrom-Json).password } catch { } }
+        $scan = Invoke-SecretScan $pw (Join-Path $PWD 'evidence')
+        $pw = $null
+        $scan | ConvertTo-Json | Set-Content evidence/secret-scan.json
+        # 5. Mandatory cleanup: the script recovers from its state record even after partial provisioning or a crash.
+        $script = (Resolve-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scripts/iso-probe-account.ps1')).ProviderPath
+        $code = Invoke-ProbeScript $script "-Mode Remove -Credential $(ConvertTo-ProbeQuoted $cred)" (Join-Path $PWD 'evidence/cleanup')
+        $res = Read-ProbeResult (Join-Path $PWD 'evidence/cleanup')
+        if ($null -ne $res) { $res | ConvertTo-Json -Depth 6 | Set-Content evidence/cleanup.json } else { [ordered]@{ ok = $false; problems = @("no result line (process exit $code)") } | ConvertTo-Json | Set-Content evidence/cleanup.json }
+        # Residue by pattern AND by the provisioned SID (account, profile, ACEs on every granted path).
+        $prov = $null; try { $prov = Get-Content -Raw evidence/provision.json | ConvertFrom-Json } catch { }
+        $grants = @(); try { $grants = @((Get-Content -Raw evidence/provision-args.json | ConvertFrom-Json).grants) } catch { }
+        $residue = Get-ProbeResidue $(if ($prov) { $prov.created } else { $null }) $(if ($prov) { $prov.sid } else { $null }) $grants $cred
+        $residue | ConvertTo-Json -Depth 4 | Set-Content evidence/residue.json
+        # 6. Restore seclogon to its recorded prior state.
+        $sl = $null; try { $sl = Get-Content -Raw evidence/seclogon.json | ConvertFrom-Json } catch { }
+        if ($sl -and $sl.before -eq 'Stopped') { Stop-Service seclogon -Force -ErrorAction SilentlyContinue }
+        [ordered]@{ before = $(if ($sl) { $sl.before } else { $null }); after = (Get-Service seclogon).Status.ToString() } | ConvertTo-Json | Set-Content evidence/seclogon-final.json
+        Get-Content evidence/secret-scan.json, evidence/cleanup.json, evidence/residue.json, evidence/seclogon-final.json
+        $removedOk = ($code -eq 0) -and $res -and ($res.ok -eq $true)
+        $nothingToRemove = $res -and ($res.ok -eq $true) -and ($null -eq $res.removed)
+        if (-not $removedOk) { throw "cleanup not positive (process exit $code)" }
+        if (-not $residue.clean) { throw 'residue found' }
+        if (-not $scan.clean -and -not $nothingToRemove) { throw 'secret scan not clean' }
+    - name: Summarize (fail-closed receipts), receipt and digests
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $t = $null; try { $t = (Get-Content -Raw evidence/test-receipt.json | ConvertFrom-Json).exit } catch { }
+        $exitArg = $(if ($null -ne $t) { "$t" } else { '' })
+        if (!(Test-Path evidence/iso-report.json)) { '{"testResults":[]}' | Set-Content evidence/iso-report-missing.json; $ids = 'evidence/iso-report-missing.json' } else { $ids = 'evidence/iso-report.json' }
+        node ci/master/cli.cjs identities --report $ids --root . --out evidence/iso-identities.json
+        if ($LASTEXITCODE -ne 0) { '{"ids":{},"files":[]}' | Set-Content evidence/iso-identities.json }
+        node ci/master/cli.cjs iso --known ci/master/known-exceptions.json --ids evidence/iso-identities.json --provision evidence/provision.json --test evidence/test-receipt.json --probe-evidence evidence/probe-evidence.json --cleanup evidence/cleanup.json --residue evidence/residue.json --secret-scan evidence/secret-scan.json --out evidence/iso.json
+        if ($LASTEXITCODE -ne 0) { throw 'iso summary failed' }
+        node ci/master/cli.cjs receipt --kind iso --name iso-probe --exit $exitArg --out evidence/receipt.json
         node ci/master/cli.cjs digests --dir evidence
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: ${{ always() }}

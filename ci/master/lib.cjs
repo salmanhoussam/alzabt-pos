@@ -175,4 +175,31 @@ function gate({ comparison, m5, iso, known }) {
   return { verdict: qualified ? 'QUALIFIED' : 'NOT-QUALIFIED', reasons, parityBlocks, classified, unknown, ocr, resolvedByProbe };
 }
 
-module.exports = { STATUSES, sha256, identities, plan, verifyDigests, compare, pairM5, gate };
+
+/**
+ * ISO-1 hosted probe verdict (pilot R2 review). RESOLVED only when EVERY positive receipt is present and positive;
+ * a missing, skipped or malformed receipt is NOT-RESOLVED with a named reason. Never reads a password.
+ */
+function isoVerdict({ want, ids, provision, test, probeEvidence, cleanup, residue, secretScan }) {
+  const reasons = [];
+  const name = provision && provision.created;
+  const sid = provision && provision.sid;
+  if (!provision || provision.ok !== true) reasons.push('provisioning receipt missing or not ok');
+  else {
+    if (typeof name !== 'string' || !/^aziso[0-9a-f]{8}$/.test(name)) reasons.push('provisioned account name missing or not a probe name');
+    if (typeof sid !== 'string' || !/^S-1-5-21-[0-9-]+$/.test(sid)) reasons.push('provisioned SID missing or malformed');
+    if (provision.administrator !== false) reasons.push('provisioned account not proven non-administrator');
+  }
+  if (!test || test.exit !== 0) reasons.push(`test step exit ${test ? test.exit : 'missing'} (must be 0)`);
+  if (!test || test.reportPresent !== true) reasons.push('test report missing');
+  const identities = Object.fromEntries(want.map((k) => [k, (ids && ids[k]) ?? 'ABSENT']));
+  for (const [k, s] of Object.entries(identities)) if (s !== 'passed') reasons.push(`ISO identity not passed (${s}): ${k}`);
+  if (!probeEvidence || probeEvidence.profileSeen !== true || probeEvidence.sid !== sid) reasons.push('no independent evidence that the probe account logged on (profile for its SID)');
+  if (!cleanup || cleanup.ok !== true) reasons.push('cleanup receipt missing or not ok');
+  else if (cleanup.removed !== name) reasons.push(`cleanup removed ${cleanup.removed}, not ${name}`);
+  if (!residue || residue.clean !== true) reasons.push('residue check missing or not clean');
+  if (!secretScan || secretScan.clean !== true || !(secretScan.filesScanned > 0)) reasons.push('secret scan missing, empty or not clean');
+  return { verdict: reasons.length === 0 ? 'RESOLVED' : 'NOT-RESOLVED', reasons, identities };
+}
+
+module.exports = { isoVerdict, STATUSES, sha256, identities, plan, verifyDigests, compare, pairM5, gate };

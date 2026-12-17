@@ -94,3 +94,32 @@ test('gate: known exceptions classify but never qualify; ISO skips resolve only 
   assert.equal(lib.gate({ comparison: { ...comparison, full: { 'tests/b.test.ts :: ocr': 'skipped' } }, m5, iso: { verdict: 'RESOLVED', identities: {} }, known }).verdict, 'NOT-QUALIFIED');
   assert.equal(lib.gate({ comparison: { ...comparison, full: {}, verdict: 'NOT-EQUAL' }, m5, iso: { verdict: 'RESOLVED', identities: {} }, known }).verdict, 'NOT-QUALIFIED');
 });
+
+test('isoVerdict: RESOLVED only with every positive receipt; each missing or negative receipt fails closed', () => {
+  const want = ['tests/x.test.ts :: a', 'tests/x.test.ts :: b', 'tests/y.test.ts :: c'];
+  const ok = {
+    want, ids: Object.fromEntries(want.map((k) => [k, 'passed'])),
+    provision: { ok: true, created: 'aziso0123abcd', sid: 'S-1-5-21-1-2-3-1001', administrator: false },
+    test: { exit: 0, reportPresent: true },
+    probeEvidence: { profileSeen: true, sid: 'S-1-5-21-1-2-3-1001' },
+    cleanup: { ok: true, removed: 'aziso0123abcd' },
+    residue: { clean: true },
+    secretScan: { clean: true, filesScanned: 9 },
+  };
+  assert.equal(lib.isoVerdict(ok).verdict, 'RESOLVED');
+  const bad = [
+    { provision: null }, { provision: { ...ok.provision, ok: false } }, { provision: { ...ok.provision, administrator: null } },
+    { provision: { ...ok.provision, created: 'runneradmin' } }, { provision: { ...ok.provision, sid: '' } },
+    { test: null }, { test: { exit: null, reportPresent: true } }, { test: { exit: 1, reportPresent: true } }, { test: { exit: 0, reportPresent: false } },
+    { ids: { [want[0]]: 'passed', [want[1]]: 'passed', [want[2]]: 'skipped' } }, { ids: {} },
+    { probeEvidence: null }, { probeEvidence: { profileSeen: false, sid: ok.provision.sid } }, { probeEvidence: { profileSeen: true, sid: 'S-1-5-21-9' } },
+    { cleanup: null }, { cleanup: { ok: true, removed: null } }, { cleanup: { ok: false, removed: 'aziso0123abcd' } },
+    { residue: null }, { residue: { clean: false } },
+    { secretScan: null }, { secretScan: { clean: true, filesScanned: 0 } }, { secretScan: { clean: false, filesScanned: 5 } },
+  ];
+  for (const b of bad) {
+    const v = lib.isoVerdict({ ...ok, ...b });
+    assert.equal(v.verdict, 'NOT-RESOLVED', JSON.stringify(b));
+    assert.ok(v.reasons.length > 0);
+  }
+});

@@ -97,17 +97,20 @@ const commands = {
     console.log(JSON.stringify({ verdict: r.verdict, unchangedPassed: r.unchangedPassed, regressedKnownOD1: r.regressedKnownOD1.length, regressedUnknown: r.regressedUnknown.length, resolved: r.resolved.length, newIdentities: r.newIdentities.length, removed: r.removedIdentities.length }));
   },
   iso() {
+    // Every receipt is a file; a missing or malformed file is treated as absent → NOT-RESOLVED (fail closed).
+    const maybe = (name) => { try { return readJson(opt(name)); } catch { return null; } };
     const known = readJson(opt('known'));
-    const ids = readJson(opt('ids')).ids;
     const want = known.classes['ISO1-HOSTED-SKIP'].identities;
-    const identities = Object.fromEntries(want.map((k) => [k, ids[k] ?? 'ABSENT']));
-    const cleanup = readJson(opt('cleanup'));
-    const provisioned = readJson(opt('provision'));
-    const allPassed = want.every((k) => identities[k] === 'passed');
-    const verdict = provisioned.ok === true && allPassed && cleanup.ok === true ? 'RESOLVED' : 'NOT-RESOLVED';
-    const r = { verdict, identities, provisioned: { ok: provisioned.ok, created: provisioned.created ?? null, administrator: provisioned.administrator ?? null, error: provisioned.error ?? null }, cleanup, otherNonPassing: Object.entries(ids).filter(([k, s]) => s !== 'passed' && !want.includes(k)) };
+    const idsDoc = maybe('ids');
+    const ids = idsDoc && idsDoc.ids ? idsDoc.ids : {};
+    const r = lib.isoVerdict({ want, ids, provision: maybe('provision'), test: maybe('test'), probeEvidence: maybe('probe-evidence'),
+      cleanup: maybe('cleanup'), residue: maybe('residue'), secretScan: maybe('secret-scan') });
+    const p = maybe('provision') ?? {};
+    r.provisioned = { ok: p.ok ?? null, created: p.created ?? null, sid: p.sid ?? null, administrator: p.administrator ?? null, error: p.error ?? null };
+    r.receipts = { test: maybe('test'), probeEvidence: maybe('probe-evidence'), cleanup: maybe('cleanup'), residue: maybe('residue'), secretScan: maybe('secret-scan') };
+    r.otherNonPassing = Object.entries(ids).filter(([k, s]) => s !== 'passed' && !want.includes(k));
     writeJson(opt('out'), r);
-    console.log(JSON.stringify(r));
+    console.log(JSON.stringify({ verdict: r.verdict, reasons: r.reasons, identities: r.identities }));
   },
   gate() {
     const root = opt('artifacts');
