@@ -97,12 +97,9 @@ import {
 import { type Logger, nullLogger } from "./logger";
 import { CONFIRMATION_DIGEST_MAX } from "../shared/invoiceConfirmation";
 import { accessFor } from "./channelPolicy";
-
 // Supplier-invoice photo processing is unavailable in this build. Keep this
 // refusal in main, before a picker, OCR engine or staged invoice is accessed.
-function refuseSupplierInvoiceProcessing(): void {
-  throw new DomainError("NOT_AVAILABLE", "Supplier invoice photo processing is not available on this terminal");
-}
+import { refuseSupplierInvoiceProcessing } from "./supplierInvoicePolicy";
 
 /**
  * A handler answers synchronously, or with a promise for the two channels that genuinely cannot:
