@@ -1,0 +1,76 @@
+{
+ "schema": "alzabt-master-ci-known-exceptions-v1",
+ "note": "Experimental register for the B5 pilot. Listing an identity here CLASSIFIES it; it never makes it pass and never makes the gate qualify. The final gate stays NOT QUALIFIED while any listed identity is non-passing.",
+ "classes": {
+  "OD1-MIGRATION-PIN": {
+   "expect": "failed",
+   "reason": "MI-01 adds schema v23; these tests pin the v22 migration count/titles. Real non-passing tests pending the integration owner's allocation (OD-1). Not accepted exceptions.",
+   "source": "MI R7.3 9cbcebc6 local full suite 2026-12-17 (also 36/36 in R7.2 and R7.1)",
+   "identities": [
+    "tests/main/demoProfileLedger.test.ts :: new synthetic ledger capability opens two exclusively created current-schema (22) ledgers with separated data",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/customers.mjs (after restart) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/customers.mjs (fresh install) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/manual-invoice.mjs (after restart) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/manual-invoice.mjs (fresh install) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/product-management.mjs (fresh install) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source e2e/upgrade.mjs (the build every upgrade lands on) pins v23, in the number and in the message",
+    "tests/main/e2eSchemaPins.test.ts :: E2E current-schema pins follow the migration source the migration source declares the version the pins are reviewed against",
+    "tests/main/storeUatE2eHarness.test.ts :: First real-app run (alzabt-test, 2026-11-26) — the two harness defects stay fixed every `f.schema === N` literal in the Store UAT subset equals the real migration chain length",
+    "tests/persistence/documentSeriesR2.test.ts :: L: legacy preflight L2 a v21 ledger inside the original series migrates and keeps every number",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 ADV last-issued counter AHEAD (max+5, a gap) migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 ADV last-issued counter: max−1 REFUSED; = max migrates; max+5 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 COL last-issued counter AHEAD (max+5, a gap) migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 COL last-issued counter: max−1 REFUSED; = max migrates; max+5 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 REF last-issued counter AHEAD (max+5, a gap) migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 REF last-issued counter: max−1 REFUSED; = max migrates; max+5 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 invoice next-to-issue counter AHEAD (max+5, a gap) migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C2 invoice next-to-issue counter: = max REFUSED (it would re-issue max); = max+1 migrates; max+5 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or missing, is refused BEFORE any schema change C3 a FRESH v21 ledger: no documents, counters at 0, no company_profile -> migrates (nothing is behind)",
+    "tests/persistence/documentSeriesR3.test.ts :: O5b SER-O5: migration 22 backfills real legacy documents of all five kinds O5b every legacy document gets exactly one issuance row, per kind in number order, before every later document",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P ADV counter: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P ADV number: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P COL counter: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P COL number: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P REF counter: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P REF number: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P invoice number: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P next invoice counter: 1000000000001 refuses and rolls back; 1000000000000 migrates",
+    "tests/persistence/documentSeriesR3.test.ts :: P SER-PREFLIGHT: every range term, per kind, at its endpoint P sale receipt number: 1000000000000 refuses and rolls back; 999999999999 migrates",
+    "tests/persistence/migration10.test.ts :: migration 10 — v9 to v10, on a populated ledger is the tenth migration, and 1-9 are byte-identical after it",
+    "tests/persistence/migration11.test.ts :: migration 11 — v10 to v11, on a populated ledger is the eleventh migration, and 1-10 are byte-identical after it",
+    "tests/persistence/migration4.test.ts :: migration 4 — v3 to v4 is the fourth migration, and 1-3 are not touched by it",
+    "tests/persistence/migration5.test.ts :: migration 5 — v4 to v5 is the fifth migration, and it touches no earlier table",
+    "tests/persistence/migration7.test.ts :: migration 7 — v6 to v7 is the seventh migration, and 1-6 are byte-identical after it",
+    "tests/persistence/migration8.test.ts :: the migration is fingerprinted and immutable migrations 1-7 are untouched by this change",
+    "tests/persistence/productAdmin.test.ts :: schema is unchanged by this feature pins the current migration registry, and offline product management contributed none of them"
+   ]
+  },
+  "PHONE-CLEANUP-UNCLASSIFIED": {
+   "expect": "either",
+   "reason": "Failed twice in the R7.2 full run under parallel load, passed in idle reruns and in the R7.3 run. Unclassified; recorded whichever way it falls.",
+   "identities": [
+    "tests/helpers/phoneR5BrowserCleanup.test.ts :: phone browser fixture real process and socket cleanup closes the launched browser and listening socket normally",
+    "tests/helpers/phoneR5BrowserCleanup.test.ts :: phone browser fixture real process and socket cleanup reports a browser close rejection while stopping Vite and its own browser"
+   ]
+  },
+  "ISO1-HOSTED-SKIP": {
+   "expect": "skipped-on-runneradmin",
+   "reason": "The three ISO-1 live refusals skip as runneradmin. Only the dedicated ISO probe job, running them under a disposable standard account with identity proof, can resolve them.",
+   "identities": [
+    "tests/main/e2eIso1Coverage.test.ts :: re-review H2, live: manual Demo scripts cannot launch a caller-selected executable here demo-onboarding.mjs refuses before its input checks",
+    "tests/main/e2eIso1Coverage.test.ts :: re-review H2, live: manual Demo scripts cannot launch a caller-selected executable here demo-journey-j1.mjs refuses before its input checks",
+    "tests/main/e2eHostedRunnerAllowance.test.ts :: live refusal on this machine with forged CI values and a forged marker both guards throw before anything else can happen"
+   ]
+  },
+  "OCR-ACCEPTED-TRANSITION": {
+   "expect": "passed",
+   "reason": "The four original readInvoicePhoto IPC identities, skipped before R4.4, now run with a test-only policy substitution (accepted within scope by Abbas, R2). Expected PASSED; production refusal is proven separately.",
+   "identities": [
+    "tests/main/invoicePhotoIpc.test.ts :: readInvoicePhoto returns explained rows + unexplained lines and writes NOTHING",
+    "tests/main/invoicePhotoIpc.test.ts :: readInvoicePhoto mode: absent = read, photo-only is passed through and echoed, nothing written; a wrong mode is refused unread",
+    "tests/main/invoicePhotoIpc.test.ts :: readInvoicePhoto a refused reading is logged with its code and still refused; nothing written",
+    "tests/main/invoicePhotoIpc.test.ts :: readInvoicePhoto cancelled picker → cancelled; no reader wired → unavailable; a payload is refused"
+   ]
+  }
+ }
+}

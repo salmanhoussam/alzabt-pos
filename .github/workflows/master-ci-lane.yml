@@ -1,0 +1,106 @@
+# Reusable test lane for the B5 Master CI EXPERIMENTAL pilot (ADR-B5-EXP-01). Called by master-ci-experimental.yml.
+# kind=lane  → runs the files of one service lane (re-derived from the pinned manifest, deterministic)
+# kind=shard → runs one Vitest shard of the FULL regression
+# Evidence is always uploaded (report, identities, receipt, digests); the job then FAILS if Vitest failed, so the
+# graph never shows a red test run as green. Only the independent gate decides qualification.
+name: master-ci-lane (reusable)
+on:
+  workflow_call:
+    inputs:
+      kind: { type: string, required: true }
+      name: { type: string, required: true }
+      lane: { type: string, required: false, default: '' }
+      shard: { type: string, required: false, default: '' }
+      shards: { type: string, required: true }
+      lanes: { type: string, required: true }
+      node_version: { type: string, required: true }
+      lock_sha256: { type: string, required: true }
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ inputs.name }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      npm_config_audit: 'false'
+      npm_config_fund: 'false'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ inputs.node_version }}
+    - name: Install from the pinned lockfile
+      shell: pwsh
+      env:
+        LOCK: ${{ inputs.lock_sha256 }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        (Get-Date).ToUniversalTime().ToString('o') | Set-Content evidence/started.txt
+        if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'checkout is not the triggering commit' }
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:LOCK) { throw 'lockfile pin mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log | Select-Object -Last 5
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        git diff --exit-code -- package.json package-lock.json
+        if ($LASTEXITCODE -ne 0) { throw 'dependency inputs changed during install' }
+    - name: Run tests (exit code recorded; no retry)
+      id: test
+      shell: pwsh
+      env:
+        KIND: ${{ inputs.kind }}
+        LANE: ${{ inputs.lane }}
+        SHARD: ${{ inputs.shard }}
+        SHARDS: ${{ inputs.shards }}
+        LANES: ${{ inputs.lanes }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $report = Join-Path $PWD 'evidence/report.json'
+        if ($env:KIND -ceq 'lane') {
+          node ci/master/cli.cjs laneFiles --manifest ci/master/service-manifest.json --lanes $env:LANES --lane $env:LANE --out evidence/files.txt
+          if ($LASTEXITCODE -ne 0) { throw 'lane planning failed' }
+          $files = @(Get-Content evidence/files.txt | Where-Object { $_.Trim() -ne '' })
+          if ($files.Count -eq 0) { throw 'empty lane' }
+          $ErrorActionPreference = 'Continue'
+          npx --no-install vitest run @files --reporter=default --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/vitest.log | Select-Object -Last 15
+        } elseif ($env:KIND -ceq 'shard') {
+          $ErrorActionPreference = 'Continue'
+          npx --no-install vitest run "--shard=$($env:SHARD)/$($env:SHARDS)" --reporter=default --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/vitest.log | Select-Object -Last 15
+        } else { throw "unknown kind $($env:KIND)" }
+        $code = $LASTEXITCODE
+        "exit=$code" >> $env:GITHUB_OUTPUT
+        $code | Set-Content evidence/test-exit.txt
+        exit 0
+    - name: Identities, receipt and digests
+      if: ${{ always() && steps.test.outcome != 'skipped' }}
+      shell: pwsh
+      env:
+        KIND: ${{ inputs.kind }}
+        NAME: ${{ inputs.name }}
+        TEST_EXIT: ${{ steps.test.outputs.exit }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (!(Test-Path evidence/report.json)) { throw 'Vitest wrote no JSON report' }
+        node ci/master/cli.cjs identities --report evidence/report.json --root . --out evidence/identities.json
+        if ($LASTEXITCODE -ne 0) { throw 'identity extraction failed' }
+        node ci/master/cli.cjs receipt --kind $env:KIND --name $env:NAME --exit "$env:TEST_EXIT" --started (Get-Content evidence/started.txt) --out evidence/receipt.json
+        if ($LASTEXITCODE -ne 0) { throw 'receipt failed' }
+        node ci/master/cli.cjs digests --dir evidence
+        if ($LASTEXITCODE -ne 0) { throw 'digests failed' }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: ${{ inputs.name }}-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+    - name: Fail this lane if its tests failed (after the evidence is safe)
+      if: ${{ always() }}
+      shell: pwsh
+      env:
+        TEST_EXIT: ${{ steps.test.outputs.exit }}
+      run: |
+        if ("$env:TEST_EXIT" -cne '0') { throw "Vitest exit code $env:TEST_EXIT — see the uploaded report; the gate classifies every identity" }

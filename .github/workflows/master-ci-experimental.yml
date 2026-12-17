@@ -1,0 +1,313 @@
+# B5 Master CI — EXPERIMENTAL pilot R1 (ADR-B5-EXP-01, ci/master/ADR-B5-EXP-01.md). NOT final architecture, NOT
+# shipping qualification, NO installer. All OD-B5-1..5 settings here are provisional.
+#
+#   plan ─┬─► lane  × G (service lanes, reusable)  ──┐
+#         ├─► shard × N (full regression, reusable) ──┼─► compare ─┐
+#         ├─► paired-m5 (base + candidate, ONE job) ───────────────┼─► gate (independent; red unless QUALIFIED)
+#         └─► iso-probe (disposable standard account) ─────────────┘
+#
+# Triggered by a push to exactly this branch (workflow_dispatch needs the file on the default branch, which this
+# pilot must not touch). No retries anywhere; a re-run mixes attempts and the compare/gate refuse it.
+name: B5 Master CI EXPERIMENTAL pilot R1 - NOT ACCEPTED
+on:
+  push:
+    branches: [hussein/master-ci-experimental-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: b5-master-ci-experimental
+  cancel-in-progress: false
+env:
+  NODE_VERSION: '22.23.4'
+  LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  MANIFEST_SHA256: 73ad401313975eecc17a4f7d3156295126801952234e70a3e335f737a15bd316
+  LANES: '4'
+  SHARDS: '4'
+  BASE_COMMIT: 1baa3c91b004462a6168f7fc0dee2af29efac2df
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      lanes: ${{ steps.plan.outputs.lanes }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Scope, base ancestry, CI-logic negative controls, pinned inventory
+      id: plan
+      run: |
+        set -euo pipefail
+        mkdir -p evidence
+        test "$GITHUB_REPOSITORY" = "salmanhoussam/alzabt-pos"
+        test "$GITHUB_REF" = "refs/heads/hussein/master-ci-experimental-20261217"
+        test "$GITHUB_EVENT_NAME" = "push"
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        git merge-base --is-ancestor "$BASE_COMMIT" HEAD
+        test "$(sha256sum package-lock.json | cut -d' ' -f1)" = "$LOCK_SHA256"
+        node --test ci/master/lib.test.cjs 2>&1 | tee evidence/ci-logic-controls.log
+        lanes=$(node ci/master/cli.cjs plan --manifest ci/master/service-manifest.json --sha256 "$MANIFEST_SHA256" --lanes "$LANES" --out evidence/plan.json)
+        echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+        { echo "commit=$GITHUB_SHA"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; echo "base=$BASE_COMMIT"; echo "runId=$GITHUB_RUN_ID"; echo "attempt=$GITHUB_RUN_ATTEMPT"; echo "imageOS=${ImageOS:-}"; echo "imageVersion=${ImageVersion:-}"; } > evidence/identity.txt
+        git log --format='%H %P %s' "$BASE_COMMIT"..HEAD > evidence/source-integrations.txt
+        git diff --stat "$BASE_COMMIT" HEAD -- src > evidence/application-delta.txt
+        git diff --stat "$BASE_COMMIT" HEAD -- ci .github > evidence/ci-delta.txt
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: plan-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+
+  lane:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.plan.outputs.lanes) }}
+    uses: ./.github/workflows/master-ci-lane.yml
+    with:
+      kind: lane
+      name: ${{ matrix.lane }}
+      lane: ${{ matrix.lane }}
+      shards: '4'
+      lanes: '4'
+      node_version: '22.23.4'
+      lock_sha256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+
+  shard:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1', '2', '3', '4']
+    uses: ./.github/workflows/master-ci-lane.yml
+    with:
+      kind: shard
+      name: shard-${{ matrix.shard }}
+      shard: ${{ matrix.shard }}
+      shards: '4'
+      lanes: '4'
+      node_version: '22.23.4'
+      lock_sha256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+
+  paired-m5:
+    name: paired-m5 (baseline and candidate, one runner)
+    needs: plan
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        path: cand
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ env.BASE_COMMIT }}
+        path: base
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Same runner, same image — baseline and candidate M5 services
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ev = Join-Path $env:GITHUB_WORKSPACE 'evidence'; New-Item -ItemType Directory -Path $ev | Out-Null
+        if ((git -C base rev-parse HEAD).Trim() -cne $env:BASE_COMMIT) { throw 'base checkout mismatch' }
+        if ((git -C cand rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'candidate checkout mismatch' }
+        $m = Get-Content -Raw cand/ci/master/service-manifest.json | ConvertFrom-Json
+        $files = @($m.groups | Where-Object { $_.id -in @('schema-series','recovery') } | ForEach-Object { $_.files })
+        $files | Set-Content "$ev/m5-files.txt"
+        foreach ($side in 'base','cand') {
+          Push-Location $side
+          npm ci *>&1 | Tee-Object "$ev/$side-npm-ci.log" | Select-Object -Last 3
+          if ($LASTEXITCODE -ne 0) { throw "$side npm ci failed" }
+          $present = @($files | Where-Object { Test-Path -LiteralPath $_ })
+          $present | Set-Content "$ev/$side-files.txt"
+          $ErrorActionPreference = 'Continue'
+          npx --no-install vitest run @present --reporter=default --reporter=json "--outputFile.json=$ev/$side-report.json" *>&1 | Tee-Object "$ev/$side-vitest.log" | Select-Object -Last 8
+          "$LASTEXITCODE" | Set-Content "$ev/$side-exit.txt"
+          $ErrorActionPreference = 'Stop'
+          node ../cand/ci/master/cli.cjs identities --report "$ev/$side-report.json" --root . --out "$ev/$side-identities.json"
+          if ($LASTEXITCODE -ne 0) { throw "$side identities failed" }
+          Pop-Location
+        }
+        Push-Location cand
+        node ci/master/cli.cjs receipt --kind m5 --name paired-m5 --exit (Get-Content "$ev/cand-exit.txt") --out "$ev/receipt.json"
+        node ci/master/cli.cjs m5 --base "$ev/base-identities.json" --cand "$ev/cand-identities.json" --known ci/master/known-exceptions.json --same-runner true --out "$ev/m5.json"
+        if ($LASTEXITCODE -ne 0) { throw 'm5 comparison failed' }
+        node ci/master/cli.cjs digests --dir $ev
+        Pop-Location
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: paired-m5-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+
+  iso-probe:
+    name: iso-probe (disposable standard account)
+    needs: plan
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Install
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path evidence | Out-Null
+        if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:LOCK_SHA256) { throw 'lockfile pin mismatch' }
+        npm ci *>&1 | Tee-Object evidence/npm-ci.log | Select-Object -Last 3
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+        [ordered]@{ user = [Environment]::UserName; elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); seclogon = (Get-Service seclogon).Status.ToString(); seclogonStart = (Get-Service seclogon).StartType.ToString() } | ConvertTo-Json | Set-Content evidence/host.json
+        Get-Content evidence/host.json
+    - name: Provision the disposable probe account (ISO R2)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
+        $nodeDir = Split-Path (Get-Command node).Source
+        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/iso-probe-account.ps1 -Mode Create -Credential $cred -Grant $env:GITHUB_WORKSPACE,$nodeDir *>&1 | Tee-Object evidence/provision.log
+        $code = $LASTEXITCODE
+        $line = @(Get-Content evidence/provision.log | Where-Object { $_ -match '^\{' })[-1]
+        if ($line) { $line | Set-Content evidence/provision.json } else { '{"ok":false,"error":"no result line"}' | Set-Content evidence/provision.json }
+        if ($code -ne 0) { throw "provisioning failed ($code)" }
+    - name: Run the three ISO-1 files under the probe account (exit code recorded; no retry)
+      id: test
+      shell: pwsh
+      run: |
+        $env:ALZABT_ISO_PROBE_CREDENTIAL = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
+        $report = Join-Path $PWD 'evidence/iso-report.json'
+        npx --no-install vitest run tests/main/e2eIso1Coverage.test.ts tests/main/e2eHostedRunnerAllowance.test.ts --reporter=verbose --reporter=json "--outputFile.json=$report" *>&1 | Tee-Object evidence/iso-vitest.log | Select-Object -Last 25
+        $code = $LASTEXITCODE
+        "exit=$code" >> $env:GITHUB_OUTPUT
+        exit 0
+    - name: Remove the probe account (always) and verify no residue
+      if: ${{ always() }}
+      shell: pwsh
+      run: |
+        $cred = Join-Path $env:RUNNER_TEMP 'iso-probe-cred.json'
+        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/iso-probe-account.ps1 -Mode Remove -Credential $cred *>&1 | Tee-Object evidence/cleanup.log
+        $code = $LASTEXITCODE
+        $line = @(Get-Content evidence/cleanup.log | Where-Object { $_ -match '^\{' })[-1]
+        if ($line) { $line | Set-Content evidence/cleanup.json } else { '{"ok":false,"problems":["no result line"]}' | Set-Content evidence/cleanup.json }
+        $residue = [ordered]@{ probeUsers = @(Get-LocalUser | Where-Object { $_.Name -match '^aziso[0-9a-f]{8}$' } | ForEach-Object Name); credentialFile = (Test-Path $cred) }
+        $residue | ConvertTo-Json | Set-Content evidence/residue.json
+        Get-Content evidence/cleanup.json, evidence/residue.json
+        if ($code -ne 0) { throw "cleanup reported problems ($code)" }
+    - name: Summarize, receipt and digests
+      if: ${{ always() }}
+      shell: pwsh
+      env:
+        TEST_EXIT: ${{ steps.test.outputs.exit }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (!(Test-Path evidence/iso-report.json)) { '{"testResults":[]}' | Set-Content evidence/iso-report.json }
+        if (!(Test-Path evidence/provision.json)) { '{"ok":false,"error":"not run"}' | Set-Content evidence/provision.json }
+        if (!(Test-Path evidence/cleanup.json)) { '{"ok":false,"problems":["not run"]}' | Set-Content evidence/cleanup.json }
+        node ci/master/cli.cjs identities --report evidence/iso-report.json --root . --out evidence/iso-identities.json
+        node ci/master/cli.cjs iso --known ci/master/known-exceptions.json --ids evidence/iso-identities.json --provision evidence/provision.json --cleanup evidence/cleanup.json --out evidence/iso.json
+        node ci/master/cli.cjs receipt --kind iso --name iso-probe --exit "$env:TEST_EXIT" --out evidence/receipt.json
+        node ci/master/cli.cjs digests --dir evidence
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: iso-probe-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+
+  compare:
+    needs: [plan, lane, shard]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        path: art
+        pattern: '{lane,shard}-*'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: plan-a${{ github.run_attempt }}
+        path: planart
+    - name: Service lanes vs full regression, identity by identity; parity; attempt binding; digests
+      run: |
+        set -euo pipefail
+        mkdir -p evidence
+        ls art | tee evidence/artifacts.txt
+        node ci/master/cli.cjs compare --artifacts art --plan planart/plan.json --out evidence/comparison.json | tee evidence/compare-summary.json
+        node ci/master/cli.cjs digests --dir evidence
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: compare-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
+
+  gate:
+    needs: [plan, compare, paired-m5, iso-probe]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      continue-on-error: true
+      with: { name: 'compare-a${{ github.run_attempt }}', path: art/compare }
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      continue-on-error: true
+      with: { name: 'paired-m5-a${{ github.run_attempt }}', path: art/paired-m5 }
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      continue-on-error: true
+      with: { name: 'iso-probe-a${{ github.run_attempt }}', path: art/iso-probe }
+    - name: Independent final qualification gate (fails unless QUALIFIED)
+      env:
+        NEEDS: ${{ toJSON(needs) }}
+      run: |
+        set -uo pipefail
+        mkdir -p evidence
+        echo "$NEEDS" > evidence/needs.json
+        if [ ! -f art/compare/comparison.json ]; then echo '{"verdict":"NOT-QUALIFIED","reasons":["compare evidence missing"]}' > evidence/verdict.json; cat evidence/verdict.json; exit 1; fi
+        node ci/master/cli.cjs gate --artifacts art --known ci/master/known-exceptions.json --out evidence/verdict.json | tee evidence/gate-summary.json
+        code=${PIPESTATUS[0]}
+        exit $code
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: ${{ always() }}
+      with:
+        name: gate-a${{ github.run_attempt }}
+        path: evidence/
+        if-no-files-found: error
+        retention-days: 30
