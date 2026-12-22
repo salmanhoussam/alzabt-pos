@@ -24,7 +24,7 @@ function seedProduct(db: Database.Database): void {
     .run(receipt.createdAt, receipt.createdAt);
 }
 
-describe("provisional phone-product request receipts", () => {
+describe("phone-product request receipts (migration 23)", () => {
   it("upgrades a synthetic v22 ledger and keeps existing product data", () => {
     const old = openDatabase(temp.dbPath, MIGRATIONS.slice(0, 22));
     seedProduct(old);
@@ -43,12 +43,21 @@ describe("provisional phone-product request receipts", () => {
 
   it("keeps a committed receipt after restart and rejects a duplicate key", () => {
     const db = openDatabase(temp.dbPath);
+    seedProduct(db);
     new PhoneProductRequestRepository(db).insert(receipt);
     expect(() => new PhoneProductRequestRepository(db).insert(receipt)).toThrow();
     db.close();
     const reopened = openDatabase(temp.dbPath);
     expect(new PhoneProductRequestRepository(reopened).find(receipt.requestKey)).toEqual(receipt);
     reopened.close();
+  });
+
+  it("refuses a receipt that points at a product that does not exist", () => {
+    const db = openDatabase(temp.dbPath);
+    expect(() => new PhoneProductRequestRepository(db).insert(receipt)).toThrow(/FOREIGN KEY/);
+    expect(new PhoneProductRequestRepository(db).find(receipt.requestKey)).toBeNull();
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    db.close();
   });
 
   it("rolls back product and receipt together if the outer transaction fails", () => {
@@ -66,6 +75,7 @@ describe("provisional phone-product request receipts", () => {
 
   it("includes committed receipts in the verified backup snapshot", () => {
     const db = openDatabase(temp.dbPath);
+    seedProduct(db);
     new PhoneProductRequestRepository(db).insert(receipt);
     expect(COUNTED_TABLES).toContain("phone_product_requests");
     const dest = join(temp.dir, "synthetic-backup.sqlite");

@@ -1,4 +1,7 @@
-// W4-B: synthetic pre-ownership ledger upgraded to v22; no installed application.
+// W4-B: synthetic pre-ownership ledger upgraded to the current head (v23); no installed application.
+// The version pins below are a DELIBERATE tripwire: every new migration must come back here and
+// re-prove that a v2 ledger with real history still routes to login after the full upgrade.
+// Moved 22 -> 23 on 2026-12-22 for the phone multi-product receipts (migration 23).
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +18,7 @@ import { preLoginScreen } from '../../src/renderer/entryState';
 import { seedLegacyLedger } from '../helpers/legacyLedger';
 
 function withLegacy(check: (file: string) => void): void {
-  expect(MIGRATIONS.length).toBe(22);
+  expect(MIGRATIONS.length).toBe(23);
   const dir = mkdtempSync(join(tmpdir(), 'alzabt-w4-owner-'));
   const file = join(dir, 'synthetic.sqlite');
   try {
@@ -37,8 +40,10 @@ function facts(db: Db) {
 }
 
 function assertLegacy(db: Db) {
-  expect(schemaVersion(db)).toBe(22);
+  expect(schemaVersion(db)).toBe(23);
   expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+  // Migration 23 adds an empty receipts table and touches no legacy history.
+  expect(db.prepare('SELECT count(*) AS n FROM phone_product_requests').get()).toEqual({ n: 0n });
   expect(db.pragma('foreign_key_check')).toEqual([]);
   expect(facts(db).sales).toEqual([
     { id: 'legacy-sale-1', receipt_number: 1n, total_minor: 1700n },

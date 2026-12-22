@@ -3011,16 +3011,17 @@ BEGIN SELECT RAISE(ABORT, 'ledger: document numbers only move forward by one wit
 `,
   },
   {
-    // PROVISIONAL on the phone branch: migration 23 is also used by a separate Merchant
-    // Intelligence candidate. The owner and integration reviewer must resolve that allocation
-    // before this migration can be merged or shipped.
+    // Migration 23 is ALLOCATED to the phone multi-product receipts (owner decision 2026-12-22).
+    // The separate Merchant Intelligence candidate renumbers when it integrates.
     version: 23,
     name: "phone_product_requests",
     sql: `
+-- product_id references the product it created. No ON DELETE action: a receipt must never
+-- silently outlive, or point at, a missing product (products are never hard-deleted today).
 CREATE TABLE phone_product_requests (
   request_key         TEXT PRIMARY KEY CHECK (length(request_key) BETWEEN 32 AND 128),
   request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64),
-  product_id          TEXT NOT NULL CHECK (length(product_id) > 0),
+  product_id          TEXT NOT NULL CHECK (length(product_id) > 0) REFERENCES catalog_products(id),
   created_at          TEXT NOT NULL CHECK (length(created_at) > 0)
 ) STRICT;
 `,

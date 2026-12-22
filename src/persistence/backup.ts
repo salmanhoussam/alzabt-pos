@@ -129,7 +129,7 @@ export const COUNTED_TABLES = [
   // Migration 20 G2 — the audited corrections. Without it a restore would bring back a corrected
   // advance as LIVE beside its successor: two balances for one payment.
   "advance_corrections",
-  // Provisional migration 23: without these receipts, a restored database could forget
+  // Migration 23 (phone multi-product): without these receipts, a restored database could forget
   // a phone-product request that had committed before its response was lost.
   "phone_product_requests",
   "schema_migrations",

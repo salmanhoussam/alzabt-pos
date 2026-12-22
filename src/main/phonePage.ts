@@ -300,11 +300,16 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
 
     <fieldset>
       <legend>${esc(AR.sectionDetails)}</legend>
+      <!-- Owner order 2026-12-22, from the shop's own data: of 82 products staff entered by hand,
+           17 had a brand, 5 a category, 1 a barcode and 0 a description. -->
 
-      <label for="descriptionAr">${esc(AR.descAr)}</label>
-      <textarea id="descriptionAr" name="descriptionAr" data-testid="phone-descAr">${esc(
-        data.master.descriptionAr,
-      )}</textarea>
+      <label for="brand">${esc(AR.brand)}</label>
+      <input id="brand" name="brand" type="text" list="brands" data-testid="phone-brand"
+             value="${esc(data.master.brand)}">
+      <datalist id="brands">${brandOptions}</datalist>
+
+      <label for="categoryId">${esc(AR.category)}</label>
+      <select id="categoryId" name="categoryId" data-testid="phone-category">${categoryOptions}</select>
 
       <label for="barcode">${esc(AR.barcode)}</label>
       <input id="barcode" name="barcode" type="text" class="ltr" inputmode="numeric"
@@ -317,6 +322,11 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
                data-testid="phone-barcode-input" hidden>
       </div>
       <p id="barcodeStatus" class="note" data-testid="phone-barcode-status"></p>
+
+      <label for="descriptionAr">${esc(AR.descAr)}</label>
+      <textarea id="descriptionAr" name="descriptionAr" data-testid="phone-descAr">${esc(
+        data.master.descriptionAr,
+      )}</textarea>
     </fieldset>
 
     <fieldset>
@@ -332,14 +342,6 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       <label for="sku">${esc(AR.sku)}</label>
       <input id="sku" name="sku" type="text" class="ltr" data-testid="phone-sku"
              value="${esc(p?.sku ?? "")}">
-
-      <label for="categoryId">${esc(AR.category)}</label>
-      <select id="categoryId" name="categoryId" data-testid="phone-category">${categoryOptions}</select>
-
-      <label for="brand">${esc(AR.brand)}</label>
-      <input id="brand" name="brand" type="text" list="brands" data-testid="phone-brand"
-             value="${esc(data.master.brand)}">
-      <datalist id="brands">${brandOptions}</datalist>
 
       <label for="descriptionEn">${esc(AR.descEn)}</label>
       <textarea id="descriptionEn" name="descriptionEn" class="ltr" data-testid="phone-descEn">${esc(

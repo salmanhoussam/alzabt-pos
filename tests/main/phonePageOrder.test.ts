@@ -21,8 +21,10 @@ const form: PhoneFormData = {
 
 function assertOwnerOrder(html: string): void {
   const fields = [
-    "phone-nameAr", "phone-price", "phone-photo-take", "phone-descAr", "phone-barcode",
-    "phone-nameEn", "phone-unit", "phone-sku", "phone-category", "phone-brand", "phone-descEn", "phone-online",
+    // Owner-approved 2026-12-22 from the shop's own fill rates: brand before category, barcode,
+    // description (82 hand-entered products: brand 17, category 5, barcode 1, description 0).
+    "phone-nameAr", "phone-price", "phone-photo-take", "phone-brand", "phone-category", "phone-barcode",
+    "phone-descAr", "phone-nameEn", "phone-unit", "phone-sku", "phone-descEn", "phone-online",
   ];
   const positions = fields.map((field) => {
     const marker = `data-testid="${field}"`;
