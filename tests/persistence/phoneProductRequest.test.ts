@@ -86,3 +86,31 @@ describe("phone-product request receipts (migration 23)", () => {
     db.close();
   });
 });
+
+// Abbas review: a database created by the PROVISIONAL migration 23 of WIP f7e2441 (no foreign key) must not
+// be opened by this build as if it were the allocated migration 23. The applied-migration checksum refuses it
+// at open, before any read or write; it is not silently used with the weaker table. (f7e2441 never shipped in
+// an installer; such a database can exist only on a development or test machine.)
+describe("a ledger migrated by the provisional f7e2441 migration 23", () => {
+  const PROVISIONAL_23_SQL = `
+CREATE TABLE phone_product_requests (
+  request_key         TEXT PRIMARY KEY CHECK (length(request_key) BETWEEN 32 AND 128),
+  request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64),
+  product_id          TEXT NOT NULL CHECK (length(product_id) > 0),
+  created_at          TEXT NOT NULL CHECK (length(created_at) > 0)
+) STRICT;
+`;
+  it("is refused at open with MigrationMismatchError and is left byte-for-byte unchanged", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { MigrationMismatchError } = await import("../../src/persistence/db");
+    const provisional = [...MIGRATIONS.slice(0, 22), { ...MIGRATIONS[22]!, sql: PROVISIONAL_23_SQL }];
+    expect(provisional[22]!.version).toBe(23);
+    expect(provisional[22]!.sql).not.toBe(MIGRATIONS[22]!.sql);
+    const old = openDatabase(temp.dbPath, provisional);
+    expect(schemaVersion(old)).toBe(23);
+    old.close();
+    const before = readFileSync(temp.dbPath);
+    expect(() => openDatabase(temp.dbPath, MIGRATIONS, { fileMustExist: true })).toThrow(MigrationMismatchError);
+    expect(readFileSync(temp.dbPath).equals(before)).toBe(true);
+  });
+});

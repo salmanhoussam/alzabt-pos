@@ -43,4 +43,56 @@ describe.skipIf(!existsSync(chrome))("experimental multi-product page in Chrome 
       tmp.cleanup();
     }
   }, 30000);
+
+  // Abbas review gate: lost-response behaviour in a REAL browser. The first save REACHES the till and commits
+  // (route.fetch), then Chrome is told the network failed (route.abort), so the page never sees the answer.
+  // The page must re-send the same request automatically and continue with ONE product and ONE receipt.
+  it("a save whose answer is lost after it committed is re-sent and recovered as ONE product", async () => {
+    const tmp = tempDir();
+    const h = makeHarness(tmp.dbPath);
+    const lostToken = "8".repeat(64);
+    const bridge = new PhoneSessionBridge({
+      trialLoopback: true, service: h.service, multiProduct: true, randomToken: () => lostToken, renderQr: async () => "<svg/>",
+    });
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+      const opened = await bridge.start(h.service.authorizePhoneSession("NEW_PRODUCT", null));
+      const url = `http://127.0.0.1:${opened.port}/m/${lostToken}`;
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      let saves = 0;
+      let lostOne = false;
+      await page.route(url, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        saves += 1;
+        if (!lostOne) {
+          lostOne = true;
+          const committed = await route.fetch(); // the till receives and commits it
+          expect(committed.status()).toBe(200);
+          return route.abort("failed"); // ...but the phone never sees the answer
+        }
+        return route.continue();
+      });
+      await page.goto(url);
+      await page.getByTestId("phone-nameAr").fill("lost answer item");
+      await page.getByTestId("phone-price").fill("3.00");
+      await page.getByTestId("phone-save").click();
+      await page.waitForFunction(() => document.querySelector('[data-testid="phone-multi-status"]')?.textContent?.includes("1"), undefined, { timeout: 15000 });
+      expect(saves).toBe(2);
+      expect(await page.getByTestId("phone-save-uncertain").getAttribute("class")).not.toContain("on");
+      expect(await page.getByTestId("phone-nameAr").inputValue()).toBe("");
+      expect(h.db.prepare("SELECT count(*) AS n FROM catalog_products WHERE name_ar = ?").get("lost answer item")).toEqual({ n: 1n });
+      expect(h.db.prepare("SELECT count(*) AS n FROM phone_product_requests").get()).toEqual({ n: 1n });
+      // The phone carries on with the next product.
+      await page.getByTestId("phone-nameAr").fill("after recovery");
+      await page.getByTestId("phone-price").fill("4.00");
+      await page.getByTestId("phone-save").click();
+      await page.waitForFunction(() => document.querySelector('[data-testid="phone-multi-status"]')?.textContent?.includes("2"));
+      expect(h.db.prepare("SELECT count(*) AS n FROM phone_product_requests").get()).toEqual({ n: 2n });
+    } finally {
+      await browser.close();
+      await bridge.appClosing();
+      h.db.close();
+      tmp.cleanup();
+    }
+  }, 40000);
 });
