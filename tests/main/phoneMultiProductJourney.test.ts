@@ -40,7 +40,49 @@ const imageOf = (h: Harness, name: string) =>
     .all(name) as { bytes: Buffer }[];
 
 describe("phone multi-product on the real bridge, service and ledger", () => {
-  it("two overlapping photo uploads: the product gets exactly ONE image, the last one staged, and the next product gets none", async () => {
+  // Abbas R2 (P2): a CONTROLLED overlap on the real bridge. Upload A starts first and B second, both held open;
+  // B completes first, then A. Staging is "last COMPLETED wins", so the product must carry A. (The served page
+  // never overlaps its own uploads — mediaBusy refuses a second pick while one is in flight — so an overlap
+  // can only come from another client; the rule here is what keeps even that to exactly one image.)
+  it("controlled overlap: A starts first, B starts second, B completes first, A completes last → the product gets A only", async () => {
+    const t = tempDir(); const h = makeHarness(t.dbPath);
+    const s = await open(h, "7".repeat(64));
+    try {
+      const enc = new TextEncoder();
+      const held = (label: string) => {
+        let release!: () => void;
+        const gate = new Promise<void>((r) => { release = r; });
+        const body = new ReadableStream<Uint8Array>({
+          async start(c) { c.enqueue(enc.encode(label + "-head")); await gate; c.enqueue(enc.encode("-tail")); c.close(); },
+        });
+        return { body: body as unknown as BodyInit, release };
+      };
+      const a = held("photo-A"); const b = held("photo-B");
+      const upA = s.post("/photo", s.key, a.body, { duplex: "half" } as RequestInit);
+      await new Promise((r) => setTimeout(r, 50));
+      const upB = s.post("/photo", s.key, b.body, { duplex: "half" } as RequestInit);
+      await new Promise((r) => setTimeout(r, 50));
+      b.release();
+      expect((await upB).status).toBe(200);
+      a.release();
+      expect((await upA).status).toBe(200);
+      const saved = await (await s.post("", s.key, payload("controlled overlap"))).json();
+      expect(saved).toMatchObject({ ok: true, savedCount: 1 });
+      const imgs = imageOf(h, "controlled overlap");
+      expect(imgs).toHaveLength(1);
+      expect(Buffer.from(imgs[0]!.bytes).toString()).toBe("photo-A-head-tail");
+      expect(count(h, "catalog_product_images")).toBe(1);
+    } finally { await s.bridge.appClosing(); h.db.close(); t.cleanup(); }
+  });
+
+  it("the served page refuses to start a second photo upload while one is in flight (mediaBusy)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/main/phonePage.ts", "utf8");
+    const guards = src.match(/if \(!file \|\| mediaBusy \|\| saving \|\| final\) return;/g) ?? [];
+    expect(guards.length).toBeGreaterThanOrEqual(2); // sendPhoto (shared by take and pick) + the barcode handler
+  });
+
+  it("two photo uploads one after the other: the product gets exactly ONE image, the last one staged, and the next product gets none", async () => {
     const t = tempDir(); const h = makeHarness(t.dbPath);
     const s = await open(h, "a".repeat(64));
     try {
