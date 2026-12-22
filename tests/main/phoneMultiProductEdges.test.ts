@@ -43,7 +43,7 @@ async function startServer() {
   return { server, clock, saved, staged, base, headers, post, page };
 }
 
-describe("phone multi-product edge cases", () => {
+describe("phone multi-product edge cases (server protocol level; the real path is phoneMultiProductJourney)", () => {
   it("refuses the next save, its photo and a replay once the paired hour runs out between saves", async () => {
     const s = await startServer();
     try {
@@ -64,12 +64,23 @@ describe("phone multi-product edge cases", () => {
     } finally { await s.server.stop("cancelled"); }
   });
 
-  it("still saves just before the hour ends (the cap is not early)", async () => {
+  it("refuses a save at EXACTLY the end of the paired hour (the cap is exclusive)", async () => {
+    const s = await startServer();
+    try {
+      const firstKey = (await s.page()).productRequestKey!; // pairing happens on this first page load
+      s.clock.advance(PHONE_PAIRED_SESSION_MAX_MS);
+      const res = await s.post("", firstKey, "at-expiry");
+      expect(res.status).toBe(404);
+      expect(s.saved).toEqual([]);
+    } finally { await s.server.stop("cancelled"); }
+  });
+
+  it("still saves 1 ms before the hour ends (the cap is not early)", async () => {
     const s = await startServer();
     try {
       const firstKey = (await s.page()).productRequestKey!;
       const first = await (await s.post("", firstKey, "first")).json();
-      s.clock.advance(PHONE_PAIRED_SESSION_MAX_MS - 60_000);
+      s.clock.advance(PHONE_PAIRED_SESSION_MAX_MS - 1);
       const second = await (await s.post("", first.nextProductKey, "second")).json();
       expect(second).toMatchObject({ ok: true, savedCount: 2 });
       expect(s.saved).toEqual(["first", "second"]);
@@ -124,7 +135,7 @@ describe("phone multi-product edge cases", () => {
     } finally { await s.server.stop("cancelled"); }
   });
 
-  it("recovers from a lost save response: the retry is a replay that hands back the same next key", async () => {
+  it("SERVER replay after a lost response: the same request returns the same next key (the phone page itself does not auto-retry; see phonePage saveUncertain)", async () => {
     const s = await startServer();
     try {
       const firstKey = (await s.page()).productRequestKey!;

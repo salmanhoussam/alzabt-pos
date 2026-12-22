@@ -84,7 +84,7 @@ describe('W4-B legacy ownership routing', () => {
         before = facts(db);
         const service = new OperatorService({
           operators: new OperatorRepository(db),
-          audit: new AuditRepository(db, { appVersion: 'test', schemaVersion: 22 }),
+          audit: new AuditRepository(db, { appVersion: 'test', schemaVersion: 23 }),
           transact: fn => db.transaction(fn).immediate(),
           terminal: FIXTURE_TERMINAL,
           ledgerEmpty: () => ledgerEmptiness(db).empty,
@@ -96,6 +96,33 @@ describe('W4-B legacy ownership routing', () => {
       const reopened = openDatabase(file, MIGRATIONS, { fileMustExist: true });
       try { assertLegacy(reopened); assertRouting(reopened); expect(facts(reopened)).toEqual(before!); }
       finally { reopened.close(); }
+    });
+  });
+
+  // Abbas review 2026-12-22: keep v22 as its own checkpoint. A v2 ledger stopped at v22 (the schema the
+  // installed evaluation build runs) must already route to login, and must then step 22 -> 23 alone
+  // with every legacy fact unchanged.
+  it('W4-B-OWNER-03 v2 -> v22 checkpoint routes to login, then v22 -> v23 changes no legacy fact', () => {
+    withLegacy(file => {
+      const at22 = openDatabase(file, MIGRATIONS.slice(0, 22), { fileMustExist: true });
+      let before: ReturnType<typeof facts>;
+      try {
+        expect(schemaVersion(at22)).toBe(22);
+        expect(at22.pragma('integrity_check', { simple: true })).toBe('ok');
+        expect(at22.pragma('foreign_key_check')).toEqual([]);
+        expect(facts(at22).sales).toHaveLength(2);
+        expect(ledgerEmptiness(at22).empty).toBe(false);
+        assertRouting(at22);
+        before = facts(at22);
+      } finally { at22.close(); }
+      let pending: { fromVersion: number; toVersion: number } | null = null;
+      const at23 = openDatabase(file, MIGRATIONS, { fileMustExist: true, beforeMigrations: (_db, p) => { pending = p; } });
+      try {
+        expect(pending).toEqual({ fromVersion: 22, toVersion: 23 });
+        assertLegacy(at23);
+        expect(facts(at23)).toEqual(before!);
+        assertRouting(at23);
+      } finally { at23.close(); }
     });
   });
 });
