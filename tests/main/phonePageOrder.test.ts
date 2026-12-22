@@ -21,8 +21,7 @@ const form: PhoneFormData = {
 
 function assertOwnerOrder(html: string): void {
   const fields = [
-    // Owner-approved 2026-12-22 from the shop's own fill rates: brand before category, barcode,
-    // description (82 hand-entered products: brand 17, category 5, barcode 1, description 0).
+    // Owner-approved order, 2026-12-22: the fields shop staff actually fill come first.
     "phone-nameAr", "phone-price", "phone-photo-take", "phone-brand", "phone-category", "phone-barcode",
     "phone-descAr", "phone-nameEn", "phone-unit", "phone-sku", "phone-descEn", "phone-online",
   ];

@@ -300,8 +300,6 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
 
     <fieldset>
       <legend>${esc(AR.sectionDetails)}</legend>
-      <!-- Owner order 2026-12-22, from the shop's own data: of 82 products staff entered by hand,
-           17 had a brand, 5 a category, 1 a barcode and 0 a description. -->
 
       <label for="brand">${esc(AR.brand)}</label>
       <input id="brand" name="brand" type="text" list="brands" data-testid="phone-brand"
