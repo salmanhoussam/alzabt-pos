@@ -1,7 +1,8 @@
 # Phone multi-product R2 validation (Abu Hussein, 2026-12-22). Owner authorization of 2026-12-22:
 # commit + push of branch hussein/phone-product-entry-r2 to run CI. Synthetic tests only.
-# Bound to ONE repository and ONE branch. Not a delivery, installer, packaging, signing or release
-# workflow; it builds no installer, starts no POS and uses no real data. Read-only token.
+# Bound to ONE repository and ONE branch. Read-only token; uses no real data.
+# The `installer` job (owner authorization 2026-12-23) packages an UNSIGNED NSIS installer as an artifact
+# for the owner's own test, only after validation passed. Not a signing, publishing or release workflow.
 name: hussein-phone-product-entry-r2
 
 on:
@@ -83,3 +84,60 @@ jobs:
           name: phone-product-entry-r2-evidence
           path: evidence/
           retention-days: 30
+
+  # Owner authorization 2026-12-23: build an installer from this branch for the owner's own upgrade test over
+  # the installed evaluation build 8b59ca7 (test data) and a physical-phone walkthrough. Runs ONLY after every
+  # validation step passed. Standard electron-builder config (same app identity as the installed build), NSIS,
+  # x64, unsigned, --publish never. It does not install, sign, publish or release anything.
+  installer:
+    needs: validate
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/phone-product-entry-r2'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Identity, approved lockfile, build SHA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong source identity' }
+          $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Lockfile changed; dependency review required' }
+          $sha = (git rev-parse --short=7 HEAD).Trim()
+          "ALZABT_BUILD_SHA=$sha" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force out | Out-Null
+      - name: Install
+        shell: pwsh
+        run: npm ci; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+      - name: Build (main + renderer + build-info)
+        shell: pwsh
+        run: |
+          npm run build; if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          $info = Get-Content dist/build-info.json -Raw | ConvertFrom-Json
+          if ($info.build -cne $env:ALZABT_BUILD_SHA) { throw "build-info carries '$($info.build)', expected $env:ALZABT_BUILD_SHA" }
+          Get-Content dist/build-info.json
+      - name: Package NSIS installer (unsigned, never published)
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --x64 --publish never "-c.nsis.artifactName=Alzabt-POS-Setup-`${version}-$($env:ALZABT_BUILD_SHA).`${ext}"
+          if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
+      - name: Inspect installer
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release/standard -Filter "*Setup*.exe" | Select-Object -First 1
+          if (-not $installer) { throw 'No installer produced' }
+          if ($installer.Name -notlike "*-$($env:ALZABT_BUILD_SHA).exe") { throw 'Installer name does not carry the build SHA' }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash
+          $sig = Get-AuthenticodeSignature $installer.FullName
+          Copy-Item $installer.FullName out/
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii out/SHA256SUMS.txt
+          [ordered]@{ installer = $installer.Name; bytes = $installer.Length; sha256 = $hash; commit = $env:GITHUB_SHA; build = $env:ALZABT_BUILD_SHA; authenticode = "$($sig.Status)"; runId = $env:GITHUB_RUN_ID } |
+            ConvertTo-Json | Tee-Object out/installer-identity.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phone-product-entry-r2-installer
+          path: out/
+          retention-days: 14
