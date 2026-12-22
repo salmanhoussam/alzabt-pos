@@ -1,0 +1,85 @@
+# Phone multi-product R2 validation (Abu Hussein, 2026-12-22). Owner authorization of 2026-12-22:
+# commit + push of branch hussein/phone-product-entry-r2 to run CI. Synthetic tests only.
+# Bound to ONE repository and ONE branch. Not a delivery, installer, packaging, signing or release
+# workflow; it builds no installer, starts no POS and uses no real data. Read-only token.
+name: hussein-phone-product-entry-r2
+
+on:
+  push:
+    branches: [hussein/phone-product-entry-r2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hussein-phone-product-entry-r2-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22.23.4"
+  APPROVED_LOCK_SHA256: 03ce0d490009c99ef7b574a528d30153f589b93b47d954badfce1a9b3e4731c5
+  npm_config_audit: "false"
+  npm_config_fund: "false"
+
+jobs:
+  validate:
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/phone-product-entry-r2'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+
+      - name: Identity and approved lockfile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -cne $env:GITHUB_SHA) { throw 'Wrong source identity' }
+          git merge-base --is-ancestor f7e2441 HEAD; if ($LASTEXITCODE -ne 0) { throw 'Phone WIP ancestry (f7e2441) missing' }
+          $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Lockfile changed; dependency review required' }
+          [ordered]@{ commit = $head; tree = (git rev-parse 'HEAD^{tree}').Trim(); lock = $lock; runId = $env:GITHUB_RUN_ID; attempt = $env:GITHUB_RUN_ATTEMPT; image = $env:ImageVersion } |
+            ConvertTo-Json | Set-Content evidence/identity.json
+          git diff --stat f7e2441 HEAD | Tee-Object evidence/changes-vs-f7e2441.txt
+
+      - name: Install
+        shell: pwsh
+        run: |
+          npm ci *>&1 | Tee-Object evidence/npm-ci.log
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+
+      - name: Typecheck
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          npm run typecheck *>&1 | Tee-Object evidence/typecheck.log
+          "typecheck exit=$LASTEXITCODE" | Tee-Object evidence/typecheck-exit.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Full test suite (every failure reported, none skipped by this workflow)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          npx --no-install vitest run --reporter=default --reporter=json "--outputFile.json=evidence/vitest.json" *>&1 | Tee-Object evidence/vitest.log
+          $code = $LASTEXITCODE
+          "vitest exit=$code" | Tee-Object evidence/vitest-exit.txt
+          if ($code -ne 0) { exit 1 }
+
+      - name: Phone multi-product focus (named files)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          npx --no-install vitest run tests/main/phoneMultiProductEdges.test.ts tests/main/phoneMultiProductServer.test.ts tests/main/phoneMultiProductIntegration.test.ts tests/main/phoneMultiProductBrowser.test.ts tests/main/phonePageOrder.test.ts tests/persistence/phoneProductRequest.test.ts tests/persistence/phoneLegacyUpgrade.test.ts tests/persistence/w4LegacyOwnership.test.ts tests/application/phoneProductIdempotency.test.ts tests/domain/phoneProductFingerprint.test.ts tests/domain/phoneProductSequence.test.ts --reporter=verbose *>&1 | Tee-Object evidence/phone-focus.log
+          "phone-focus exit=$LASTEXITCODE" | Tee-Object evidence/phone-focus-exit.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: phone-product-entry-r2-evidence
+          path: evidence/
+          retention-days: 30
