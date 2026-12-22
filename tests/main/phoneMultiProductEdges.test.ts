@@ -135,7 +135,7 @@ describe("phone multi-product edge cases (server protocol level; the real path i
     } finally { await s.server.stop("cancelled"); }
   });
 
-  it("SERVER replay after a lost response: the same request returns the same next key (the phone page itself does not auto-retry; see phonePage saveUncertain)", async () => {
+  it("SERVER replay after a lost response: the same request returns the same next key (the phone page re-sends it automatically; see phonePageAutoReplay)", async () => {
     const s = await startServer();
     try {
       const firstKey = (await s.page()).productRequestKey!;

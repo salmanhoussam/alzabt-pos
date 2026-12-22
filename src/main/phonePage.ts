@@ -601,7 +601,17 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     btn.textContent = ${jsonForScript(AR.saving)};
     finish.disabled = true;
     saving = true;
+    // 🔴 OWNER DECISION 2026-12-22 (option A): a multi-product save whose answer is LOST at the network level
+    // (no response at all, or a timeout) is re-sent automatically, up to PHONE_SAVE_RETRIES times, with the
+    // SAME request key and the BYTE-IDENTICAL body. The till's durable receipt makes this safe: a save that
+    // had committed comes back as a replay of the same product, never a second product. Only a network-level
+    // loss is retried; an answer the till gives (including 500 OUTCOME_UNKNOWN) is never retried. Single-save
+    // sessions (no request key) keep the r2 behaviour: uncertain, check the till.
+    sendSave(JSON.stringify(body()), 0);
+  });
 
+  var PHONE_SAVE_RETRIES = 2;
+  function sendSave(payload, attempt) {
     var xhr = new XMLHttpRequest();
     // 🔴 THE SAME URL THIS PAGE WAS SERVED FROM, relative — so the token never appears in this
     // script, and the page cannot be made to post somewhere else by editing one string.
@@ -658,11 +668,20 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       // Anything else (5xx, an unreadable body, an "ok" that is not one): the outcome is not known.
       saveUncertain();
     };
-    xhr.onerror = function () { saving = false; saveUncertain(); };
-    xhr.ontimeout = function () { saving = false; saveUncertain(); };
+    function lost() {
+      if (productKey && attempt < PHONE_SAVE_RETRIES && !final) {
+        multiStatus.textContent = "انقطع الاتصال. جاري إعادة المحاولة بأمان…";
+        setTimeout(function () { sendSave(payload, attempt + 1); }, 1500 * (attempt + 1));
+        return;
+      }
+      saving = false;
+      saveUncertain();
+    }
+    xhr.onerror = lost;
+    xhr.ontimeout = lost;
     xhr.onabort = function () { saving = false; saveUncertain(); };
-    xhr.send(JSON.stringify(body()));
-  });
+    xhr.send(payload);
+  }
 
   finish.addEventListener("click", function () {
     if (!productKey || final || saving || mediaBusy) return;
