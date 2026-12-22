@@ -107,7 +107,7 @@ const PAIRED_WITHOUT_FORM_HTML = `<!doctype html>
 `;
 
 export interface PhoneSessionBridgeDeps {
-  /** Development opt-in until the complete phone flow and upgrade are qualified. */
+  /** Multi-product NEW_PRODUCT sessions. main.ts enables it (owner decision 2026-12-22); tests opt in explicitly. */
   readonly multiProduct?: boolean;
   /** Synthetic hosted-runner trial only; binds exclusively to this runner's loopback. */
   readonly trialLoopback?: boolean;

@@ -134,6 +134,9 @@ let syntheticEnvironment: ReturnType<typeof import("./demoDevEntry").openSynthet
 let phoneInvoiceStaging: PhoneInvoiceStaging | null = null;
 
 const phoneSessions = new PhoneSessionBridge({
+  // Owner decision 2026-12-22: one QR pairing adds several NEW products (each with its own server-issued
+  // request key and durable receipt, migration 23). EDIT_PRODUCT and the invoice batch stay single-purpose.
+  multiProduct: true,
   get service() {
     return posService ?? undefined;
   },
