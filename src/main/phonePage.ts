@@ -626,6 +626,12 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       saving = false;
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+      // 🔴 Abbas R2 (P1): once an attempt was LOST, the first request's outcome is UNRESOLVED. Only a success
+      // (a fresh save or a replay of the same key, checked below) resolves it. Any other answer to a re-send —
+      // SESSION_CLOSED after expiry or cancel, 409, 422, 5xx, unreadable — proves only that the RE-SEND was
+      // refused, not what happened to the first one, so it ends with the check-the-till warning, never with
+      // "session ended" or "fix and retry".
+      if (attempt > 0 && !(xhr.status === 200 && res && res.ok)) { saveUncertain(); return; }
       if (xhr.status === 200 && res && res.ok) {
         if (productKey) {
           if (typeof res.nextProductKey !== "string" || !/^[a-f0-9]{32}$/.test(res.nextProductKey) || res.nextProductKey === productKey || !Number.isInteger(res.savedCount) || res.savedCount !== savedCount + 1) { saveUncertain(); return; }

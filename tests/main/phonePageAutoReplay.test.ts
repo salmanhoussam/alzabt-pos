@@ -132,6 +132,50 @@ describe("multi-product save: a LOST answer is re-sent safely (owner option A)",
     expect(p.saves()).toHaveLength(1);
   });
 
+  // Abbas R2 (P1): a refused RE-SEND does not prove what happened to the first, lost request.
+  it.each([
+    ["404 SESSION_CLOSED (expired)", (x: Sent) => x.respond(404, { ok: false, code: "SESSION_CLOSED", message: "انتهت الجلسة" })],
+    ["409 ALREADY_SAVED", (x: Sent) => x.respond(409, { ok: false, code: "ALREADY_SAVED", message: "x" })],
+    ["409 STALE_PRODUCT", (x: Sent) => x.respond(409, { ok: false, code: "STALE_PRODUCT", message: "x" })],
+    ["422 validation", (x: Sent) => x.respond(422, { ok: false, code: "INVALID_INPUT", message: "x" })],
+    ["500 OUTCOME_UNKNOWN", (x: Sent) => x.respond(500, { ok: false, code: "OUTCOME_UNKNOWN", message: "x" })],
+    ["200 that is not ok", (x: Sent) => x.respond(200, { ok: false })],
+  ])("lost, then the re-send gets %s → the check-the-till warning, never 'session ended'", (_n, refuse) => {
+    const p = runForm();
+    p.save();
+    p.saves()[0]!.networkError();
+    p.runRetryTimers();
+    refuse(p.saves()[1]!);
+    expect(p.el("uncertain").className).toBe("terminal on");
+    expect(p.el("uncertain").textContent).toBe(PHONE_SAVE_UNCERTAIN_AR);
+    expect(p.el("ended").className).not.toBe("terminal on");
+    expect(p.el("save").disabled).toBe(true);
+    p.save();
+    expect(p.saves()).toHaveLength(2);
+  });
+
+  it("lost, the page's own deadline passes while waiting, then the re-send is refused → still the check-the-till warning", () => {
+    const p = runForm();
+    p.save();
+    p.saves()[0]!.timeout();
+    for (const t of p.timers) if (t.ms > 10_000) t.fn(); // the served deadline fires during the retry wait
+    expect(p.el("ended").className).not.toBe("terminal on"); // a save is still unresolved
+    p.runRetryTimers();
+    p.saves()[1]!.respond(404, { ok: false, code: "SESSION_CLOSED", message: "انتهت الجلسة" });
+    expect(p.el("uncertain").className).toBe("terminal on");
+    expect(p.el("ended").className).not.toBe("terminal on");
+  });
+
+  it("lost, the second re-send is also lost, the third is refused as closed → the check-the-till warning", () => {
+    const p = runForm();
+    p.save();
+    p.saves()[0]!.networkError(); p.runRetryTimers();
+    p.saves()[1]!.networkError(); p.runRetryTimers();
+    p.saves()[2]!.respond(404, { ok: false, code: "SESSION_CLOSED", message: "x" });
+    expect(p.el("uncertain").className).toBe("terminal on");
+    expect(p.el("ended").className).not.toBe("terminal on");
+  });
+
   it("a single-save page (no request key) keeps the r2 behaviour: a network error is uncertain, not re-sent", () => {
     const p = runForm({});
     p.save();
