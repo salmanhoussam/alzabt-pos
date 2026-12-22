@@ -94,6 +94,7 @@ describe("schema is unchanged by this feature", () => {
       // Migration 21 (M21) adds one column to invoices (confirmed_request_identity); no product table.
       [21, "invoice_confirmed_request_identity"], // TRANSITION: the registry ended at 20 before migration 21
       [22, "document_series"], // TRANSITION: was 21 before migration 22 (document_series, OWN-2)
+      [23, "phone_product_requests"], // TRANSITION: was 22 before migration 23 (phone multi-product receipts)
     ]);
   });
 

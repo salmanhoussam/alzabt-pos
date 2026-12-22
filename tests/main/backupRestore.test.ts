@@ -632,10 +632,15 @@ describe("🔴 P0 — after a restore is staged, nothing can change the data unt
     const strip = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     const phone = ["src/main/phoneSessionBridge.ts", "src/main/phoneSessionServer.ts"].map((f) => strip(readFileSync(f, "utf8"))).join("\n");
     const calls = [...new Set([...phone.matchAll(/\bservice\.([a-zA-Z]+)\(/g)].map((m) => m[1]))].sort();
-    expect(calls).toEqual(["phoneSessionForm", "savePhoneProduct"]);
+    // TRANSITION 2026-12-22 (phone multi-product, migration 23): savePhoneProductWithReceipt is the
+    // receipt-carrying save. It must reach the SAME guarded write path as savePhoneProduct.
+    expect(calls).toEqual(["phoneSessionForm", "savePhoneProduct", "savePhoneProductWithReceipt"]);
     const pos = strip(readFileSync("src/application/posService.ts", "utf8"));
-    const save = pos.slice(pos.indexOf("savePhoneProduct("), pos.indexOf("savePhoneProduct(") + 3000);
-    expect(save).toContain("this.requireAuditedStack()");
+    const body = (name: string) => { const i = pos.indexOf(`  ${name}(`); expect(i, name).toBeGreaterThanOrEqual(0); return pos.slice(i, pos.indexOf("\n  }\n", i)); };
+    expect(body("savePhoneProduct")).toContain("this.performPhoneSave(");
+    expect(body("savePhoneProductWithReceipt")).toContain("this.performPhoneSave(");
+    const perform = pos.slice(pos.indexOf("private performPhoneSave("), pos.indexOf("private performPhoneSave(") + 6000);
+    expect(perform).toContain("this.requireAuditedStack()");
   });
 
   it("🔴 shared service assembly checks the restore lock in EVERY transaction provider", () => {

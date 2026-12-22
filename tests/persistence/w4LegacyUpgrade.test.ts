@@ -7,7 +7,7 @@ import { openDatabase, schemaVersion, verifyAppliedMigrations, type Db } from '.
 import { MIGRATIONS } from '../../src/persistence/migrations';
 import { insertLegacySale, insertLegacyVoid } from '../helpers/legacyLedger';
 
-const TARGET = 22;
+const TARGET = 23;
 const history = (db: Db) => ({
   sales: db.prepare('SELECT id,receipt_number,currency,total_minor,payment_method FROM sales ORDER BY receipt_number').all(),
   voids: db.prepare('SELECT id,sale_id,reason FROM voids ORDER BY id').all(),

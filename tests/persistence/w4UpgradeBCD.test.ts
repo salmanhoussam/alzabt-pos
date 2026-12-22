@@ -50,7 +50,7 @@ function seedManual(db: Db, version: Version) {
   }
   insertLegacyVoid(db,"sale-2");
 }
-function facts(db: Db, version: Version | 22) {
+function facts(db: Db, version: Version | 23) {
   const quantity=version===3?"quantity * 1000":"quantity_milli";
   const unit=version===3?"NULL":"sale_unit";
   return {
@@ -62,14 +62,14 @@ function facts(db: Db, version: Version | 22) {
     net:db.prepare("SELECT SUM(total_minor) FROM sales WHERE id NOT IN (SELECT sale_id FROM voids)").pluck().get(),
   };
 }
-function health(db:Db,version:Version|22) {
+function health(db:Db,version:Version|23) {
   expect(schemaVersion(db)).toBe(version);
   verifyAppliedMigrations(db,MIGRATIONS.slice(0,version));
   expect(db.pragma("integrity_check",{simple:true})).toBe("ok");
   expect(db.pragma("foreign_key_check")).toEqual([]);
 }
 function journey(version:Version,seed:(db:Db)=>void,check:(db:Db)=>void,net:bigint,products:number) {
-  expect(MIGRATIONS.length).toBe(22);
+  expect(MIGRATIONS.length).toBe(23);
   const t=tempDir();
   try {
     const old=openDatabase(t.dbPath,MIGRATIONS.slice(0,version));
@@ -81,10 +81,10 @@ function journey(version:Version,seed:(db:Db)=>void,check:(db:Db)=>void,net:bigi
     } finally {old.close();}
     const dir=join(t.dir,"backups");
     const current=openDatabase(t.dbPath,MIGRATIONS,{fileMustExist:true,beforeMigrations:(db,pending)=>{
-      expect(pending).toEqual({fromVersion:version,toVersion:22});createPreMigrationBackup(db,dir,pending,NOW);
+      expect(pending).toEqual({fromVersion:version,toVersion:23});createPreMigrationBackup(db,dir,pending,NOW);
     }});
     const verifyCurrent=(db:Db)=>{
-      health(db,22);expect(facts(db,22)).toEqual(before!);
+      health(db,23);expect(facts(db,23)).toEqual(before!);
       expect(db.prepare("SELECT count(*) FROM audit_events").pluck().get()).toBe(0n);
       expect(new OperatorRepository(db).terminalClaim()).toBeNull();
       const actual=startupCatalog(new CatalogRepository(db),emptyCatalog("USD"),"USD");
@@ -93,7 +93,7 @@ function journey(version:Version,seed:(db:Db)=>void,check:(db:Db)=>void,net:bigi
     };
     try {verifyCurrent(current);} finally {current.close();}
     const files=readdirSync(dir);
-    expect(files).toEqual([`pre-migration-v${version}-to-v22-20261215T100000Z.sqlite`]);
+    expect(files).toEqual([`pre-migration-v${version}-to-v23-20261215T100000Z.sqlite`]);
     const snapshot=join(dir,files[0]!);const original=readFileSync(snapshot);
     const copy=join(t.dir,"backup-copy.sqlite");copyFileSync(snapshot,copy);
     const backup=openDatabase(copy,MIGRATIONS.slice(0,version),{fileMustExist:true});

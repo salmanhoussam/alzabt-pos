@@ -84,7 +84,7 @@ function health(db:Db,version:number) {
 }
 
 function withUpgrade(check:(f:{dir:string;live:string;snapshot:string;before:ReturnType<typeof capture>})=>void) {
-  expect(MIGRATIONS.length).toBe(22);
+  expect(MIGRATIONS.length).toBe(23);
   const t=tempDir();
   try {
     const seed=openDatabase(t.dbPath,OLD);
@@ -92,10 +92,10 @@ function withUpgrade(check:(f:{dir:string;live:string;snapshot:string;before:Ret
     try {seedV7(seed);health(seed,7);before=capture(seed);} finally {seed.close();}
     const dir=join(t.dir,"backups");
     const current=openDatabase(t.dbPath,MIGRATIONS,{fileMustExist:true,beforeMigrations:(db,pending)=>{
-      expect(pending).toEqual({fromVersion:7,toVersion:22});createPreMigrationBackup(db,dir,pending,NOW);
+      expect(pending).toEqual({fromVersion:7,toVersion:23});createPreMigrationBackup(db,dir,pending,NOW);
     }});
     try {
-      health(current,22);
+      health(current,23);
       // Existing migration records stay identical; the newer schema also has 15 new records.
       same(current,before!.filter(x=>x.table!=="schema_migrations"));
       const p=new CatalogRepository(current).createManual({nameAr:"صنف بعد الترقية",nameEn:"Post-upgrade item",sku:"SYN-POST",priceMinor:500n,currency:"USD",baseUnit:"piece"},NOW);
@@ -109,12 +109,12 @@ function withUpgrade(check:(f:{dir:string;live:string;snapshot:string;before:Ret
       expect(receipt).toBe(4);
       assertNewer(current);
     } finally {current.close();}
-    expect(readdirSync(dir)).toEqual(["pre-migration-v7-to-v22-20261215T100000Z.sqlite"]);
-    check({dir:t.dir,live:t.dbPath,snapshot:join(dir,"pre-migration-v7-to-v22-20261215T100000Z.sqlite"),before:before!});
+    expect(readdirSync(dir)).toEqual(["pre-migration-v7-to-v23-20261215T100000Z.sqlite"]);
+    check({dir:t.dir,live:t.dbPath,snapshot:join(dir,"pre-migration-v7-to-v23-20261215T100000Z.sqlite"),before:before!});
   } finally {t.cleanup();}
 }
 function assertNewer(db:Db) {
-  health(db,22);
+  health(db,23);
   expect(db.prepare("SELECT id,receipt_number,total_minor FROM sales WHERE id='sale-after-upgrade'").get()).toEqual({id:"sale-after-upgrade",receipt_number:4n,total_minor:500n});
   expect(db.prepare("SELECT selling_price_minor FROM catalog_products WHERE sku='SYN-POST'").pluck().get()).toBe(500n);
   expect(db.prepare("SELECT count(*) FROM sale_tenders WHERE sale_id='sale-after-upgrade'").pluck().get()).toBe(1n);
@@ -132,7 +132,7 @@ describe("W4 database rollback boundary",()=>{
       try {const unexpected=openDatabase(live,OLD,{fileMustExist:true,beforeMigrations:()=>{hookCalls++;}});unexpected.close();}
       catch(e){error=e;}
       expect(error).toBeInstanceOf(SchemaNewerThanAppError);
-      expect(error).toMatchObject({dbVersion:22,appVersion:7});
+      expect(error).toMatchObject({dbVersion:23,appVersion:7});
       expect(hookCalls).toBe(0);
       expect(bytes(live)).toEqual(before);expect(bytes(snapshot)).toEqual(backup);
       expect(existsSync(live+"-wal")).toBe(false);expect(existsSync(live+"-shm")).toBe(false);
