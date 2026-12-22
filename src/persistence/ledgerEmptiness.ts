@@ -20,7 +20,9 @@ export const BUSINESS_TABLES = [
   "document_issue_order", // one row per issued document (migration 22 R2): any row is shop history
   "collection_attempts", "collection_documents", "company_profile", "customer_advances",
   "external_references", "invoice_line_batches", "invoice_lines", "invoice_reconciliation", "invoices",
-  "obligations", "parties", "party_contact_history", "receipt_attempt_lines", "receipt_attempts", "receipts",
+  "obligations", "parties", "party_contact_history",
+  "phone_product_requests", // migration 23: one receipt per phone-created product; any row is shop history
+  "receipt_attempt_lines", "receipt_attempts", "receipts",
   "sale_lines", "sale_tenders", "sales", "settlements", "voids",
 ] as const;
 
