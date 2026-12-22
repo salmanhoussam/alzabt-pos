@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuditRow } from "../../src/domain/audit";
 import { PosService } from "../../src/application/posService";
+import { PhoneProductRequestRepository } from "../../src/persistence/phoneProductRequestRepository";
 import { type Catalog, type CatalogSource, loadCatalog } from "../../src/domain/catalog";
 import { FIXTURE_CASHIERS } from "../../src/fixtures/cashiers";
 import { FIXTURE_CATALOG } from "../../src/fixtures/catalog";
@@ -171,6 +172,7 @@ export function makeHarness(
       catalog: opts.catalog ?? loadCatalog(opts.catalogSource ?? FIXTURE_CATALOG),
       ...(opts.fallbackCatalog ? { fallbackCatalog: opts.fallbackCatalog } : {}),
       catalogStore: new CatalogRepository(db),
+      phoneProductRequests: new PhoneProductRequestRepository(db),
       // Wired by DEFAULT, matching main.ts. A test that wants the fail-closed shape asks for it.
       ...(opts.productMaster === null
         ? {}

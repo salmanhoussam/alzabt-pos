@@ -25,6 +25,8 @@
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
+import { PhoneProductSequence } from "../domain/phoneProductSequence";
 import type { Logger } from "./logger";
 import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 import { PHONE_PAIRED_SESSION_MAX_MS, PHONE_PAIRING_TTL_MS } from "../domain/phoneSession";
@@ -65,7 +67,9 @@ export interface PhoneSessionServerDeps {
    * it, in the domain and the service. Absent means saving is unavailable and a POST is refused —
    * which is what every H1-era test gets, so none of them can write a product by accident.
    */
-  readonly save?: (body: Buffer, authorize: () => boolean) => PhoneSaveOutcome;
+  readonly save?: (body: Buffer, authorize: () => boolean, requestKey?: string) => PhoneSaveOutcome;
+  /** Experimental opt-in; EDIT_PRODUCT and invoice sessions remain single-purpose. */
+  readonly multiProduct?: boolean;
   /**
    * Slice I1. Stage a product photo for this session. NOTHING DURABLE HAPPENS HERE — the bytes are
    * validated and normalized through F's pipeline and held against the session until Save.
@@ -110,6 +114,8 @@ export interface PhonePageView {
    * DURATION, so the phone can end its own page on time without trusting its clock to match the till's.
    */
   readonly msLeft: number;
+  readonly productRequestKey?: string;
+  readonly productSavedCount?: number;
 }
 
 /**
@@ -120,7 +126,7 @@ export interface PhonePageView {
  * unexpected fault becomes a generic sentence, exactly as `wrap` does for the IPC bridge.
  */
 export type PhoneSaveOutcome =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly replayed?: boolean }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
 /**
@@ -222,6 +228,8 @@ export async function startPhoneSessionServer(
   const mono = deps.monoNow ?? (() => performance.now());
   const log = deps.logger;
   const session = deps.session;
+  const productSequence = deps.multiProduct ? new PhoneProductSequence(() => randomBytes(16).toString("hex")) : null;
+  const multiProduct = (): boolean => productSequence !== null && effectiveAction(session) === "NEW_PRODUCT";
 
   let stopping: Promise<void> | null = null;
   let expiryTimer: NodeJS.Timeout | null = null;
@@ -261,7 +269,7 @@ export async function startPhoneSessionServer(
 
   /** r3: true while a save may still be attempted on this session. */
   function saveAuthorityHolds(): boolean {
-    return authorityHolds() && session.savedCount === 0 && !saveOutcomeUnknown;
+    return authorityHolds() && (multiProduct() || session.savedCount === 0) && !saveOutcomeUnknown;
   }
 
   /**
@@ -420,6 +428,16 @@ export async function startPhoneSessionServer(
       return;
     }
     const purpose = effectiveAction(session);
+    if (route.kind === "finish" && multiProduct()) {
+      drain(req);
+      if (method !== "POST" || req.headers["x-phone-product-key"] !== productSequence!.current()) {
+        json(res, 409, { ok: false, code: "STALE_PRODUCT", message: "انتهت هذه الصفحة. افتح صفحة الهاتف الحالية." });
+        return;
+      }
+      json(res, 200, { ok: true, savedCount: session.savedCount });
+      void stop("completed");
+      return;
+    }
     if (purpose === "INVOICE_BATCH" && route.kind === "page" && method !== "POST") {
       drain(req);
       json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: MEDIA_UNAVAILABLE_AR });
@@ -474,6 +492,7 @@ export async function startPhoneSessionServer(
       action: purpose ?? "COMPANION",
       editing: session.productId !== null,
       msLeft: Math.max(0, session.expiresAtMs - now()),
+      ...(multiProduct() ? { productRequestKey: productSequence!.current(), productSavedCount: session.savedCount } : {}),
     });
     const body = Buffer.from(html, "utf8");
     res.writeHead(200, {
@@ -507,7 +526,7 @@ export async function startPhoneSessionServer(
     // 🔴 ONE SAVE PER SESSION, CHECKED BEFORE THE BODY IS EVEN READ. The session is ended on the
     // first success, so this is belt-and-braces for a request that was already in flight when
     // that happened — two taps on a slow connection genuinely produce this race.
-    if (session.savedCount > 0 || saveOutcomeUnknown) {
+    if ((!multiProduct() && session.savedCount > 0) || saveOutcomeUnknown) {
       drain(req);
       json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
       return;
@@ -522,15 +541,32 @@ export async function startPhoneSessionServer(
         json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
         return;
       }
-      if (session.savedCount > 0 || saveOutcomeUnknown) {
+      if ((!multiProduct() && session.savedCount > 0) || saveOutcomeUnknown) {
         json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
+        return;
+      }
+      const key = typeof req.headers["x-phone-product-key"] === "string" ? req.headers["x-phone-product-key"] : "";
+      let checked: ReturnType<PhoneProductSequence["check"]> | null;
+      try {
+        checked = multiProduct() ? productSequence!.check(key, body) : null;
+      } catch (err) {
+        log?.error("phone-session-sequence-preflight-fault", { error: err });
+        json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: SAVE_UNAVAILABLE_AR });
+        return;
+      }
+      if (checked && checked.kind === "replay") {
+        json(res, 200, { ok: true, replayed: true, nextProductKey: checked.nextKey, savedCount: checked.savedCount });
+        return;
+      }
+      if (checked && checked.kind !== "ready") {
+        json(res, 409, { ok: false, code: "STALE_PRODUCT", message: "تعذّر تأكيد هذا الطلب. راجع قائمة الأصناف ثم افتح جلسة جديدة." });
         return;
       }
       let outcome: PhoneSaveOutcome;
       try {
         // r3 (A4): the callback receives the SAME authority check, to run again at the latest enforceable
         // point — inside the write transaction, immediately before the first row is written.
-        outcome = save(body, saveAuthorityHolds);
+        outcome = save(body, () => saveAuthorityHolds() && (!checked || productSequence!.current() === key), checked ? key : undefined);
       } catch (err) {
         // `save` is written to return a refusal rather than throw; this is the backstop. A throw from the
         // write path does not prove nothing was committed, so it is UNKNOWN, not a retryable refusal.
@@ -570,6 +606,24 @@ export async function startPhoneSessionServer(
         return;
       }
 
+      if (checked && checked.kind === "ready") {
+        // A receipt from an earlier session, or any failure after the database committed,
+        // must not be presented as a newly saved product.
+        try {
+          if (outcome.replayed) throw new Error("request key already belongs to an earlier save");
+          const result = productSequence!.complete(checked);
+          session.savedCount = result.savedCount;
+          log?.info("phone-session-saved", { action: session.action, editing: false });
+          json(res, 200, { ok: true, nextProductKey: result.nextKey, savedCount: result.savedCount });
+          return;
+        } catch (err) {
+          saveOutcomeUnknown = true;
+          log?.error("phone-session-sequence-fault", { error: err });
+          json(res, 500, { ok: false, code: "OUTCOME_UNKNOWN", message: PHONE_SAVE_UNCERTAIN_AR });
+          void stop("save_uncertain");
+          return;
+        }
+      }
       session.savedCount += 1;
       log?.info("phone-session-saved", { action: session.action, editing: session.productId !== null });
       json(res, 200, { ok: true });
@@ -657,8 +711,11 @@ export async function startPhoneSessionServer(
       json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: MEDIA_UNAVAILABLE_AR });
       return;
     }
-    // A session that has already saved is finished; its media routes close with it.
-    if (session.savedCount > 0) {
+    const key = typeof req.headers["x-phone-product-key"] === "string" ? req.headers["x-phone-product-key"] : "";
+    const mediaAuthority = (): boolean => authorityHolds() && !saveOutcomeUnknown &&
+      (multiProduct() ? productSequence!.current() === key : session.savedCount === 0);
+    // A delayed photo or barcode for a previous product must never reach the next draft.
+    if (!mediaAuthority()) {
       drain(req);
       json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
       return;
@@ -671,14 +728,14 @@ export async function startPhoneSessionServer(
         json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
         return;
       }
-      if (session.savedCount > 0) {
+      if (!mediaAuthority()) {
         json(res, 409, { ok: false, code: "ALREADY_SAVED", message: ALREADY_SAVED_AR });
         return;
       }
       void (async () => {
         let outcome: PhoneMediaOutcome;
         try {
-          outcome = await run(body, () => authorityHolds() && session.savedCount === 0 && !saveOutcomeUnknown);
+          outcome = await run(body, mediaAuthority);
         } catch (err) {
           log?.error("phone-session-media-fault", { kind, error: err });
           json(res, 500, { ok: false, code: "INTERNAL", message: MEDIA_FAILED_AR });
@@ -686,7 +743,7 @@ export async function startPhoneSessionServer(
         }
         // 🔴 r2 (P-2): an ASYNCHRONOUS result (the barcode decode) that lands after the session ended is
         // suppressed — the phone is told the session is over, not handed a value from a dead session.
-        if (!authorityHolds()) {
+        if (!mediaAuthority()) {
           log?.info("phone-session-media-after-end", { kind });
           json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
           return;

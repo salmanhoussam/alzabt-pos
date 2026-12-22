@@ -1370,6 +1370,9 @@ function PhoneSessionDialog(props: {
         }
         setModel((m) => applyPhonePoll(m, mySeq, next));
         setNowMs(Date.now());
+        if (next.state === "claimed" && next.action === "NEW_PRODUCT" && next.savedProductId) {
+          await props.onSaved(next.savedProductId, "NEW_PRODUCT");
+        }
         // 🔴 GUARDED, because the refresh must not run twice and the dialog must not flicker.
         if (next.state === "saved" && next.savedProductId && !saved.current) {
           saved.current = true;

@@ -62,7 +62,8 @@ const AR = {
   titleNew: "إضافة صنف جديد",
   titleEdit: "تعديل صنف",
   sectionBasic: "المعلومات الأساسية",
-  sectionOnline: "الكاتالوج الإلكتروني",
+  sectionDetails: "تفاصيل الصنف",
+  sectionOnline: "معلومات إضافية",
   sectionPhoto: "صورة الصنف",
   nameAr: "الاسم بالعربية",
   nameEn: "الاسم بالإنجليزية",
@@ -130,7 +131,7 @@ const UNIT_AR: Readonly<Record<string, string>> = Object.freeze({
   other: "أخرى",
 });
 
-export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft?: number } = {}): string {
+export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft?: number; readonly productRequestKey?: string; readonly productSavedCount?: number } = {}): string {
   // r2 (P-4): the session's remaining time as a DURATION, not a clock time — the phone's clock is not the
   // till's. -1 means "not supplied" (older callers, unit tests), and the page then never ends itself early.
   const msLeft = typeof opts.msLeft === "number" && Number.isFinite(opts.msLeft) ? Math.max(0, Math.floor(opts.msLeft)) : -1;
@@ -172,6 +173,8 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     msLeft,
     sessionEnded: AR.sessionEnded,
     saveUncertain: AR.saveUncertain,
+    productRequestKey: opts.productRequestKey ?? null,
+    productSavedCount: opts.productSavedCount ?? 0,
   });
 
   return `<!doctype html>
@@ -206,8 +209,6 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   /* 🔴 Numbers, codes and prices read left-to-right inside an RTL page. */
   input.ltr { direction:ltr; text-align:left; }
   textarea { min-height:5rem; resize:vertical; }
-  .row { display:flex; gap:.75rem; }
-  .row > div { flex:1 1 0; min-width:0; }
   .check { display:flex; align-items:center; gap:.6rem; margin-top:1rem; font-weight:500; }
   .check input { width:1.35rem; height:1.35rem; margin:0; }
   .note { color:var(--muted); font-size:.85rem; margin:.5rem 0 0; }
@@ -250,6 +251,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
 </header>
 
 <main>
+  <p id="multi-status" role="status" data-testid="phone-multi-status"></p>
   <div id="done"><h2 data-testid="phone-saved"></h2><p class="note">${esc(AR.savedNote)}</p></div>
   <div id="ended" class="terminal" role="alert" data-testid="phone-ended"></div>
   <div id="uncertain" class="terminal" role="alert" data-testid="phone-save-uncertain"></div>
@@ -264,65 +266,9 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       <input id="nameAr" name="nameAr" type="text" data-testid="phone-nameAr"
              value="${esc(p?.nameAr ?? "")}" required>
 
-      <label for="nameEn">${esc(AR.nameEn)}</label>
-      <input id="nameEn" name="nameEn" type="text" class="ltr" data-testid="phone-nameEn"
-             value="${esc(p?.nameEn ?? "")}">
-
-      <div class="row">
-        <div>
-          <label for="price">${esc(AR.price)} <span class="req">${esc(AR.required)}</span></label>
-          <input id="price" name="price" type="text" class="ltr" inputmode="decimal"
-                 data-testid="phone-price" value="${esc(p?.priceDecimal ?? "")}" required>
-        </div>
-        <div>
-          <label for="baseUnit">${esc(AR.unit)} <span class="req">${esc(AR.required)}</span></label>
-          <select id="baseUnit" name="baseUnit" data-testid="phone-unit">${unitOptions}</select>
-        </div>
-      </div>
-
-      <label for="sku">${esc(AR.sku)}</label>
-      <input id="sku" name="sku" type="text" class="ltr" data-testid="phone-sku"
-             value="${esc(p?.sku ?? "")}">
-
-      <label for="barcode">${esc(AR.barcode)}</label>
-      <input id="barcode" name="barcode" type="text" class="ltr" inputmode="numeric"
-             data-testid="phone-barcode" value="${esc(data.master.barcode)}">
-      <!-- The field above stays editable after a decode, always: real-world recall is about two
-           in three, so a merchant will need to correct it. -->
-      <div class="media-row">
-        <label class="btn-file" for="barcodeFile" data-testid="phone-barcode-scan">📷 ${esc(AR.barcodeScan)}</label>
-        <input id="barcodeFile" type="file" accept="image/*" capture="environment"
-               data-testid="phone-barcode-input" hidden>
-      </div>
-      <p id="barcodeStatus" class="note" data-testid="phone-barcode-status"></p>
-    </fieldset>
-
-    <fieldset>
-      <legend>${esc(AR.sectionOnline)}</legend>
-
-      <label for="categoryId">${esc(AR.category)}</label>
-      <select id="categoryId" name="categoryId" data-testid="phone-category">${categoryOptions}</select>
-
-      <label for="brand">${esc(AR.brand)}</label>
-      <input id="brand" name="brand" type="text" list="brands" data-testid="phone-brand"
-             value="${esc(data.master.brand)}">
-      <datalist id="brands">${brandOptions}</datalist>
-
-      <label for="descriptionAr">${esc(AR.descAr)}</label>
-      <textarea id="descriptionAr" name="descriptionAr" data-testid="phone-descAr">${esc(
-        data.master.descriptionAr,
-      )}</textarea>
-
-      <label for="descriptionEn">${esc(AR.descEn)}</label>
-      <textarea id="descriptionEn" name="descriptionEn" class="ltr" data-testid="phone-descEn">${esc(
-        data.master.descriptionEn,
-      )}</textarea>
-
-      <div class="check">
-        <input id="isOnlineVisible" name="isOnlineVisible" type="checkbox"
-               data-testid="phone-online"${data.master.isOnlineVisible ? " checked" : ""}>
-        <label for="isOnlineVisible" style="margin:0">${esc(AR.onlineVisible)}</label>
-      </div>
+      <label for="price">${esc(AR.price)} <span class="req">${esc(AR.required)}</span></label>
+      <input id="price" name="price" type="text" class="ltr" inputmode="decimal"
+             data-testid="phone-price" value="${esc(p?.priceDecimal ?? "")}" required>
     </fieldset>
 
     <fieldset>
@@ -351,11 +297,67 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       <p id="photoPreviewNote" class="note" data-testid="phone-photo-preview-status"></p>
       <p class="note">${esc(AR.photoHint)}</p>
     </fieldset>
+
+    <fieldset>
+      <legend>${esc(AR.sectionDetails)}</legend>
+
+      <label for="descriptionAr">${esc(AR.descAr)}</label>
+      <textarea id="descriptionAr" name="descriptionAr" data-testid="phone-descAr">${esc(
+        data.master.descriptionAr,
+      )}</textarea>
+
+      <label for="barcode">${esc(AR.barcode)}</label>
+      <input id="barcode" name="barcode" type="text" class="ltr" inputmode="numeric"
+             data-testid="phone-barcode" value="${esc(data.master.barcode)}">
+      <!-- The field above stays editable after a decode, always: real-world recall is about two
+           in three, so a merchant will need to correct it. -->
+      <div class="media-row">
+        <label class="btn-file" for="barcodeFile" data-testid="phone-barcode-scan">📷 ${esc(AR.barcodeScan)}</label>
+        <input id="barcodeFile" type="file" accept="image/*" capture="environment"
+               data-testid="phone-barcode-input" hidden>
+      </div>
+      <p id="barcodeStatus" class="note" data-testid="phone-barcode-status"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>${esc(AR.sectionOnline)}</legend>
+
+      <label for="nameEn">${esc(AR.nameEn)}</label>
+      <input id="nameEn" name="nameEn" type="text" class="ltr" data-testid="phone-nameEn"
+             value="${esc(p?.nameEn ?? "")}">
+
+      <label for="baseUnit">${esc(AR.unit)} <span class="req">${esc(AR.required)}</span></label>
+      <select id="baseUnit" name="baseUnit" data-testid="phone-unit">${unitOptions}</select>
+
+      <label for="sku">${esc(AR.sku)}</label>
+      <input id="sku" name="sku" type="text" class="ltr" data-testid="phone-sku"
+             value="${esc(p?.sku ?? "")}">
+
+      <label for="categoryId">${esc(AR.category)}</label>
+      <select id="categoryId" name="categoryId" data-testid="phone-category">${categoryOptions}</select>
+
+      <label for="brand">${esc(AR.brand)}</label>
+      <input id="brand" name="brand" type="text" list="brands" data-testid="phone-brand"
+             value="${esc(data.master.brand)}">
+      <datalist id="brands">${brandOptions}</datalist>
+
+      <label for="descriptionEn">${esc(AR.descEn)}</label>
+      <textarea id="descriptionEn" name="descriptionEn" class="ltr" data-testid="phone-descEn">${esc(
+        data.master.descriptionEn,
+      )}</textarea>
+
+      <div class="check">
+        <input id="isOnlineVisible" name="isOnlineVisible" type="checkbox"
+               data-testid="phone-online"${data.master.isOnlineVisible ? " checked" : ""}>
+        <label for="isOnlineVisible" style="margin:0">${esc(AR.onlineVisible)}</label>
+      </div>
+    </fieldset>
   </form>
 </main>
 
 <footer>
   <button id="save" type="button" data-testid="phone-save">${esc(AR.save)}</button>
+  <button id="finish" type="button" data-testid="phone-finish" hidden>إنهاء الجلسة</button>
 </footer>
 
 <script>
@@ -366,6 +368,12 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   var btn = document.getElementById("save");
   var msg = document.getElementById("msg");
   var done = document.getElementById("done");
+  var productKey = DATA.productRequestKey;
+  var savedCount = DATA.productSavedCount;
+  var finish = document.getElementById("finish");
+  var multiStatus = document.getElementById("multi-status");
+  var mediaBusy = false;
+  if (productKey) finish.hidden = false;
   // ── r2 (P-4): terminal states, decided and drawn HERE, needing nothing from the till ─────────────
   //
   // 🔴 A PAGE THAT HAS ENDED HAS NO WAY BACK. Every input and Save are disabled, and nothing re-enables them;
@@ -378,6 +386,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     if (final) return;
     final = true;
     btn.disabled = true;
+    finish.disabled = true;
     var fields = document.querySelectorAll("input, select, textarea");
     for (var i = 0; i < fields.length; i++) fields[i].disabled = true;
     var box = document.getElementById(id);
@@ -423,6 +432,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     msg.textContent = ${jsonForScript(AR.errorPrefix)} + " " + text;
     msg.className = "err";
     btn.disabled = false;
+    finish.disabled = false;
     btn.textContent = ${jsonForScript(AR.save)};
     msg.scrollIntoView({ block: "center" });
   }
@@ -444,14 +454,26 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     // The session's own URL, relative — the token never appears in this script.
     xhr.open("POST", window.location.pathname + path, true);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    if (productKey) xhr.setRequestHeader("X-Phone-Product-Key", productKey);
+    xhr.timeout = 60000;
+    mediaBusy = true;
+    btn.disabled = true;
+    finish.disabled = true;
+    function completed(status, res) {
+      mediaBusy = false;
+      if (!final && !saving) { btn.disabled = false; finish.disabled = false; }
+      onDone(status, res);
+    }
     xhr.onload = function () {
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
       // r2 (P-4): the till says this session is over — the page ends rather than offering another try.
       if (xhr.status === 404 && !saving) { sessionEnded(); return; }
-      onDone(xhr.status, res);
+      completed(xhr.status, res);
     };
-    xhr.onerror = function () { onDone(0, null); };
+    xhr.onerror = function () { completed(0, null); };
+    xhr.ontimeout = function () { completed(0, null); };
+    xhr.onabort = function () { completed(0, null); };
     xhr.send(file);
   }
 
@@ -487,6 +509,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
 
   function showPreview(file) {
     var reader;
+    var previewKey = productKey;
     try {
       reader = new FileReader();
     } catch (e) {
@@ -494,6 +517,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       return;
     }
     reader.onload = function () {
+      if (previewKey !== productKey || final) return;
       var url = typeof reader.result === "string" ? reader.result : "";
       // Anything that is not a data: URL is refused rather than assigned — the CSP would block it
       // and the merchant would get a blank box with no explanation.
@@ -515,7 +539,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   }
 
   function sendPhoto(file) {
-    if (!file) return;
+    if (!file || mediaBusy || saving || final) return;
     setNote(photoStatus, ${jsonForScript(AR.photoUploading)}, "");
     post("/photo", file, function (status, res) {
       if (status === 200 && res && res.ok) {
@@ -539,7 +563,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   if (barcodeInput) {
     barcodeInput.addEventListener("change", function () {
       var file = barcodeInput.files && barcodeInput.files[0];
-      if (!file) return;
+      if (!file || mediaBusy || saving || final) return;
       setNote(barcodeStatus, ${jsonForScript(AR.barcodeScanning)}, "");
       post("/barcode", file, function (status, res) {
         if (status === 200 && res && res.ok && res.found) {
@@ -566,7 +590,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   }
 
   btn.addEventListener("click", function () {
-    if (final || saving) return;
+    if (final || saving || mediaBusy) return;
     // 🔴 UX ONLY. The till refuses an empty name regardless; this just avoids a round trip.
     if (val("nameAr").trim() === "" || val("price").trim() === "") {
       fail(${jsonForScript(AR.required)});
@@ -575,6 +599,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     msg.className = "";
     btn.disabled = true;
     btn.textContent = ${jsonForScript(AR.saving)};
+    finish.disabled = true;
     saving = true;
 
     var xhr = new XMLHttpRequest();
@@ -582,6 +607,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     // script, and the page cannot be made to post somewhere else by editing one string.
     xhr.open("POST", window.location.pathname, true);
     xhr.setRequestHeader("Content-Type", "application/json");
+    if (productKey) xhr.setRequestHeader("X-Phone-Product-Key", productKey);
     // 🔴 r2 (P-4): A SAVE WITH NO TRUSTWORTHY ANSWER IS UNCERTAIN, NEVER "NOT SAVED". A lost response, a dropped
     // connection, a timeout or an unreadable reply can follow a committed save; the page says so, keeps Save
     // disabled for good, and sends the merchant to the till's product list before making another.
@@ -591,6 +617,24 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
       if (xhr.status === 200 && res && res.ok) {
+        if (productKey) {
+          if (typeof res.nextProductKey !== "string" || !/^[a-f0-9]{32}$/.test(res.nextProductKey) || res.nextProductKey === productKey || !Number.isInteger(res.savedCount) || res.savedCount !== savedCount + 1) { saveUncertain(); return; }
+          productKey = res.nextProductKey;
+          savedCount = res.savedCount;
+          form.reset();
+          previewWrap.hidden = true;
+          preview.removeAttribute("src");
+          setNote(photoStatus, "", "");
+          setNote(previewNote, "", "");
+          setNote(barcodeStatus, "", "");
+          multiStatus.textContent = "تم حفظ الصنف. عدد الأصناف المحفوظة: " + savedCount + ". يمكنك إضافة صنف آخر.";
+          if (deadlinePassed) { sessionEnded("تم حفظ الصنف وانتهت الجلسة. الأصناف المحفوظة: " + savedCount); return; }
+          btn.disabled = false;
+          finish.disabled = false;
+          btn.textContent = ${jsonForScript(AR.save)};
+          window.scrollTo(0, 0);
+          return;
+        }
         final = true;
         document.querySelector("[data-testid=phone-saved]").textContent = DATA.savedMessage;
         done.className = "on";
@@ -618,6 +662,26 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
     xhr.ontimeout = function () { saving = false; saveUncertain(); };
     xhr.onabort = function () { saving = false; saveUncertain(); };
     xhr.send(JSON.stringify(body()));
+  });
+
+  finish.addEventListener("click", function () {
+    if (!productKey || final || saving || mediaBusy) return;
+    saving = true;
+    btn.disabled = true;
+    finish.disabled = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", window.location.pathname + "/finish", true);
+    xhr.setRequestHeader("X-Phone-Product-Key", productKey);
+    xhr.timeout = 60000;
+    xhr.onload = function () {
+      saving = false;
+      var res = null;
+      try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+      if (xhr.status === 200 && res && res.ok && res.savedCount === savedCount) { sessionEnded("انتهت الجلسة. الأصناف المحفوظة: " + savedCount); return; }
+      saveUncertain();
+    };
+    xhr.onerror = xhr.ontimeout = xhr.onabort = function () { saving = false; saveUncertain(); };
+    xhr.send();
   });
 
   if (form) form.addEventListener("submit", function (e) { e.preventDefault(); });

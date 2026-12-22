@@ -16,6 +16,7 @@ import type { AuditRow } from "../domain/audit";
 import type { Db } from "../persistence/db";
 import { MIGRATIONS } from "../persistence/migrations";
 import { CatalogRepository } from "../persistence/catalogRepository";
+import { PhoneProductRequestRepository } from "../persistence/phoneProductRequestRepository";
 import { CategoryRepository } from "../persistence/categoryRepository";
 import { ProductImageRepository } from "../persistence/productImageRepository";
 import { SaleRepository } from "../persistence/saleRepository";
@@ -68,6 +69,7 @@ export function createLedgerServices(db: Db, ports: LedgerServicePorts) {
     catalog: ports.catalog,
     fallbackCatalog: ports.fallbackCatalog,
     catalogStore,
+    phoneProductRequests: new PhoneProductRequestRepository(db),
     categories: categoryStore,
     productImages: productImageStore,
     // 🔴 THE FIXTURE IS NO LONGER THE AUTHORITY. Migration 8 created real `operators` rows — both

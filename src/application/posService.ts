@@ -22,6 +22,7 @@ import { MAX_QUANTITY_MILLI } from "../domain/quantity";
 import { imageBytes, imageEdge, imageMime, imageOrigin } from "../domain/productImage";
 import type { PhoneSessionAction, PhoneSessionSpec } from "../domain/phoneSession";
 import type { PhoneSubmission } from "../domain/phoneSubmission";
+import type { PhoneProductRequestRepository } from "../persistence/phoneProductRequestRepository";
 import { toAdminProductDto } from "../shared/dto";
 import {
   EMPTY_MASTER_FORM,
@@ -184,6 +185,8 @@ export interface PosServiceDeps {
   readonly fallbackCatalog?: Catalog;
   /** The local catalog table. Without it (tests, older callers) catalog import is unavailable. */
   readonly catalogStore?: CatalogRepository;
+  /** Durable request receipts for multi-product phone saves; absent means the new path is unavailable. */
+  readonly phoneProductRequests?: PhoneProductRequestRepository;
   /**
    * Migration 9's categories. OPTIONAL, like `catalogStore` above and for the same reason: a
    * terminal or a test that never touches a category needs no category table wired, and every
@@ -1750,8 +1753,38 @@ export class PosService {
      * transaction rolls back, and nothing is written. Absent for every non-phone caller.
      */
     beforeWrite?: () => void,
+    request?: { readonly key: string; readonly fingerprint: string },
   ): AdminProductRow {
+    return this.performPhoneSave(spec, submission, servedMaster, stagedPhoto, beforeWrite, request).row;
+  }
+
+  /** Main-process only: return whether a durable request was already committed. */
+  savePhoneProductWithReceipt(
+    spec: PhoneSessionSpec,
+    submission: PhoneSubmission,
+    servedMaster: MasterForm | null,
+    stagedPhoto: StagedPhonePhoto | null,
+    beforeWrite: () => void,
+    request: { readonly key: string; readonly fingerprint: string },
+  ): { readonly row: AdminProductRow; readonly replayed: boolean } {
+    return this.performPhoneSave(spec, submission, servedMaster, stagedPhoto, beforeWrite, request);
+  }
+
+  private performPhoneSave(
+    spec: PhoneSessionSpec,
+    submission: PhoneSubmission,
+    servedMaster: MasterForm | null,
+    stagedPhoto: StagedPhonePhoto | null,
+    beforeWrite?: () => void,
+    request?: { readonly key: string; readonly fingerprint: string },
+  ): { readonly row: AdminProductRow; readonly replayed: boolean } {
     this.requirePhoneOperator(spec);
+    if (request && (spec.action !== "NEW_PRODUCT" || !/^[a-f0-9]{32,128}$/.test(request.key) || !/^[a-f0-9]{64}$/.test(request.fingerprint))) {
+      throw new DomainError("INVALID_INPUT", "Invalid phone product request identity");
+    }
+    if (request && !this.deps.phoneProductRequests) {
+      throw new DomainError("NOT_AVAILABLE", "Phone request receipts are unavailable");
+    }
 
     // ══════════════════════════════════════════════════════════════════════════════════════════
     // 🔴 THE PRODUCT AND ITS PHOTO COMMIT TOGETHER OR NOT AT ALL. Slice I1.
@@ -1763,8 +1796,8 @@ export class PosService {
     //
     // better-sqlite3 nests `db.transaction()` via SAVEPOINT, which was measured rather than
     // assumed: an inner transaction that commits is rolled back when the outer one throws. So an
-    // outer transaction around both calls makes the pair atomic with NO architectural change, no
-    // new table and no migration.
+    // outer transaction around both calls makes the pair atomic. For a multi-product request,
+    // its durable receipt joins this same transaction.
     //
     // When there is no staged photo this is one empty wrapper around the write that would have
     // happened anyway.
@@ -1778,9 +1811,9 @@ export class PosService {
     if (this.phoneWrite) throw new Error("A phone save is already in progress on this service");
     const scope = { guard: beforeWrite ?? ((): void => undefined), effects: [] as Array<() => void> };
     this.phoneWrite = scope;
-    let row: AdminProductRow;
+    let result: { readonly row: AdminProductRow; readonly replayed: boolean };
     try {
-      row = this.transactPhoneSave(transact, scope, spec, submission, servedMaster, stagedPhoto, actor);
+      result = this.transactPhoneSave(transact, scope, spec, submission, servedMaster, stagedPhoto, actor, request);
     } finally {
       // Whatever happened, the scope closes; on a throw its effects are DROPPED with the rolled-back writes.
       this.phoneWrite = null;
@@ -1799,10 +1832,10 @@ export class PosService {
       }
     }
     if (effectsFailed) throw new PhoneSaveCommittedEffectsFailed(firstFailure);
-    return row;
+    return result;
   }
 
-  /** r4: the phone save's outer transaction, unchanged in content from r3. */
+  /** Product, photo and optional request receipt share the phone save's outer transaction. */
   private transactPhoneSave(
     transact: <T>(fn: () => T) => T,
     scope: { readonly guard: () => void },
@@ -1811,14 +1844,26 @@ export class PosService {
     servedMaster: MasterForm | null,
     stagedPhoto: StagedPhonePhoto | null,
     actor: ActingOperator,
-  ): AdminProductRow {
+    request?: { readonly key: string; readonly fingerprint: string },
+  ): { readonly row: AdminProductRow; readonly replayed: boolean } {
     const beforeWrite = scope.guard;
-    return transact((): AdminProductRow => {
+    return transact((): { readonly row: AdminProductRow; readonly replayed: boolean } => {
       // r3 (A4) early refusal, kept: it costs nothing and refuses before any validation work. It is NOT the
       // boundary any more — r4 (finding: first-write boundary) runs the same guard again IMMEDIATELY BEFORE
       // EACH MUTATING STATEMENT (`guardMutation` in createProduct / updateProductAs / the image write).
       // The rule: a statement whose guard passed may be committed; a guard that fails rolls everything back.
       beforeWrite();
+      if (request) {
+        const previous = this.deps.phoneProductRequests!.find(request.key);
+        if (previous) {
+          if (previous.fingerprint !== request.fingerprint) {
+            throw new DomainError("IDEMPOTENCY_CONFLICT", "This phone request was already used with different data");
+          }
+          const existing = this.requireStore().findById(previous.productId);
+          if (!existing) throw new DomainError("NOT_AVAILABLE", "The product for this phone request is unavailable");
+          return { row: existing, replayed: true };
+        }
+      }
       const row = this.writePhoneProduct(spec, submission, servedMaster);
       if (stagedPhoto) {
         // 🔴 A CREATE GETS `writeInitialPhoto`, AN EDIT GETS THE OWNER-GATED PATH. On a create the
@@ -1844,7 +1889,14 @@ export class PosService {
         });
         void write;
       }
-      return row;
+      if (request) {
+        // The receipt joins the product and photo in this SAME outer transaction.
+        beforeWrite();
+        this.deps.phoneProductRequests!.insert({
+          requestKey: request.key, fingerprint: request.fingerprint, productId: row.id, createdAt: this.now().toISOString(),
+        });
+      }
+      return { row, replayed: false };
     });
   }
 

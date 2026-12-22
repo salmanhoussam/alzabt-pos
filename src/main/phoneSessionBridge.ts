@@ -40,6 +40,7 @@ import { renderPhoneInvoicePage, renderPhoneLandingPage } from "./phoneInvoicePa
 import { PHONE_INVOICE_MAX_PER_BATCH } from "../domain/phoneInvoiceBatch";
 import type { PhoneInvoiceStaging } from "./phoneInvoiceStaging";
 import { parsePhoneSubmission } from "../domain/phoneSubmission";
+import { phoneProductFingerprint } from "../domain/phoneProductFingerprint";
 import type { MasterForm } from "../shared/productMasterForm";
 import type { PhoneFormData, PosService, StagedPhonePhoto } from "../application/posService";
 import type { BarcodeScan } from "./phoneBarcode";
@@ -106,6 +107,8 @@ const PAIRED_WITHOUT_FORM_HTML = `<!doctype html>
 `;
 
 export interface PhoneSessionBridgeDeps {
+  /** Development opt-in until the complete phone flow and upgrade are qualified. */
+  readonly multiProduct?: boolean;
   /** Synthetic hosted-runner trial only; binds exclusively to this runner's loopback. */
   readonly trialLoopback?: boolean;
   /**
@@ -368,6 +371,7 @@ export class PhoneSessionBridge {
 
     const running = await startPhoneSessionServer({
       session,
+      multiProduct: this.deps.multiProduct === true,
       host: selection.chosen.address,
       port: this.deps.port,
       renderPage: (view) => {
@@ -381,14 +385,14 @@ export class PhoneSessionBridge {
           // rather than a half-page with dead inputs.
           return PAIRED_WITHOUT_FORM_HTML;
         }
-        return renderPhoneFormPage(form, { msLeft: view.msLeft });
+        return renderPhoneFormPage(form, { msLeft: view.msLeft, productRequestKey: view.productRequestKey, productSavedCount: view.productSavedCount });
       },
       // 🔴 ONE CLOSURE, BOUND TO THIS SESSION'S SPEC. The product id and the action come from
       // `spec`; nothing a request contains can change either, because neither is a parameter the
       // body can reach.
       ...(service
         ? {
-            save: (body: Buffer, authorize: () => boolean): PhoneSaveOutcome => {
+            save: (body: Buffer, authorize: () => boolean, requestKey?: string): PhoneSaveOutcome => {
               // 🔴 r2 (P-2): ownership is re-checked at the mutation itself; the listener checks its own session too.
               if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
               // r3 (A3): parsing writes nothing, so ANY parse failure is a definite, retryable refusal.
@@ -407,11 +411,19 @@ export class PhoneSessionBridge {
                 // 🔴 r3 (A4): `beforeWrite` runs INSIDE that transaction, before its first row. Parsing and
                 // the service's own pre-checks above it take real time; this is the last moment authority
                 // can be withdrawn, and a refusal there rolls the transaction back.
-                const row = service.savePhoneProduct(productSpec, submission, servedMaster, this.stagedPhoto, () => {
+                const beforeWrite = () => {
                   if (!this.owns(session) || !authorize()) throw new PhoneAuthorityLapsed();
-                });
-                this.lastSaved = { id: row.id, action: productSpec.action };
-                return { ok: true };
+                };
+                const result = requestKey
+                  ? service.savePhoneProductWithReceipt(productSpec, submission, servedMaster, this.stagedPhoto, beforeWrite, {
+                      key: requestKey, fingerprint: phoneProductFingerprint(body, this.stagedPhoto),
+                    })
+                  : { row: service.savePhoneProduct(productSpec, submission, servedMaster, this.stagedPhoto, beforeWrite), replayed: false };
+                if (!result.replayed) {
+                  this.lastSaved = { id: result.row.id, action: productSpec.action };
+                  if (requestKey) this.stagedPhoto = null;
+                }
+                return { ok: true, replayed: result.replayed };
               } catch (err) {
                 if (err instanceof PhoneAuthorityLapsed) return SESSION_CLOSED_OUTCOME;
                 // A DomainError is thrown by our own code before the transaction or inside its function,
@@ -770,7 +782,11 @@ export class PhoneSessionBridge {
         invoiceCount: this.deps.invoiceStaging.items(this.batch.id).length,
       };
     }
-    if (saved) {
+    if (saved && this.deps.multiProduct && session && this.running && effectiveAction(session) === "NEW_PRODUCT" && isLive(session, this.now()) && this.running.live()) {
+      this.lastSaved = null;
+      return { state: "claimed", savedProductId: saved.id, action: saved.action, expiresAt: new Date(session.expiresAtMs).toISOString(), claimed: true };
+    }
+    if (saved && !(this.lastSaveUncertain && (!session || !this.running))) {
       this.lastSaved = null;
       return { state: "saved", savedProductId: saved.id, action: saved.action, expiresAt: null, claimed: false };
     }

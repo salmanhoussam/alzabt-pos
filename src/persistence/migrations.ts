@@ -3010,4 +3010,19 @@ WHEN NEW.kind <> OLD.kind
 BEGIN SELECT RAISE(ABORT, 'ledger: document numbers only move forward by one within their series, or start the active recovery series'); END;
 `,
   },
+  {
+    // PROVISIONAL on the phone branch: migration 23 is also used by a separate Merchant
+    // Intelligence candidate. The owner and integration reviewer must resolve that allocation
+    // before this migration can be merged or shipped.
+    version: 23,
+    name: "phone_product_requests",
+    sql: `
+CREATE TABLE phone_product_requests (
+  request_key         TEXT PRIMARY KEY CHECK (length(request_key) BETWEEN 32 AND 128),
+  request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64),
+  product_id          TEXT NOT NULL CHECK (length(product_id) > 0),
+  created_at          TEXT NOT NULL CHECK (length(created_at) > 0)
+) STRICT;
+`,
+  },
 ];
