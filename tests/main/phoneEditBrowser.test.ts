@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
+import { PhoneInvoiceStaging } from "../../src/main/phoneInvoiceStaging";
 import { PhoneSessionBridge } from "../../src/main/phoneSessionBridge";
 import { makeHarness, tempDir } from "../helpers/harness";
 import { TEST_CASHIER_PIN } from "../helpers/testCredentials";
@@ -29,12 +30,14 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       await page.goto("about:blank");
       await page.goto(url);
       await page.getByTestId("phone-nameAr").fill("half typed");
-      // Three separate targets in the bottom bar, none touching another.
+      // Bottom bar, top to bottom: save, the two tabs, then ending the session on its own.
       const save = (await page.getByTestId("phone-save").boundingBox())!;
+      const addTab = (await page.getByTestId("phone-tab-add").boundingBox())!;
       const edit = (await page.getByTestId("phone-edit-open").boundingBox())!;
       const end = (await page.getByTestId("phone-finish").boundingBox())!;
-      expect(edit.y - (save.y + save.height)).toBeGreaterThanOrEqual(12);
-      expect(Math.max(edit.x, end.x) - Math.min(edit.x + edit.width, end.x + end.width)).toBeGreaterThanOrEqual(16);
+      expect(edit.y).toBe(addTab.y);
+      expect(edit.y - (save.y + save.height)).toBeGreaterThanOrEqual(8);
+      expect(end.y - (edit.y + edit.height)).toBeGreaterThanOrEqual(12);
       if (process.env.PHONE_SHOT) await page.screenshot({ path: process.env.PHONE_SHOT });
       await page.getByTestId("phone-edit-open").click();
       await page.getByTestId("phone-edit-row").first().waitFor();
@@ -43,6 +46,17 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       await page.getByTestId("phone-edit-price").waitFor({ state: "visible" });
       expect(await page.getByTestId("phone-edit-name").textContent()).toBe("مفك <b>x</b>");
       expect(await page.getByTestId("phone-edit-price").inputValue()).toBe("2.50");
+      // The tabs stay at the bottom; the edit save joins them over an item. One page needs no pager.
+      expect(await page.getByTestId("phone-edit-save").isVisible()).toBe(true);
+      expect(await page.getByTestId("phone-save").isVisible()).toBe(false);
+      await page.getByTestId("phone-tab-add").click();
+      await page.getByTestId("phone-nameAr").waitFor({ state: "visible" });
+      expect(await page.getByTestId("phone-edit-save").isVisible()).toBe(false);
+      await page.getByTestId("phone-edit-open").click();
+      await page.getByTestId("phone-edit-row").first().waitFor();
+      expect(await page.getByTestId("phone-edit-next").isVisible()).toBe(false);
+      await page.getByTestId("phone-edit-row").first().click();
+      await page.getByTestId("phone-edit-price").waitFor({ state: "visible" });
 
       await page.goBack();
       await page.getByTestId("phone-edit-search").waitFor({ state: "visible" });
@@ -57,6 +71,34 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       await page.getByTestId("phone-multi-status").getByText("إنهاء الجلسة", { exact: false }).waitFor();
       expect(await page.getByTestId("phone-nameAr").inputValue()).toBe("half typed");
       expect(h.db.prepare("SELECT total_changes() AS n").get()).toEqual(before);
+    } finally {
+      await browser.close();
+      await bridge.appClosing();
+      h.db.close();
+      tmp.cleanup();
+    }
+  }, 40000);
+
+  it("the landing page offers editing as its own choice and opens straight on the list", async () => {
+    const tmp = tempDir();
+    const h = makeHarness(tmp.dbPath);
+    const token = "d".repeat(64);
+    const bridge = new PhoneSessionBridge({
+      trialLoopback: true, service: h.service, multiProduct: true, randomToken: () => token, renderQr: async () => "<svg/>", invoiceStaging: new PhoneInvoiceStaging(tmp.dir, { decodes: () => true }),
+    });
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+      h.service.createProduct({ nameAr: "مفك", nameEn: null, sku: null, price: "2.50", baseUnit: "piece" });
+      const opened = await bridge.start(h.service.authorizePhoneSession("COMPANION", null));
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(`http://127.0.0.1:${opened.port}/m/${token}`);
+      if (process.env.PHONE_LANDING_SHOT) await page.screenshot({ path: process.env.PHONE_LANDING_SHOT });
+      await page.getByTestId("companion-choose-edit").click();
+      await page.getByTestId("phone-edit-row").first().waitFor();
+      expect(await page.getByTestId("phone-nameAr").isVisible()).toBe(false);
+      if (process.env.PHONE_LIST_SHOT) await page.screenshot({ path: process.env.PHONE_LIST_SHOT });
+      await page.goBack();
+      await page.getByTestId("phone-nameAr").waitFor({ state: "visible" });
     } finally {
       await browser.close();
       await bridge.appClosing();

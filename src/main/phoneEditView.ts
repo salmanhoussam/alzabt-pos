@@ -2,7 +2,7 @@
  * The edit screens of the phone page. A save here writes a DRAFT on the till; no product changes until the
  * owner applies the drafts at the desktop.
  *
- * One home page: the add form, with «تعديل صنف» under it. The screens are shown and hidden in place, never
+ * Two tabs at the bottom, «إضافة صنف» and «تعديل الأصناف». The screens are shown and hidden in place, never
  * reloaded, so what is typed in the add form survives a visit to the list and back.
  *
  * 🔴 BACK NEVER LEAVES THE SESSION PAGE. Screens are history entries; one guard entry sits above the first
@@ -19,20 +19,29 @@ export const PHONE_EDIT_CSS = `
   .chips button[aria-pressed=false] { background:var(--card); color:var(--fg); border:1px solid var(--line); }
   .row-item { text-align:start; margin:.4rem 0; }
   .pager { display:flex; gap:.6rem; margin-top:.8rem; }
+  .pager[hidden] { display:none; }
   #itemPhoto { width:100%; max-height:14rem; object-fit:contain; margin-top:.5rem; }
   .pending-row { border-color:var(--accent); border-width:2px; }
-  #itemSave { margin-top:1.25rem; }
+  body { padding-bottom:14rem; }
+  .tabs { display:flex; gap:.6rem; max-width:34rem; margin:.6rem auto 0; }
+  .tabs button { flex:1; margin:0; padding:.7rem .4rem; font-size:.95rem; }
+  .tabs button[aria-pressed=false] { background:var(--card); color:var(--fg); border:1px solid var(--line); }
+  #editList h2 { font-size:1.3rem; margin:1rem 0; }
   #editItem h2 { font-size:1.1rem; margin:.9rem 0 0; }
-  body.editing form#f, body.editing footer, body.editing #multi-status { display:none; }
+  body.editing form#f, body.editing header, body.editing footer #save, body.editing #multi-status { display:none; }
   body.final .edit-view, body.saved .edit-view { display:none; }
 `;
 
-/** Its own box in the bottom bar, apart from the add form and from ending the session. */
-export const PHONE_EDIT_ENTRY = `<button id="editOpen" type="button" class="secondary" data-testid="phone-edit-open">✏️ تعديل الأصناف</button>`;
+/** Lives in the bottom bar: the save of the edit screen, then the two tabs. */
+export const PHONE_EDIT_BAR = `<button id="itemSave" type="button" data-testid="phone-edit-save" hidden>حفظ التعديل</button>
+  <div class="tabs">
+    <button id="tabAdd" type="button" aria-pressed="true" data-testid="phone-tab-add">➕ إضافة صنف</button>
+    <button id="editOpen" type="button" aria-pressed="false" data-testid="phone-edit-open">✏️ تعديل الأصناف</button>
+  </div>`;
 
 export const PHONE_EDIT_MARKUP = `
   <section id="editList" class="edit-view" hidden>
-    <button type="button" class="secondary" data-back data-testid="phone-edit-back-add">→ رجوع للإضافة</button>
+    <h2>تعديل الأصناف</h2>
     <p id="editPending" class="note" data-testid="phone-edit-pending"></p>
     <input id="editSearch" type="text" maxlength="200" placeholder="ابحث بالاسم أو الرمز أو الباركود" data-testid="phone-edit-search">
     <div class="media-row">
@@ -42,7 +51,7 @@ export const PHONE_EDIT_MARKUP = `
     <div id="editChips" class="chips"></div>
     <p id="editStatus" class="note" role="status" data-testid="phone-edit-status"></p>
     <div id="editRows" data-testid="phone-edit-rows"></div>
-    <div class="pager">
+    <div id="editPager" class="pager" hidden>
       <button id="editPrev" type="button" class="secondary" data-testid="phone-edit-prev">السابق</button>
       <button id="editNext" type="button" class="secondary" data-testid="phone-edit-next">التالي</button>
     </div>
@@ -82,7 +91,6 @@ export const PHONE_EDIT_MARKUP = `
       <label for="e-descriptionEn">الوصف بالإنجليزية</label><textarea id="e-descriptionEn" class="ltr"></textarea>
       <div class="check"><input id="e-isOnlineVisible" type="checkbox"><label for="e-isOnlineVisible" style="margin:0">يظهر في الكاتالوج الإلكتروني</label></div>
       <p id="itemStatus" class="note" role="status" data-testid="phone-edit-item-status"></p>
-      <button id="itemSave" type="button" data-testid="phone-edit-save">حفظ التعديل</button>
       <p class="note">البيع بيضل على القديم لحد ما تطبّق التعديلات من الكمبيوتر.</p>
     </div>
   </section>
@@ -126,7 +134,18 @@ export const PHONE_EDIT_SCRIPT = `
   var query = { filter: "all", search: "", page: 0 };
   var listRun = 0, itemRun = 0, timer = null;
 
+  var current = "add", item = null, newPhoto = false, busy = false;
+
+  // The edit save sits in the bottom bar, so it is shown only over a loaded item.
+  function bar() {
+    $("itemSave").hidden = current !== "item" || item === null;
+    $("tabAdd").setAttribute("aria-pressed", String(current === "add"));
+    $("editOpen").setAttribute("aria-pressed", String(current !== "add"));
+  }
+
   function show(view) {
+    current = view;
+    bar();
     document.body.classList.toggle("editing", view !== "add");
     $("editList").hidden = view !== "list";
     $("editItem").hidden = view !== "item";
@@ -165,6 +184,7 @@ export const PHONE_EDIT_SCRIPT = `
       query.page = res.page;
       $("editStatus").textContent = res.total + " صنف · صفحة " + (res.page + 1) + " من " + res.pageCount;
       $("editPending").textContent = res.pendingCount ? "تعديلات بانتظار التطبيق على الكمبيوتر: " + res.pendingCount : "";
+      $("editPager").hidden = res.pageCount <= 1;
       $("editPrev").disabled = res.page === 0;
       $("editNext").disabled = res.page + 1 >= res.pageCount;
       $("editChips").textContent = "";
@@ -191,8 +211,6 @@ export const PHONE_EDIT_SCRIPT = `
 
   var TEXT = ["nameAr","nameEn","price","brand","categoryId","barcode","sku","baseUnit","descriptionAr","descriptionEn"];
   var UNITS = { piece: "حبة", box: "علبة", pack: "ربطة", kg: "كيلو", meter: "متر", other: "أخرى" };
-  var item = null, newPhoto = false, busy = false;
-
   function option(select, value, label) {
     var o = document.createElement("option");
     o.value = value;
@@ -230,6 +248,7 @@ export const PHONE_EDIT_SCRIPT = `
     note("e-photoStatus", draft && draft.hasPhoto ? "في صورة جديدة بانتظار التطبيق." : "", "");
     note("itemStatus", "", "");
     $("itemForm").hidden = false;
+    bar();
   }
 
   function open(id) {
@@ -238,6 +257,7 @@ export const PHONE_EDIT_SCRIPT = `
     window.scrollTo(0, 0);
     var run = ++itemRun;
     item = null;
+    bar();
     newPhoto = false;
     $("itemName").textContent = "جاري التحميل…";
     $("itemForm").hidden = true;
@@ -355,11 +375,20 @@ export const PHONE_EDIT_SCRIPT = `
     });
   });
 
-  $("editOpen").addEventListener("click", function () {
+  function openList() {
     history.pushState({ v: "list" }, "");
     show("list");
     window.scrollTo(0, 0);
     load();
+  }
+  $("editOpen").addEventListener("click", function () {
+    if (current === "add") openList();
+    else if (current === "item") history.back();
+    else window.scrollTo(0, 0);
+  });
+  $("tabAdd").addEventListener("click", function () {
+    if (current === "item") history.go(-2);
+    else if (current === "list") history.back();
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-back]"), function (b) {
     b.addEventListener("click", function () { history.back(); });
@@ -370,5 +399,12 @@ export const PHONE_EDIT_SCRIPT = `
   });
   $("editPrev").addEventListener("click", function () { query.page -= 1; load(); });
   $("editNext").addEventListener("click", function () { query.page += 1; load(); });
+
+  // The landing page's «تعديل الأصناف» arrives here. Back from the list goes to the add form, as after a tap.
+  if (window.location.hash === "#edit") {
+    history.replaceState(null, "");
+    history.pushState({ v: "add" }, "");
+    openList();
+  }
 })();
 `;

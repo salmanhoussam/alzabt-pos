@@ -27,7 +27,7 @@
  */
 import type { PhoneFormData } from "../application/posService";
 import { categoryChoices } from "../shared/productMasterForm";
-import { PHONE_BACK_SCRIPT, PHONE_EDIT_CSS, PHONE_EDIT_ENTRY, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
+import { PHONE_BACK_SCRIPT, PHONE_EDIT_BAR, PHONE_EDIT_CSS, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
 import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 
 /** HTML-escape. Every injected value goes through it — names, brands, descriptions, ids. */
@@ -233,10 +233,8 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
            background:var(--accent); border:0; border-radius:12px; }
   button[disabled] { opacity:.55; }
   button[hidden] { display:none; }
-  /* Edit and End are two separate boxes under Save, spaced so neither is hit by accident. */
-  .foot-row { display:flex; gap:1.25rem; max-width:34rem; margin:1rem auto 0; }
-  .foot-row button { flex:1; margin:0; padding:.75rem .5rem; font-size:.95rem; }
-  .foot-row #finish { background:var(--card); color:var(--danger); border:1px solid var(--line); }
+  /* Ending the session sits apart, under everything, so it is not hit by accident. */
+  #finish { margin-top:1rem; padding:.6rem; font-size:.95rem; background:var(--card); color:var(--danger); border:1px solid var(--line); }
   #msg { margin:1rem 0 0; padding:.8rem 1rem; border-radius:10px; font-weight:500; display:none; }
   #msg.err { display:block; background:rgba(164,40,43,.12); color:var(--danger); }
   #done { display:none; padding:1rem; }
@@ -364,10 +362,8 @@ ${opts.canEdit ? PHONE_EDIT_MARKUP : ""}
 
 <footer>
   <button id="save" type="button" data-testid="phone-save">${esc(AR.save)}</button>
-  <div class="foot-row">
-    ${opts.canEdit ? PHONE_EDIT_ENTRY : ""}
-    <button id="finish" type="button" data-testid="phone-finish" hidden>إنهاء الجلسة</button>
-  </div>
+  ${opts.canEdit ? PHONE_EDIT_BAR : ""}
+  <button id="finish" type="button" data-testid="phone-finish" hidden>إنهاء الجلسة</button>
 </footer>
 
 <script>

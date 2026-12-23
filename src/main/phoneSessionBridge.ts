@@ -405,7 +405,7 @@ export class PhoneSessionBridge {
       port: this.deps.port,
       renderPage: (view) => {
         // DEC-35z17: the landing page until the phone chooses; the invoice page once it chose invoices.
-        if (companion && view.action === "COMPANION") return renderPhoneLandingPage({ msLeft: view.msLeft });
+        if (companion && view.action === "COMPANION") return renderPhoneLandingPage({ msLeft: view.msLeft, canEdit: editSpec !== null });
         if (companion && view.action === "INVOICE_BATCH" && staging && this.batch) {
           return renderPhoneInvoicePage({ items: staging.items(this.batch.id), maxPerBatch: PHONE_INVOICE_MAX_PER_BATCH });
         }

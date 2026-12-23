@@ -322,7 +322,7 @@ export function renderPhoneInvoicePage(view: PhoneInvoicePageView): string {
  * the session to it, then this page reloads into the product form or the invoice page. A second, different
  * choice is refused by the till (a fresh code is needed), so a tap cannot widen what the session may do.
  */
-export function renderPhoneLandingPage(opts: { readonly msLeft?: number } = {}): string {
+export function renderPhoneLandingPage(opts: { readonly msLeft?: number; readonly canEdit?: boolean } = {}): string {
   // r2 (P-4): the time this session has left, as a DURATION (the phone's clock is not the till's), so the
   // page can end itself on time without asking a listener that may already be gone.
   const msLeft = typeof opts.msLeft === "number" && Number.isFinite(opts.msLeft) ? Math.max(0, Math.floor(opts.msLeft)) : -1;
@@ -345,35 +345,41 @@ export function renderPhoneLandingPage(opts: { readonly msLeft?: number } = {}):
 <h1>عالضبط — من الهاتف</h1>
 <p class="muted">ماذا تريد أن تفعل؟ اختر مرة واحدة لهذا الرمز.</p>
 <button type="button" class="choice" id="p" data-testid="companion-choose-product">إضافة صنف<small>اسم، سعر، باركود وصورة صنف جديد</small></button>
-<button type="button" class="choice" id="i" data-testid="companion-choose-invoice" hidden aria-hidden="true">تصوير فواتير مورّدين<small>صورة لكل فاتورة، وتراجعها على الكمبيوتر</small></button>
+${opts.canEdit ? `<button type="button" class="choice" id="m" data-testid="companion-choose-edit">تعديل الأصناف<small>سعر، اسم، تصنيف أو صورة لصنف موجود</small></button>
+` : ""}<button type="button" class="choice" id="i" data-testid="companion-choose-invoice" hidden aria-hidden="true">تصوير فواتير مورّدين<small>صورة لكل فاتورة، وتراجعها على الكمبيوتر</small></button>
 <p class="err" id="e" role="status" data-testid="companion-status"></p>
 <p class="err" id="ended" role="alert" hidden data-testid="phone-ended">${PHONE_SESSION_ENDED_AR}</p>
 <script>
 (function(){
   var base=location.pathname.replace(/\\/$/,"");
   // r2 (P-4): a terminal view, rendered locally. It needs no listener, so it is true even after the till closed.
+  var edit=document.getElementById("m");
+  function lock(on){document.getElementById("p").disabled=document.getElementById("i").disabled=on;if(edit)edit.disabled=on}
   function ended(){
-    document.getElementById("p").disabled=document.getElementById("i").disabled=true;
+    lock(true);
     document.getElementById("p").hidden=true;
+    if(edit)edit.hidden=true;
     document.getElementById("e").textContent="";
     document.getElementById("ended").hidden=false;
   }
   var msLeft=${msLeft};
   if(msLeft>=0)setTimeout(ended,msLeft);
-  function go(what){
-    document.getElementById("p").disabled=document.getElementById("i").disabled=true;
+  function go(what,hash){
+    lock(true);
     document.getElementById("e").textContent="";
     fetch(base+"/choose/"+what,{method:"POST"}).then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})}).then(function(x){
-      if(x.j.ok){location.reload();return}
+      if(x.j.ok){if(hash)history.replaceState(null,"",hash);location.reload();return}
       if(x.status===404){ended();return}
       document.getElementById("e").textContent=x.j.message||"تعذّر الاختيار.";
-      if(x.status!==409&&x.status!==404){document.getElementById("p").disabled=document.getElementById("i").disabled=false}
+      if(x.status!==409&&x.status!==404){lock(false)}
     },function(){
       document.getElementById("e").textContent="تعذّر الاتصال بالكمبيوتر — تحقق من شبكة المحل ثم حاول مرة أخرى.";
-      document.getElementById("p").disabled=document.getElementById("i").disabled=false;
+      lock(false);
     });
   }
   document.getElementById("p").onclick=function(){go("product")};
+  // Editing is part of the product session: the same choice on the till, opened on the edit tab.
+  if(edit)edit.onclick=function(){go("product","#edit")};
   document.getElementById("i").onclick=function(){go("invoice")};
 })();
 </script>
