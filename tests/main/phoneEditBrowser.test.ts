@@ -46,6 +46,7 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       await page.getByTestId("phone-nameAr").click();
       await page.goBack();
       expect(page.url()).toBe(url);
+      await page.getByTestId("phone-multi-status").getByText("إنهاء الجلسة", { exact: false }).waitFor();
       expect(await page.getByTestId("phone-nameAr").inputValue()).toBe("half typed");
       expect(h.db.prepare("SELECT total_changes() AS n").get()).toEqual(before);
     } finally {
@@ -76,6 +77,12 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       const status = await page.evaluate(async () =>
         (await fetch(`${location.pathname}/edit/list`, { method: "POST", body: "{}" })).status);
       expect(status).not.toBe(200);
+      // The cashier's page stays put on Back too.
+      await page.getByTestId("phone-nameAr").fill("typed");
+      await page.getByTestId("phone-nameAr").click();
+      await page.goBack();
+      expect(page.url()).toBe(url);
+      expect(await page.getByTestId("phone-nameAr").inputValue()).toBe("typed");
     } finally {
       await browser.close();
       await bridge.appClosing();

@@ -650,6 +650,27 @@ describe("🔴 P0 — after a restore is staged, nothing can change the data unt
     }
   });
 
+  it("the phone edit reads change nothing while a restore is staged", () => {
+    const a = open("shop a");
+    seed(a);
+    const pkg = exportPackage(a);
+    const b = open("shop b");
+    b.picked["restore-backup"] = pkg;
+    const inspected = data<InspectRestoreResponse>(b.ipc.inspectRestoreBackup(undefined));
+    expect(inspected.status).toBe("ready");
+    if (inspected.status !== "ready") return;
+    b.h.service.createProduct({ nameAr: "صنف", nameEn: null, sku: null, price: "1.00", baseUnit: "piece" });
+    const spec = b.h.service.authorizePhoneEditBatch();
+    expect(data<ApplyRestoreResponse>(b.ipc.applyRestore({ manifestSha256: inspected.preview.manifestSha256, acceptMissingAssets: false }))).toEqual({ status: "staged" });
+    expect(b.lock.engaged).toBe(true);
+    const changes = () => b.h.db.prepare("SELECT total_changes() AS n").get();
+    const before = changes();
+    const [row] = b.h.service.phoneEditQueue(spec, { filter: "all", search: "", page: 0 }).rows;
+    b.h.service.phoneEditItem(spec, row!.id);
+    b.h.service.phoneEditItemPhoto(spec, row!.id);
+    expect(changes()).toEqual(before);
+  });
+
   it("🔴 shared service assembly checks the restore lock in EVERY transaction provider", () => {
     const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     const main = strip(readFileSync("src/main/main.ts", "utf8"));

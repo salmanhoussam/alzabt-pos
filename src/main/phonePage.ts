@@ -27,7 +27,7 @@
  */
 import type { PhoneFormData } from "../application/posService";
 import { categoryChoices } from "../shared/productMasterForm";
-import { PHONE_EDIT_CSS, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
+import { PHONE_BACK_SCRIPT, PHONE_EDIT_CSS, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
 import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 
 /** HTML-escape. Every injected value goes through it — names, brands, descriptions, ids. */
@@ -714,6 +714,7 @@ ${opts.canEdit ? PHONE_EDIT_MARKUP : ""}
   if (form) form.addEventListener("submit", function (e) { e.preventDefault(); });
 })();
 </script>
+${opts.productRequestKey ? `<script>${PHONE_BACK_SCRIPT}</script>` : ""}
 ${opts.canEdit ? `<script>${PHONE_EDIT_SCRIPT}</script>` : ""}
 </html>
 `;

@@ -957,6 +957,9 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
     logout: wrap("logout", (p) => {
       noPayload(p);
       service.logout();
+      // Owner decision 2026-12-23: signing out closes the phone session (add and edit), so signing in again
+      // never revives an old code. `cancel` revokes authority at once; the socket closes behind it.
+      void options.phoneSessions?.cancel().catch((error: unknown) => log.error("phone-session-logout-close-failed", { error }));
       return null;
     }),
     currentCashier: wrap("currentCashier", (p) => {

@@ -415,6 +415,8 @@ const PHONE_PROVENANCE: ProductWriteProvenance = Object.freeze({ origin: "phone_
 export interface PhoneEditBatchSpec {
   readonly kind: "EDIT_BATCH";
   readonly operatorId: string;
+  /** The sign-in this authority was given to; it dies with it. */
+  readonly signInEpoch: number;
 }
 
 /**
@@ -685,14 +687,19 @@ export class PosService {
     if (this.deps.operators) {
       const outcome = this.deps.operators.authenticate(cashierId, pin);
       if (outcome.kind === "setup") return outcome;
+      this.signInEpoch += 1;
       this.cashier = { id: outcome.session.id, name: outcome.session.name };
       this.role = outcome.session.role;
       return { kind: "session", session: outcome.session };
     }
+    this.signInEpoch += 1;
     this.cashier = { id: account.id, name: account.name };
     this.role = null;
     return { kind: "session", session: { id: account.id, name: account.name, role: "cashier" } };
   }
+
+  /** Counts sign-ins and logouts in this process. */
+  private signInEpoch = 0;
 
   /**
    * O-1 Phase 1: enrolls a NEW shop's first owner (OperatorService.enrollOwner decides eligibility inside its
@@ -702,6 +709,7 @@ export class PosService {
     if (this.deps.seedActor) throw new DomainError("NOT_AVAILABLE", "Seed instance cannot sign in");
     if (!this.deps.operators) throw new DomainError("NOT_AVAILABLE", "Operator accounts are not available");
     const session = this.deps.operators.enrollOwner(name, pin);
+    this.signInEpoch += 1;
     this.cashier = { id: session.id, name: session.name };
     this.role = session.role;
     return this.cashier;
@@ -712,12 +720,14 @@ export class PosService {
     if (this.deps.seedActor) throw new DomainError("NOT_AVAILABLE", "Seed instance cannot sign in");
     if (!this.deps.operators) throw new DomainError("NOT_AVAILABLE", "Operator accounts are not available");
     const session = this.deps.operators.completeSetup(ticket, name, pin);
+    this.signInEpoch += 1;
     this.cashier = { id: session.id, name: session.name };
     this.role = session.role;
     return this.cashier;
   }
 
   logout(): void {
+    this.signInEpoch += 1;
     this.cashier = null;
     this.role = null;
     this.deps.operators?.clearSetup();
@@ -1711,11 +1721,12 @@ export class PosService {
   authorizePhoneEditBatch(): PhoneEditBatchSpec {
     const owner = this.requireOwner();
     this.requireStore();
-    return { kind: "EDIT_BATCH", operatorId: owner.id };
+    return { kind: "EDIT_BATCH", operatorId: owner.id, signInEpoch: this.signInEpoch };
   }
 
   private requirePhoneEditOwner(spec: PhoneEditBatchSpec): void {
-    if (this.requireOwner().id !== spec.operatorId) {
+    // The epoch moves on every sign-in and logout, so the SAME owner signing in again does not revive it.
+    if (this.requireOwner().id !== spec.operatorId || spec.signInEpoch !== this.signInEpoch) {
       throw new DomainError("NOT_AUTHORIZED", "This phone session was opened by a different operator; ask for a new code");
     }
   }

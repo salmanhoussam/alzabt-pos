@@ -593,7 +593,10 @@ export class PhoneSessionBridge {
       try {
         return { ok: true, data: fn() };
       } catch (err) {
-        if (err instanceof DomainError) return { ok: false, code: err.code, message: "تعذّر التحميل. تأكد من الصندوق." };
+        if (err instanceof DomainError) {
+          const message = err.code === "NOT_AUTHORIZED" ? "انتهت صلاحية التعديل. اطلب رمزاً جديداً من الكمبيوتر." : "تعذّر التحميل. تأكد من الصندوق.";
+          return { ok: false, code: err.code, message };
+        }
         this.deps.logger?.error("phone-edit-read-fault", { error: err });
         return { ok: false, code: "INTERNAL", message: "تعذّر التحميل." };
       }

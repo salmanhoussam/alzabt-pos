@@ -24,6 +24,7 @@
  * holding a keep-alive socket cannot keep the surface alive after the session is gone.
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
+import { parsePhoneEditRequest } from "../domain/phoneEditRequest";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { PhoneProductSequence } from "../domain/phoneProductSequence";
@@ -532,20 +533,21 @@ export async function startPhoneSessionServer(
         json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
         return;
       }
-      let input: Record<string, unknown>;
-      try {
-        input = Object(JSON.parse(body.toString("utf8"))) as Record<string, unknown>;
-      } catch {
+      // A request our page cannot produce spends the malformed budget. A well-formed one that finds
+      // nothing (empty search, missing product) does not.
+      const input = parsePhoneEditRequest(what, body);
+      if (input === null) {
         spendMalformed(res, "edit-body");
         return;
       }
-      const text = (v: unknown): string => (typeof v === "string" ? v.slice(0, 200) : "");
-      const outcome =
-        what === "list"
-          ? reads.list({ filter: text(input["filter"]), search: text(input["search"]), page: Number(input["page"]) || 0 })
-          : reads[what](text(input["id"]));
-      if (outcome.ok) json(res, 200, { ok: true, ...outcome.data });
-      else json(res, 422, { ok: false, code: outcome.code, message: outcome.message });
+      try {
+        const outcome = "id" in input ? reads[what === "photo" ? "photo" : "item"](input.id) : reads.list(input);
+        if (outcome.ok) json(res, 200, { ok: true, ...outcome.data });
+        else json(res, 422, { ok: false, code: outcome.code, message: outcome.message });
+      } catch (err) {
+        log?.error("phone-edit-read-fault", { error: err });
+        json(res, 500, { ok: false, code: "INTERNAL", message: "تعذّر التحميل." });
+      }
     });
   }
 

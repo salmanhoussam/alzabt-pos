@@ -31,7 +31,7 @@ export const PHONE_EDIT_MARKUP = `
 
   <section id="editList" class="edit-view" hidden>
     <button type="button" class="secondary" data-back data-testid="phone-edit-back-add">→ رجوع للإضافة</button>
-    <input id="editSearch" type="text" placeholder="ابحث بالاسم أو الرمز أو الباركود" data-testid="phone-edit-search">
+    <input id="editSearch" type="text" maxlength="200" placeholder="ابحث بالاسم أو الرمز أو الباركود" data-testid="phone-edit-search">
     <div id="editChips" class="chips"></div>
     <p id="editStatus" class="note" role="status" data-testid="phone-edit-status"></p>
     <div id="editRows" data-testid="phone-edit-rows"></div>
@@ -50,13 +50,43 @@ export const PHONE_EDIT_MARKUP = `
   </section>
 `;
 
+/** Back handling for every multi-product phone page, with or without the edit screens. */
+export const PHONE_BACK_SCRIPT = `
+(function () {
+  "use strict";
+  var armed = false;
+  function arm() {
+    if (armed) return;
+    armed = true;
+    if (!history.state) history.pushState({ v: "add" }, "");
+  }
+  function view(v) { if (window.phoneView) window.phoneView(v); }
+  history.replaceState(null, "");
+  ["click", "keydown", "touchend"].forEach(function (name) { document.addEventListener(name, arm, true); });
+  window.addEventListener("popstate", function (e) {
+    var v = e.state && e.state.v;
+    if (!v) {
+      history.pushState({ v: "add" }, "");
+      armed = false;
+      view("add");
+      var status = document.getElementById("multi-status");
+      status.textContent = "أنت على الصفحة الأولى. للخروج اضغط «إنهاء الجلسة» في الأسفل.";
+      status.scrollIntoView({ block: "center" });
+      return;
+    }
+    if (v === "item") { history.back(); return; }
+    view(v);
+  });
+})();
+`;
+
 export const PHONE_EDIT_SCRIPT = `
 (function () {
   "use strict";
   var FILTERS = [["all","الكل"],["priceReview","سعر للمراجعة"],["noPhoto","بلا صورة"],["noBrand","بلا ماركة"],["noCategory","بلا تصنيف"]];
   var $ = function (id) { return document.getElementById(id); };
   var query = { filter: "all", search: "", page: 0 };
-  var listRun = 0, itemRun = 0, armed = false, timer = null;
+  var listRun = 0, itemRun = 0, timer = null;
 
   function show(view) {
     document.body.classList.toggle("editing", view !== "add");
@@ -64,20 +94,11 @@ export const PHONE_EDIT_SCRIPT = `
     $("editItem").hidden = view !== "item";
   }
 
-  function arm() {
-    if (armed) return;
-    armed = true;
-    if (!history.state) history.pushState({ v: "add" }, "");
-  }
-  history.replaceState(null, "");
-  ["click", "keydown", "touchend"].forEach(function (name) { document.addEventListener(name, arm, true); });
-  window.addEventListener("popstate", function (e) {
-    var v = e.state && e.state.v;
-    if (!v) { history.pushState({ v: "add" }, ""); armed = false; show("add"); return; }
-    if (v === "item") { history.back(); return; }
+  // Called by the Back handling below.
+  window.phoneView = function (v) {
     show(v);
     if (v === "list") load();
-  });
+  };
 
   function ask(what, payload, done) {
     var xhr = new XMLHttpRequest();
