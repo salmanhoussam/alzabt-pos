@@ -132,6 +132,10 @@ export const COUNTED_TABLES = [
   // Migration 23 (phone multi-product): without these receipts, a restored database could forget
   // a phone-product request that had committed before its response was lost.
   "phone_product_requests",
+  // Migration 24: a restore that lost these would silently drop the owner's pending edits and their receipts.
+  "phone_edit_drafts",
+  "phone_edit_requests",
+  "phone_edit_applies",
   "schema_migrations",
 ] as const;
 const DAILY_RE = /^daily-(\d{4}-\d{2}-\d{2})\.sqlite$/;

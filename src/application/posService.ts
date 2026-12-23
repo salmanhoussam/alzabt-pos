@@ -1,3 +1,5 @@
+import type { PhoneEditRepository, PhoneEditDraftPhoto } from "../persistence/phoneEditRepository";
+import { diffPhoneEdit, productDraftFor, PHONE_EDIT_MAX_DRAFTS, PHONE_EDIT_MAX_PHOTO_BYTES, PHONE_EDIT_MAX_REQUESTS, PHONE_EDIT_TEXT_FIELDS, type PhoneEditChanges, type PhoneEditValues } from "../domain/phoneEditDraft";
 import { normalizeBarcode } from "../domain/barcode";
 import {
   isPhoneEditFilter,
@@ -195,6 +197,7 @@ export interface PosServiceDeps {
   readonly catalogStore?: CatalogRepository;
   /** Durable request receipts for multi-product phone saves; absent means the new path is unavailable. */
   readonly phoneProductRequests?: PhoneProductRequestRepository;
+  readonly phoneEdits?: PhoneEditRepository;
   /**
    * Migration 9's categories. OPTIONAL, like `catalogStore` above and for the same reason: a
    * terminal or a test that never touches a category needs no category table wired, and every
@@ -429,6 +432,85 @@ export interface PhoneEditItem extends PhoneEditCandidate {
   readonly descriptionAr: string | null;
   readonly descriptionEn: string | null;
   readonly isOnlineVisible: boolean;
+}
+
+export interface PhoneEditOpen {
+  readonly item: PhoneEditItem;
+  readonly revision: number;
+  readonly values: PhoneEditValues;
+  readonly draft: {
+    readonly id: string;
+    readonly seq: number;
+    /** The till changed the product after this draft: it will not apply, and the form ignores it. */
+    readonly stale: boolean;
+    readonly hasPhoto: boolean;
+    readonly changes: PhoneEditChanges;
+  } | null;
+  readonly categories: ReadonlyArray<{ readonly id: string; readonly nameAr: string }>;
+  readonly brands: ReadonlyArray<string>;
+  readonly units: ReadonlyArray<string>;
+}
+
+export interface PhoneEditSave {
+  readonly id: string;
+  readonly requestKey: string;
+  readonly draftId: string | null;
+  readonly draftSeq: number;
+  readonly revision: number;
+  readonly values: PhoneEditValues;
+  readonly newCategory: string;
+  readonly confirmPrice: boolean;
+  readonly usePhoto: boolean;
+}
+
+export interface PhoneEditSaved {
+  readonly pending: boolean;
+  readonly pendingCount: number;
+  readonly replayed: boolean;
+}
+
+export type PhoneEditOutcome = "apply" | "gone" | "changed" | "duplicateBarcode" | "duplicateSku" | "category" | "invalid";
+
+export interface PhoneEditFieldChange {
+  readonly field: keyof PhoneEditValues;
+  readonly before: string;
+  readonly after: string;
+}
+
+export interface PhoneEditPreviewItem {
+  readonly productId: string;
+  readonly nameAr: string;
+  readonly outcome: PhoneEditOutcome;
+  readonly changes: ReadonlyArray<PhoneEditFieldChange>;
+  readonly confirmPrice: boolean;
+  readonly hasNewPhoto: boolean;
+}
+
+export interface PhoneEditPreview {
+  readonly digest: string;
+  readonly items: ReadonlyArray<PhoneEditPreviewItem>;
+}
+
+export interface PhoneEditApplied {
+  readonly applied: number;
+  readonly setAside: number;
+}
+
+function phoneEditValuesOf(row: AdminProductRow): PhoneEditValues {
+  const dto = toAdminProductDto(row);
+  return {
+    nameAr: dto.nameAr,
+    nameEn: dto.nameEn ?? "",
+    price: dto.priceDecimal,
+    brand: dto.brand ?? "",
+    categoryId: dto.categoryId ?? "",
+    barcode: dto.barcode ?? "",
+    sku: dto.sku ?? "",
+    baseUnit: dto.baseUnit,
+    descriptionAr: dto.descriptionAr ?? "",
+    descriptionEn: dto.descriptionEn ?? "",
+    isOnlineVisible: dto.isOnlineVisible,
+  };
 }
 
 function phoneEditItemOf(row: AdminProductRow, hasPhoto: boolean): PhoneEditItem {
@@ -1126,7 +1208,11 @@ export class PosService {
    * to `fallbackCatalog` exactly as a fresh install does — EMPTY in merchant mode, the marked sample
    * only under the demo switch (DEMO-FALLBACK) — rather than holding a stale list.
    */
+  /** Set while a bulk apply runs its effects, so the till's catalogue is rebuilt once, not per product. */
+  private holdCatalogRefresh = false;
+
   private refreshCatalogFromStore(store: CatalogRepository, requireLocal = false): void {
+    if (this.holdCatalogRefresh) return;
     // Set before reading: any exception leaves the gate closed until a complete reload succeeds.
     const recovering = this.catalogInvalid;
     this.catalogInvalid = true;
@@ -1735,7 +1821,7 @@ export class PosService {
   phoneEditQueue(
     spec: PhoneEditBatchSpec,
     query: { readonly filter: PhoneEditFilter; readonly search: string; readonly page: number },
-  ): PhoneEditPage<PhoneEditItem> {
+  ): PhoneEditPage<PhoneEditItem & { readonly pending: boolean }> & { readonly pendingCount: number } {
     this.requirePhoneEditOwner(spec);
     if (!isPhoneEditFilter(query.filter)) throw new DomainError("INVALID_INPUT", "Unknown list filter");
     const photos = this.requireImages().primaryMetaByProduct();
@@ -1743,7 +1829,9 @@ export class PosService {
       .listAll()
       .filter((row) => row.is_active === 1n)
       .map((row) => phoneEditItemOf(row, photos.has(row.id)));
-    return phoneEditPage(items, query);
+    const pending = new Set(this.requirePhoneEdits().list().map((d) => d.productId));
+    const page = phoneEditPage(items, query);
+    return { ...page, rows: page.rows.map((r) => ({ ...r, pending: pending.has(r.id) })), pendingCount: pending.size };
   }
 
   phoneEditItem(spec: PhoneEditBatchSpec, productId: string): PhoneEditItem {
@@ -1769,6 +1857,311 @@ export class PosService {
     const row = this.requireStore().findByBarcode(wanted.value);
     if (!row || row.is_active !== 1n) return null;
     return phoneEditItemOf(row, this.requireImages().primaryMetaByProduct().has(row.id));
+  }
+
+  /* ── Phone EDIT session, slices E2/E3: drafts, review, apply ──────────────────────────────────
+   *
+   * 🔴 A SAVE FROM THE PHONE WRITES NO PRODUCT. It writes a draft that nothing sells from. Only the owner,
+   * at the desktop, turns drafts into product writes, through the same write paths the desktop uses. */
+
+  private requirePhoneEdits(): PhoneEditRepository {
+    if (!this.deps.phoneEdits) throw new DomainError("NOT_AVAILABLE", "Phone edits are not available on this terminal");
+    return this.deps.phoneEdits;
+  }
+
+  private phoneEditRow(productId: string): AdminProductRow {
+    const row = this.requireStore().findById(productId);
+    if (!row || row.is_active !== 1n) throw new DomainError("PRODUCT_NOT_FOUND", "That product no longer exists");
+    return row;
+  }
+
+  /** One product as the edit form opens it: current values, any pending draft, and the choices. */
+  phoneEditOpen(spec: PhoneEditBatchSpec, productId: string): PhoneEditOpen {
+    const item = this.phoneEditItem(spec, productId);
+    const edits = this.requirePhoneEdits();
+    const revision = edits.revisionOf(productId)!;
+    const draft = edits.find(productId);
+    const stale = draft !== null && draft.baseRevision !== revision;
+    return {
+      item,
+      revision,
+      values: phoneEditValuesOf(this.phoneEditRow(productId)),
+      draft: draft === null ? null : {
+        id: draft.draftId,
+        seq: draft.draftSeq,
+        stale,
+        hasPhoto: !stale && draft.hasPhoto,
+        changes: stale ? {} : (JSON.parse(draft.changesJson) as PhoneEditChanges),
+      },
+      categories: this.requireCategories()
+        .listAll()
+        .filter((c) => c.is_active === 1 || c.id === item.categoryId)
+        .map((c) => ({ id: c.id, nameAr: c.name_ar })),
+      brands: this.requireStore().distinctBrands(),
+      units: [...BASE_UNITS],
+    };
+  }
+
+  savePhoneEditDraft(
+    spec: PhoneEditBatchSpec,
+    input: PhoneEditSave,
+    newPhoto: StagedPhonePhoto | null,
+    /** Runs first inside the write transaction; throws when the phone session lost its authority. */
+    beforeWrite: () => void,
+  ): PhoneEditSaved {
+    this.requirePhoneEditOwner(spec);
+    const edits = this.requirePhoneEdits();
+    const { transact } = this.requireAuditedStack();
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(input))
+      .update(newPhoto === null ? "" : createHash("sha256").update(newPhoto.bytes).digest("hex"))
+      .digest("hex");
+
+    return transact((): PhoneEditSaved => {
+      beforeWrite();
+      const seen = edits.findRequest(input.requestKey);
+      if (seen) {
+        if (seen.fingerprint !== fingerprint) {
+          throw new DomainError("IDEMPOTENCY_CONFLICT", "This phone request was already used with different data");
+        }
+        const kept = edits.find(seen.productId);
+        return { pending: kept !== null, pendingCount: edits.usage().drafts, replayed: true };
+      }
+      const row = this.phoneEditRow(input.id);
+      const revision = edits.revisionOf(row.id)!;
+      if (revision !== input.revision) {
+        throw new DomainError("PRODUCT_CHANGED", "This product changed on the till; open it again");
+      }
+      const draft = edits.find(row.id);
+      if ((draft?.draftId ?? null) !== input.draftId || (draft?.draftSeq ?? 0) !== input.draftSeq) {
+        throw new DomainError("PRODUCT_CHANGED", "This pending edit changed; open the product again");
+      }
+      const stale = draft !== null && draft.baseRevision !== revision;
+
+      const current = phoneEditValuesOf(row);
+      const changes: { -readonly [K in keyof PhoneEditChanges]: PhoneEditChanges[K] } = {
+        ...diffPhoneEdit(current, input.values, row.currency),
+      };
+      const newCategory = input.newCategory.replace(/\s+/g, " ").trim();
+      if (newCategory !== "") {
+        const name = categoryNameAr(newCategory);
+        const existing = this.requireCategories().findByNameAr(name);
+        if (existing && existing.is_active !== 1) {
+          throw new DomainError("CATEGORY_INACTIVE", `'${existing.name_ar}' is no longer offered`);
+        }
+        delete changes.categoryId;
+        if (!existing) changes.newCategory = name;
+        else if (existing.id !== current.categoryId) changes.categoryId = existing.id;
+      } else if (changes.categoryId !== undefined && changes.categoryId !== "") {
+        this.assertCategoryUsable(changes.categoryId, row.category_id);
+      }
+      if (input.confirmPrice && row.price_needs_review === 1n) changes.confirmPrice = true;
+      // Told now, while the product is in the merchant's hand; checked again at apply.
+      this.assertBarcodeFree(this.requireStore(), changes.barcode ? changes.barcode : null, row.id);
+      if (changes.sku) {
+        const holder = this.requireStore().findBySku(changes.sku);
+        if (holder && holder.id !== row.id) throw new DomainError("DUPLICATE_SKU", `Another product already uses the SKU '${changes.sku}'`);
+      }
+
+      const photo: PhoneEditDraftPhoto | null = newPhoto ?? (draft && !stale ? edits.photo(row.id) : null);
+      const createdAt = this.now().toISOString();
+      beforeWrite();
+      if (Object.keys(changes).length === 0 && photo === null) {
+        edits.delete(row.id); // everything was put back as it is on the till
+      } else {
+        const usage = edits.usage();
+        if (draft === null && usage.drafts >= PHONE_EDIT_MAX_DRAFTS) {
+          throw new DomainError("LIMIT", "Too many pending edits; apply them on the till first");
+        }
+        if (newPhoto && usage.photoBytes + newPhoto.bytes.length > PHONE_EDIT_MAX_PHOTO_BYTES) {
+          throw new DomainError("LIMIT", "Too many pending photos; apply the edits on the till first");
+        }
+        if (usage.requests >= PHONE_EDIT_MAX_REQUESTS) throw new DomainError("LIMIT", "The phone edit log is full");
+        edits.put({
+          productId: row.id,
+          draftId: draft?.draftId ?? this.newId(),
+          draftSeq: (draft?.draftSeq ?? 0) + 1,
+          baseRevision: revision,
+          changesJson: JSON.stringify(changes),
+          operatorId: spec.operatorId,
+          createdAt: draft?.createdAt ?? createdAt,
+          updatedAt: createdAt,
+        }, photo);
+      }
+      edits.insertRequest(input.requestKey, fingerprint, row.id, createdAt);
+      return { pending: edits.find(row.id) !== null, pendingCount: edits.usage().drafts, replayed: false };
+    });
+  }
+
+  /** What an apply would do right now. Owner only; reads in one transaction so it is one picture. */
+  previewPhoneEdits(): PhoneEditPreview {
+    this.requireOwner();
+    const { transact } = this.requireAuditedStack();
+    return transact(() => this.phoneEditPlan().preview);
+  }
+
+  /** The pending photo of one draft, or null. */
+  phoneEditDraftPhoto(productId: string): { readonly mime: string; readonly bytes: Buffer } | null {
+    this.requireOwner();
+    const photo = this.requirePhoneEdits().photo(productId);
+    return photo ? { mime: photo.mime, bytes: photo.bytes } : null;
+  }
+
+  discardPhoneEdit(productId: string): void {
+    this.requireOwner();
+    this.requirePhoneEdits().delete(productId);
+  }
+
+  private phoneEditPlan(): {
+    readonly preview: PhoneEditPreview;
+    readonly apply: ReadonlyArray<{ readonly productId: string; readonly changes: PhoneEditChanges }>;
+  } {
+    const edits = this.requirePhoneEdits();
+    const store = this.requireStore();
+    const categories = this.requireCategories().listAll();
+    const categoryName = (id: string): string => categories.find((c) => c.id === id)?.name_ar ?? "";
+    const drafts = edits.list().map((draft) => ({ draft, changes: JSON.parse(draft.changesJson) as PhoneEditChanges }));
+    // Two drafts wanting the same code: BOTH wait, so the order never picks a winner.
+    const wanted = (field: "sku" | "barcode"): Map<string, number> => {
+      const seen = new Map<string, number>();
+      for (const { changes } of drafts) {
+        const value = changes[field];
+        if (value) seen.set(value, (seen.get(value) ?? 0) + 1);
+      }
+      return seen;
+    };
+    const skus = wanted("sku");
+    const barcodes = wanted("barcode");
+
+    const items: PhoneEditPreviewItem[] = [];
+    const apply: Array<{ productId: string; changes: PhoneEditChanges }> = [];
+    const identity: unknown[] = [];
+    for (const { draft, changes } of drafts) {
+      const row = store.findById(draft.productId);
+      const revision = edits.revisionOf(draft.productId);
+      const current = row ? phoneEditValuesOf(row) : null;
+      const taken = (field: "sku" | "barcode", counts: Map<string, number>): boolean => {
+        const value = changes[field];
+        if (!value) return false;
+        const holder = field === "sku" ? store.findBySku(value) : store.findByBarcode(value);
+        return (counts.get(value) ?? 0) > 1 || (holder !== null && holder.id !== draft.productId);
+      };
+      let outcome: PhoneEditOutcome = "apply";
+      if (!row || !current || row.is_active !== 1n) outcome = "gone";
+      else if (revision !== draft.baseRevision) outcome = "changed";
+      else if (taken("barcode", barcodes)) outcome = "duplicateBarcode";
+      else if (taken("sku", skus)) outcome = "duplicateSku";
+      else if (changes.categoryId && !categories.some((c) => c.id === changes.categoryId && c.is_active === 1)) outcome = "category";
+      else if (changes.newCategory && categories.some((c) => c.name_ar.trim().toLowerCase() === changes.newCategory!.toLowerCase() && c.is_active !== 1)) outcome = "category";
+      else {
+        try {
+          validateProductDraft(productDraftFor(current, changes, null), row.currency);
+        } catch (err) {
+          if (!(err instanceof DomainError)) throw err;
+          outcome = "invalid";
+        }
+      }
+      const fields: PhoneEditFieldChange[] = [];
+      for (const field of PHONE_EDIT_TEXT_FIELDS) {
+        const after = changes[field];
+        if (after === undefined) continue;
+        const before = current?.[field] ?? "";
+        fields.push(field === "categoryId"
+          ? { field, before: categoryName(before), after: categoryName(after) }
+          : { field, before, after });
+      }
+      if (changes.newCategory) fields.push({ field: "categoryId", before: categoryName(current?.categoryId ?? ""), after: changes.newCategory });
+      if (changes.isOnlineVisible !== undefined) {
+        fields.push({ field: "isOnlineVisible", before: current?.isOnlineVisible ? "1" : "0", after: changes.isOnlineVisible ? "1" : "0" });
+      }
+      items.push({
+        productId: draft.productId,
+        nameAr: row?.name_ar ?? "",
+        outcome,
+        changes: fields,
+        confirmPrice: changes.confirmPrice === true,
+        hasNewPhoto: draft.hasPhoto,
+      });
+      identity.push([draft.productId, draft.draftId, draft.draftSeq, revision, outcome, fields]);
+      if (outcome === "apply") apply.push({ productId: draft.productId, changes });
+    }
+    const digest = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+    return { preview: { digest, items }, apply };
+  }
+
+  /**
+   * Applies every draft that can be applied, in ONE transaction, and leaves the rest pending.
+   *
+   * 🔴 BOUND TO THE PREVIEW THE OWNER SAW: any difference stops it with nothing written. An unexpected
+   * error on any product rolls the whole batch back. The same `applyId` answers with the recorded result.
+   */
+  applyPhoneEdits(applyId: string, digest: string, beforeWrite: () => void = () => undefined): PhoneEditApplied {
+    const owner = this.requireOwner();
+    const edits = this.requirePhoneEdits();
+    const { transact } = this.requireAuditedStack();
+    if (typeof applyId !== "string" || applyId.length < 8 || applyId.length > 100) {
+      throw new DomainError("INVALID_INPUT", "Invalid apply identity");
+    }
+    const recorded = edits.findApply(applyId);
+    if (recorded) return recorded;
+    if (this.phoneWrite) throw new Error("A phone save is already in progress on this service");
+
+    const scope = { guard: beforeWrite, effects: [] as Array<() => void> };
+    this.phoneWrite = scope;
+    let result: PhoneEditApplied;
+    try {
+      result = transact((): PhoneEditApplied => {
+        beforeWrite();
+        const plan = this.phoneEditPlan();
+        if (plan.preview.digest !== digest) {
+          throw new DomainError("PREVIEW_STALE", "Something changed since the review; review again");
+        }
+        for (const { productId, changes } of plan.apply) {
+          const row = this.phoneEditRow(productId);
+          let newCategoryId: string | null = null;
+          if (changes.newCategory) {
+            const existing = this.requireCategories().findByNameAr(changes.newCategory);
+            newCategoryId = (existing ?? this.createCategoryAs(owner, changes.newCategory, null)).id;
+          }
+          const photo = edits.photo(productId);
+          this.updateProductAs(owner, productId, productDraftFor(phoneEditValuesOf(row), changes, newCategoryId), true, {
+            ...PHONE_PROVENANCE,
+            ...(changes.confirmPrice ? { priceNeedsReview: false } : {}),
+          });
+          if (photo) this.setProductPrimaryImage({ productId, ...photo, origin: "phone" });
+          this.guardMutation();
+          edits.delete(productId);
+        }
+        const applied = plan.apply.length;
+        const setAside = plan.preview.items.length - applied;
+        edits.insertApply(applyId, applied, setAside, owner.id, this.now().toISOString());
+        return { applied, setAside };
+      });
+    } finally {
+      this.phoneWrite = null;
+    }
+
+    // Committed. The catalogue is rebuilt once; a failure here is "saved, but the screen may be stale".
+    let failure: unknown;
+    this.holdCatalogRefresh = true;
+    try {
+      for (const effect of scope.effects) {
+        try {
+          effect();
+        } catch (err) {
+          failure ??= err;
+        }
+      }
+    } finally {
+      this.holdCatalogRefresh = false;
+    }
+    try {
+      this.refreshCatalogFromStore(this.requireStore());
+    } catch (err) {
+      failure ??= err;
+    }
+    if (failure !== undefined) throw new PhoneSaveCommittedEffectsFailed(failure);
+    return result;
   }
 
   /**
@@ -2133,7 +2526,7 @@ export class PosService {
       );
       return created;
     });
-    this.mirror(written);
+    this.afterCommit(() => this.mirror(written));
     return row;
   }
 

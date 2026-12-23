@@ -24,7 +24,7 @@
  * holding a keep-alive socket cannot keep the surface alive after the session is gone.
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
-import { parsePhoneEditRequest } from "../domain/phoneEditRequest";
+import { parsePhoneEditRequest, parsePhoneEditSave, type PhoneEditSaveBody } from "../domain/phoneEditRequest";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { PhoneProductSequence } from "../domain/phoneProductSequence";
@@ -79,6 +79,10 @@ export interface PhoneSessionServerDeps {
   /** Slice I1. Read a barcode out of a photograph. Stores nothing at all. */
   readonly scanBarcode?: (body: Buffer) => Promise<PhoneMediaOutcome>;
   /** Slice E1. Reads for the edit screens. Absent unless the session was opened by an owner. */
+  /** Writes a pending draft. `authorize` is asked again inside the write transaction. */
+  readonly editSave?: (input: PhoneEditSaveBody, authorize: () => boolean) => PhoneMediaOutcome;
+  /** A new photo for one product, held by the session until that product's draft is saved. */
+  readonly editPhoto?: (productId: string, body: Buffer, authorize: () => boolean) => PhoneMediaOutcome;
   readonly editRead?: {
     readonly list: (query: { filter: string; search: string; page: number }) => PhoneMediaOutcome;
     readonly item: (id: string) => PhoneMediaOutcome;
@@ -479,6 +483,15 @@ export async function startPhoneSessionServer(
         spendMalformed(res, "edit");
         return;
       }
+      if (route.what === "upload") {
+        const item = typeof req.headers["x-phone-edit-item"] === "string" ? req.headers["x-phone-edit-item"] : "";
+        handleMedia(req, res, deps.editPhoto ? (b, authorize) => deps.editPhoto!(item, b, authorize) : undefined, "edit-photo");
+        return;
+      }
+      if (route.what === "save") {
+        handleEditSave(req, res);
+        return;
+      }
       handleEditRead(req, res, route.what, deps.editRead);
       return;
     }
@@ -519,6 +532,31 @@ export async function startPhoneSessionServer(
     });
     if (method === "HEAD") res.end();
     else res.end(body);
+  }
+
+  /** A draft, never a product. The request is idempotent by its key, so the page may safely send it again. */
+  function handleEditSave(req: IncomingMessage, res: ServerResponse): void {
+    const save = deps.editSave;
+    if (!save) {
+      drain(req);
+      json(res, 503, { ok: false, code: "NOT_AVAILABLE", message: SAVE_UNAVAILABLE_AR });
+      return;
+    }
+    readCappedBody(req, res, (body) => {
+      if (!authorityHolds()) {
+        json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+        return;
+      }
+      const input = parsePhoneEditSave(body);
+      if (input === null) {
+        spendMalformed(res, "edit-save");
+        return;
+      }
+      const outcome = save(input, authorityHolds);
+      if (outcome.ok) json(res, 200, { ok: true, ...outcome.data });
+      else if (outcome.code === "SESSION_CLOSED") json(res, 404, { ok: false, code: outcome.code, message: SESSION_CLOSED_AR });
+      else json(res, outcome.code === "INTERNAL" ? 500 : 422, { ok: false, code: outcome.code, message: outcome.message });
+    });
   }
 
   /** Slice E1. A read: authority is re-checked after the body arrives, and nothing is written. */

@@ -182,7 +182,7 @@ describe("L: legacy preflight", () => {
     const v21 = openDatabase(t.dbPath, MIGRATIONS.slice(0, 21)); profile(v21);
     v21.prepare("UPDATE company_profile SET next_invoice_number = ? WHERE id = 'company'").run(RECOVERY_FLOOR);
     v21.close();
-    const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(23);
+    const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(24);
     expect(val(db, "SELECT next_invoice_number FROM company_profile")).toBe(RECOVERY_FLOOR);
     expect(codeOf(() => new CompanyProfileRepository(db).allocateInvoiceNumber(NOW))).toBe("DOCUMENT_SERIES_EXHAUSTED");
     db.close();

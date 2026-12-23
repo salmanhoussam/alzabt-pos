@@ -21,6 +21,7 @@ export const BUSINESS_TABLES = [
   "collection_attempts", "collection_documents", "company_profile", "customer_advances",
   "external_references", "invoice_line_batches", "invoice_lines", "invoice_reconciliation", "invoices",
   "obligations", "parties", "party_contact_history",
+  "phone_edit_applies", "phone_edit_drafts", "phone_edit_requests", // migration 24: pending phone edits and their receipts
   "phone_product_requests", // migration 23: one receipt per phone-created product; any row is shop history
   "receipt_attempt_lines", "receipt_attempts", "receipts",
   "sale_lines", "sale_tenders", "sales", "settlements", "voids",

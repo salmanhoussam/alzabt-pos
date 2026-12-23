@@ -18,7 +18,7 @@ const NOW = new Date('2026-12-15T10:00:00Z');
 const OLD = MIGRATIONS.slice(0, 2);
 const ledgerFs = { exists: existsSync, writeAtomic: (p: string, c: string) => writeFileSync(p, c) };
 function withFixture(check: (dir: string, source: string) => void): void {
-  expect(MIGRATIONS.length).toBe(23);
+  expect(MIGRATIONS.length).toBe(24);
   const dir = mkdtempSync(join(tmpdir(), 'alzabt-w4-recovery-'));
   const sourceDir = join(dir, 'source');
   const source = join(sourceDir, 'ledger.sqlite');
@@ -30,7 +30,7 @@ function withFixture(check: (dir: string, source: string) => void): void {
     check(dir, source);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-function assertFacts(db: Db, version: 2 | 23): void {
+function assertFacts(db: Db, version: 2 | 24): void {
   expect(schemaVersion(db)).toBe(version);
   verifyAppliedMigrations(db, version === 2 ? OLD : MIGRATIONS);
   expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
@@ -49,19 +49,19 @@ function assertFacts(db: Db, version: 2 | 23): void {
     { id: 'legacy-sale-1-l2', sale_id: 'legacy-sale-1', milli: 1000n, line_total_minor: 500n },
     { id: 'legacy-sale-2-l1', sale_id: 'legacy-sale-2', milli: 7000n, line_total_minor: 2800n },
   ]);
-  if (version === 23) expect(new OperatorRepository(db).terminalClaim()).toBeNull();
+  if (version === 24) expect(new OperatorRepository(db).terminalClaim()).toBeNull();
 }
 function upgrade(file: string, backupDir: string) {
   return openDatabase(file, MIGRATIONS, { fileMustExist: true,
     beforeMigrations: (db, pending) => {
-      expect(pending).toEqual({ fromVersion: 2, toVersion: 23 });
+      expect(pending).toEqual({ fromVersion: 2, toVersion: 24 });
       createPreMigrationBackup(db, backupDir, pending, NOW);
     },
   });
 }
 function oldSnapshot(dir: string) {
   const names = readdirSync(dir);
-  expect(names).toEqual(['pre-migration-v2-to-v23-20261215T100000Z.sqlite']);
+  expect(names).toEqual(['pre-migration-v2-to-v24-20261215T100000Z.sqlite']);
   return join(dir, names[0]!);
 }
 
@@ -70,7 +70,7 @@ describe('W4-C synthetic legacy recovery', () => {
     withFixture((dir, source) => {
       const backups = join(dir, 'backups');
       const upgraded = upgrade(source, backups);
-      try { assertFacts(upgraded, 23); } finally { upgraded.close(); }
+      try { assertFacts(upgraded, 24); } finally { upgraded.close(); }
       const snapshot = oldSnapshot(backups);
       const original = readFileSync(snapshot);
       const restored = join(dir, 'restored.sqlite');
@@ -78,7 +78,7 @@ describe('W4-C synthetic legacy recovery', () => {
       const old = openDatabase(restored, OLD, { fileMustExist: true });
       try { assertFacts(old, 2); } finally { old.close(); }
       const again = upgrade(restored, join(dir, 'restored-backups'));
-      try { assertFacts(again, 23); } finally { again.close(); }
+      try { assertFacts(again, 24); } finally { again.close(); }
       expect(readFileSync(snapshot)).toEqual(original);
     });
   });
@@ -100,7 +100,7 @@ describe('W4-C synthetic legacy recovery', () => {
       expect(plan.existing).toBe(true);
       const backups = join(profile, 'backups');
       const live = upgrade(plan.ledgerPath, backups);
-      try { assertFacts(live, 23); recordLedger(plan, ledgerFs, { appVersion: 'test', now: NOW }); }
+      try { assertFacts(live, 24); recordLedger(plan, ledgerFs, { appVersion: 'test', now: NOW }); }
       finally { live.close(); }
       expect(existsSync(join(profile, 'ledger.json'))).toBe(true);
       const copy = join(dir, 'inspect-copy.sqlite');
@@ -110,7 +110,7 @@ describe('W4-C synthetic legacy recovery', () => {
       expect(runPendingRestore({ userDataDir: profile, now: NOW, log: nullLogger }).kind).toBe('none');
       const reopened = openDatabase(plan.ledgerPath, MIGRATIONS, { fileMustExist: true,
         beforeMigrations: () => { throw new Error('Unexpected second migration'); } });
-      try { assertFacts(reopened, 23); } finally { reopened.close(); }
+      try { assertFacts(reopened, 24); } finally { reopened.close(); }
     });
   });
 });

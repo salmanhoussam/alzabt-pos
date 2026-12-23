@@ -95,6 +95,7 @@ describe("schema is unchanged by this feature", () => {
       [21, "invoice_confirmed_request_identity"], // TRANSITION: the registry ended at 20 before migration 21
       [22, "document_series"], // TRANSITION: was 21 before migration 22 (document_series, OWN-2)
       [23, "phone_product_requests"], // TRANSITION: was 22 before migration 23 (phone multi-product receipts)
+      [24, "phone_edit_drafts"],
     ]);
   });
 
@@ -127,6 +128,7 @@ describe("schema is unchanged by this feature", () => {
       "description_ar",
       "description_en",
       "is_online_visible",
+      "revision", // TRANSITION: migration 24 (phone edits notice a change made anywhere else)
     ]);
     // Named explicitly, because each one is a documented follow-up PR rather than an oversight.
     // 🔴 `category_id`, `barcode` and `description` all LEFT this list — the first two because

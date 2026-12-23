@@ -1,5 +1,6 @@
 /**
- * The edit screens of the phone page (slice E1: browse and open; nothing is written).
+ * The edit screens of the phone page. A save here writes a DRAFT on the till; no product changes until the
+ * owner applies the drafts at the desktop.
  *
  * One home page: the add form, with «تعديل صنف» under it. The screens are shown and hidden in place, never
  * reloaded, so what is typed in the add form survives a visit to the list and back.
@@ -12,26 +13,32 @@
 
 export const PHONE_EDIT_CSS = `
   .secondary { background:var(--card); color:var(--fg); border:1px solid var(--line); }
-  #editOpen { margin:1rem 0 7rem; }
   .edit-view { padding-bottom:2rem; }
   .chips { display:flex; flex-wrap:wrap; gap:.4rem; margin:.8rem 0; }
   .chips button { width:auto; margin:0; padding:.45rem .7rem; font-size:.85rem; }
   .chips button[aria-pressed=false] { background:var(--card); color:var(--fg); border:1px solid var(--line); }
   .row-item { text-align:start; margin:.4rem 0; }
   .pager { display:flex; gap:.6rem; margin-top:.8rem; }
-  #itemPhoto { width:100%; max-height:14rem; object-fit:contain; }
-  dt { color:var(--muted); font-size:.8rem; margin-top:.7rem; }
-  dd { margin:0; font-weight:600; }
-  body.editing form#f, body.editing footer, body.editing #editOpen, body.editing #multi-status { display:none; }
-  body.final #editOpen, body.final .edit-view, body.saved #editOpen, body.saved .edit-view { display:none; }
+  #itemPhoto { width:100%; max-height:14rem; object-fit:contain; margin-top:.5rem; }
+  .pending-row { border-color:var(--accent); border-width:2px; }
+  #itemSave { margin-top:1.25rem; }
+  #editItem h2 { font-size:1.1rem; margin:.9rem 0 0; }
+  body.editing form#f, body.editing footer, body.editing #multi-status { display:none; }
+  body.final .edit-view, body.saved .edit-view { display:none; }
 `;
 
-export const PHONE_EDIT_MARKUP = `
-  <button id="editOpen" type="button" class="secondary" data-testid="phone-edit-open">✏️ تعديل صنف</button>
+/** Its own box in the bottom bar, apart from the add form and from ending the session. */
+export const PHONE_EDIT_ENTRY = `<button id="editOpen" type="button" class="secondary" data-testid="phone-edit-open">✏️ تعديل الأصناف</button>`;
 
+export const PHONE_EDIT_MARKUP = `
   <section id="editList" class="edit-view" hidden>
     <button type="button" class="secondary" data-back data-testid="phone-edit-back-add">→ رجوع للإضافة</button>
+    <p id="editPending" class="note" data-testid="phone-edit-pending"></p>
     <input id="editSearch" type="text" maxlength="200" placeholder="ابحث بالاسم أو الرمز أو الباركود" data-testid="phone-edit-search">
+    <div class="media-row">
+      <label class="btn-file" for="e-find">📷 دوّر بصورة الباركود</label>
+      <input id="e-find" type="file" accept="image/*" capture="environment" hidden>
+    </div>
     <div id="editChips" class="chips"></div>
     <p id="editStatus" class="note" role="status" data-testid="phone-edit-status"></p>
     <div id="editRows" data-testid="phone-edit-rows"></div>
@@ -44,9 +51,40 @@ export const PHONE_EDIT_MARKUP = `
   <section id="editItem" class="edit-view" hidden>
     <button type="button" class="secondary" data-back data-testid="phone-edit-back-list">→ رجوع للقائمة</button>
     <h2 id="itemName" data-testid="phone-edit-name"></h2>
-    <img id="itemPhoto" alt="" hidden data-testid="phone-edit-photo">
-    <dl id="itemFields" data-testid="phone-edit-fields"></dl>
-    <p class="note">هذه الصفحة للعرض فقط حالياً. التعديل والحفظ في النسخة القادمة.</p>
+    <p id="itemNotice" class="note bad" hidden data-testid="phone-edit-notice"></p>
+    <div id="itemForm" hidden>
+      <label for="e-nameAr">الاسم بالعربية</label><input id="e-nameAr" type="text" data-testid="phone-edit-nameAr">
+      <label for="e-price">السعر</label><input id="e-price" type="text" class="ltr" inputmode="decimal" data-testid="phone-edit-price">
+      <div id="confirmWrap" class="check" hidden>
+        <input id="e-confirm" type="checkbox" data-testid="phone-edit-confirm"><label for="e-confirm" style="margin:0">السعر مؤكَّد (شيل علامة المراجعة)</label>
+      </div>
+      <label>الصورة</label>
+      <img id="itemPhoto" alt="" hidden data-testid="phone-edit-photo">
+      <div class="media-row">
+        <label class="btn-file" for="e-photoTake">📷 التقط صورة</label>
+        <input id="e-photoTake" type="file" accept="image/*" capture="environment" data-testid="phone-edit-photo-input" hidden>
+        <label class="btn-file" for="e-photoPick">🖼 اختر صورة</label>
+        <input id="e-photoPick" type="file" accept="image/*" hidden>
+      </div>
+      <p id="e-photoStatus" class="note" data-testid="phone-edit-photo-status"></p>
+      <label for="e-brand">الماركة</label><input id="e-brand" type="text" list="e-brands" data-testid="phone-edit-brand"><datalist id="e-brands"></datalist>
+      <label for="e-categoryId">التصنيف</label><select id="e-categoryId" data-testid="phone-edit-category"></select>
+      <label for="e-newCategory">أو تصنيف جديد</label><input id="e-newCategory" type="text" maxlength="100" data-testid="phone-edit-newCategory">
+      <label for="e-barcode">الباركود</label><input id="e-barcode" type="text" class="ltr" inputmode="numeric" data-testid="phone-edit-barcode">
+      <div class="media-row">
+        <label class="btn-file" for="e-scan">📷 صوّر الباركود</label>
+        <input id="e-scan" type="file" accept="image/*" capture="environment" hidden>
+      </div>
+      <label for="e-descriptionAr">الوصف بالعربية</label><textarea id="e-descriptionAr" data-testid="phone-edit-descAr"></textarea>
+      <label for="e-nameEn">الاسم بالإنجليزية</label><input id="e-nameEn" type="text" class="ltr">
+      <label for="e-baseUnit">الوحدة</label><select id="e-baseUnit"></select>
+      <label for="e-sku">رمز الصنف (SKU)</label><input id="e-sku" type="text" class="ltr">
+      <label for="e-descriptionEn">الوصف بالإنجليزية</label><textarea id="e-descriptionEn" class="ltr"></textarea>
+      <div class="check"><input id="e-isOnlineVisible" type="checkbox"><label for="e-isOnlineVisible" style="margin:0">يظهر في الكاتالوج الإلكتروني</label></div>
+      <p id="itemStatus" class="note" role="status" data-testid="phone-edit-item-status"></p>
+      <button id="itemSave" type="button" data-testid="phone-edit-save">حفظ التعديل</button>
+      <p class="note">البيع بيضل على القديم لحد ما تطبّق التعديلات من الكمبيوتر.</p>
+    </div>
   </section>
 `;
 
@@ -109,6 +147,7 @@ export const PHONE_EDIT_SCRIPT = `
       var res = null;
       try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
       if (xhr.status === 200 && res && res.ok) { done(res, null); return; }
+      if (xhr.status === 404) { window.phoneEnded(res && res.message); return; }
       done(null, (res && res.message) || "تعذّر التحميل.");
     };
     xhr.onerror = xhr.ontimeout = xhr.onabort = function () { done(null, "انقطع الاتصال بالصندوق. حاول مرة أخرى."); };
@@ -125,6 +164,7 @@ export const PHONE_EDIT_SCRIPT = `
       if (error) { $("editStatus").textContent = error; return; }
       query.page = res.page;
       $("editStatus").textContent = res.total + " صنف · صفحة " + (res.page + 1) + " من " + res.pageCount;
+      $("editPending").textContent = res.pendingCount ? "تعديلات بانتظار التطبيق على الكمبيوتر: " + res.pendingCount : "";
       $("editPrev").disabled = res.page === 0;
       $("editNext").disabled = res.page + 1 >= res.pageCount;
       $("editChips").textContent = "";
@@ -140,8 +180,8 @@ export const PHONE_EDIT_SCRIPT = `
       res.rows.forEach(function (p) {
         var b = document.createElement("button");
         b.type = "button";
-        b.className = "secondary row-item";
-        b.textContent = p.nameAr + " — " + p.priceDecimal;
+        b.className = "secondary row-item" + (p.pending ? " pending-row" : "");
+        b.textContent = p.nameAr + " — " + p.priceDecimal + (p.pending ? " · معدَّل ✓" : "");
         b.setAttribute("data-testid", "phone-edit-row");
         b.addEventListener("click", function () { open(p.id); });
         rows.appendChild(b);
@@ -149,12 +189,47 @@ export const PHONE_EDIT_SCRIPT = `
     });
   }
 
-  function field(label, value) {
-    var dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = label;
-    dd.textContent = value === null || value === "" ? "—" : value;
-    $("itemFields").appendChild(dt);
-    $("itemFields").appendChild(dd);
+  var TEXT = ["nameAr","nameEn","price","brand","categoryId","barcode","sku","baseUnit","descriptionAr","descriptionEn"];
+  var UNITS = { piece: "حبة", box: "علبة", pack: "ربطة", kg: "كيلو", meter: "متر", other: "أخرى" };
+  var item = null, newPhoto = false, busy = false;
+
+  function option(select, value, label) {
+    var o = document.createElement("option");
+    o.value = value;
+    o.textContent = label;
+    select.appendChild(o);
+  }
+
+  function note(id, text, cls) {
+    $(id).textContent = text;
+    $(id).className = "note" + (cls ? " " + cls : "");
+  }
+
+  function fill(res) {
+    var draft = res.draft && !res.draft.stale ? res.draft : null;
+    var values = {};
+    Object.keys(res.values).forEach(function (k) { values[k] = res.values[k]; });
+    var changes = draft ? draft.changes : {};
+    Object.keys(changes).forEach(function (k) { if (k in values) values[k] = changes[k]; });
+    $("e-categoryId").textContent = "";
+    option($("e-categoryId"), "", "بدون تصنيف");
+    res.categories.forEach(function (c) { option($("e-categoryId"), c.id, c.nameAr); });
+    $("e-baseUnit").textContent = "";
+    res.units.forEach(function (u) { option($("e-baseUnit"), u, UNITS[u] || u); });
+    $("e-brands").textContent = "";
+    res.brands.forEach(function (b) { option($("e-brands"), b, ""); });
+    TEXT.forEach(function (k) { $("e-" + k).value = values[k]; });
+    $("e-isOnlineVisible").checked = values.isOnlineVisible === true;
+    $("e-newCategory").value = changes.newCategory || "";
+    $("confirmWrap").hidden = !res.item.priceNeedsReview;
+    $("e-confirm").checked = changes.confirmPrice === true;
+    $("e-scan").value = $("e-photoTake").value = $("e-photoPick").value = "";
+    $("itemName").textContent = res.item.nameAr;
+    $("itemNotice").hidden = !(res.draft && res.draft.stale);
+    $("itemNotice").textContent = "تعديلك السابق ما عاد ينطبّق لأن الصنف تغيّر على الصندوق. هذه القيم الحالية.";
+    note("e-photoStatus", draft && draft.hasPhoto ? "في صورة جديدة بانتظار التطبيق." : "", "");
+    note("itemStatus", "", "");
+    $("itemForm").hidden = false;
   }
 
   function open(id) {
@@ -162,30 +237,123 @@ export const PHONE_EDIT_SCRIPT = `
     show("item");
     window.scrollTo(0, 0);
     var run = ++itemRun;
+    item = null;
+    newPhoto = false;
     $("itemName").textContent = "جاري التحميل…";
-    $("itemFields").textContent = "";
+    $("itemForm").hidden = true;
+    $("itemNotice").hidden = true;
     $("itemPhoto").hidden = true;
     $("itemPhoto").removeAttribute("src");
     ask("item", { id: id }, function (res, error) {
       if (run !== itemRun) return;
       if (error) { $("itemName").textContent = error; return; }
-      var p = res.item;
-      $("itemName").textContent = p.nameAr;
-      field("السعر", p.priceDecimal + (p.priceNeedsReview ? " (للمراجعة)" : ""));
-      field("الماركة", p.brand);
-      field("التصنيف", res.categoryName);
-      field("الباركود", p.barcode);
-      field("الوصف", p.descriptionAr);
-      field("الرمز", p.sku);
-      field("الاسم بالإنكليزية", p.nameEn);
-      if (!p.hasPhoto) return;
+      item = res;
+      fill(res);
+      if (!res.item.hasPhoto && !(res.draft && res.draft.hasPhoto)) return;
       ask("photo", { id: id }, function (photo) {
-        if (run !== itemRun || !photo || !photo.dataUrl) return;
+        if (run !== itemRun || newPhoto || !photo || !photo.dataUrl) return;
         $("itemPhoto").src = photo.dataUrl;
         $("itemPhoto").hidden = false;
       });
     });
   }
+
+  // The till normalises and reads images; the phone only sends the file the camera produced.
+  function send(path, file, headers, done) {
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", window.location.pathname + path, true);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.setRequestHeader("X-Phone-Product-Key", window.phoneProductKey());
+    Object.keys(headers).forEach(function (k) { xhr.setRequestHeader(k, headers[k]); });
+    xhr.timeout = 60000;
+    xhr.onload = function () {
+      var res = null;
+      try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+      if (xhr.status === 404) { window.phoneEnded(); return; }
+      done(xhr.status === 200 && res && res.ok ? res : null, res && res.message);
+    };
+    xhr.onerror = xhr.ontimeout = xhr.onabort = function () { done(null, "انقطع الاتصال بالصندوق. حاول مرة أخرى."); };
+    xhr.send(file);
+  }
+
+  function lock(on) {
+    busy = on;
+    $("itemSave").disabled = on;
+  }
+
+  function sendPhoto(input) {
+    var file = input.files && input.files[0];
+    if (!file || busy || !item) return;
+    var run = itemRun;
+    lock(true);
+    note("e-photoStatus", "جارٍ إرسال الصورة…", "");
+    send("/edit/upload", file, { "X-Phone-Edit-Item": item.item.id }, function (res, message) {
+      lock(false);
+      if (run !== itemRun) return;
+      if (!res) { note("e-photoStatus", message || "حاول مرة أخرى", "bad"); return; }
+      newPhoto = true;
+      note("e-photoStatus", "الصورة وصلت. اضغط «حفظ التعديل».", "ok");
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (run !== itemRun || String(reader.result).indexOf("data:image/") !== 0) return;
+        $("itemPhoto").src = reader.result;
+        $("itemPhoto").hidden = false;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function scan(input, done) {
+    var file = input.files && input.files[0];
+    if (!file || busy) return;
+    lock(true);
+    send("/barcode", file, {}, function (res, message) {
+      lock(false);
+      input.value = "";
+      done(res && res.found ? res.value : null, message);
+    });
+  }
+
+  function save() {
+    if (busy || !item) return;
+    var values = { isOnlineVisible: $("e-isOnlineVisible").checked };
+    TEXT.forEach(function (k) { values[k] = $("e-" + k).value; });
+    var run = itemRun;
+    lock(true);
+    note("itemStatus", "جارٍ الحفظ…", "");
+    // Sending the same form again after a lost answer is safe: the till keeps one receipt per request key.
+    ask("save", {
+      id: item.item.id, requestKey: item.requestKey,
+      draftId: item.draft ? item.draft.id : null, draftSeq: item.draft ? item.draft.seq : 0,
+      revision: item.revision, values: values, newCategory: $("e-newCategory").value,
+      confirmPrice: !$("confirmWrap").hidden && $("e-confirm").checked, usePhoto: newPhoto
+    }, function (res, error) {
+      lock(false);
+      if (run !== itemRun) return;
+      if (error) { note("itemStatus", error, "bad"); return; }
+      history.back();
+    });
+  }
+
+  $("itemSave").addEventListener("click", save);
+  $("e-price").addEventListener("input", function () { if (!$("confirmWrap").hidden) $("e-confirm").checked = true; });
+  ["e-photoTake", "e-photoPick"].forEach(function (id) { $(id).addEventListener("change", function () { sendPhoto($(id)); }); });
+  $("e-scan").addEventListener("change", function () {
+    scan($("e-scan"), function (value, message) {
+      if (value) $("e-barcode").value = value;
+      else note("itemStatus", message || "ما قدرنا نقرأ الباركود.", "bad");
+    });
+  });
+  $("e-find").addEventListener("change", function () {
+    scan($("e-find"), function (value, message) {
+      if (!value) { note("editStatus", message || "ما قدرنا نقرأ الباركود.", "bad"); return; }
+      $("editSearch").value = value;
+      query.search = value;
+      query.filter = "all";
+      query.page = 0;
+      load();
+    });
+  });
 
   $("editOpen").addEventListener("click", function () {
     history.pushState({ v: "list" }, "");

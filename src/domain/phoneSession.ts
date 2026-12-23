@@ -403,8 +403,8 @@ export type PhoneRoute =
   | { readonly kind: "finish"; readonly token: string }
   /** DEC-35z17. POST: the landing page's choice — locks a COMPANION session to one purpose. */
   | { readonly kind: "choose"; readonly token: string; readonly purpose: PhonePurpose }
-  /** Slice E1. POST reads for the edit screens; exist only for an owner's product session. */
-  | { readonly kind: "edit"; readonly token: string; readonly what: "list" | "item" | "photo" }
+  /** The edit screens' POSTs; exist only for an owner's product session. */
+  | { readonly kind: "edit"; readonly token: string; readonly what: "list" | "item" | "photo" | "save" | "upload" }
   | { readonly kind: "unknown" };
 
 /**
@@ -419,8 +419,8 @@ export function parseRoute(rawUrl: string): PhoneRoute {
   const path = rawUrl.split("?")[0] ?? "";
   const choose = /^\/m\/([0-9a-f]{64,})\/choose\/(product|invoice)$/.exec(path);
   if (choose) return { kind: "choose", token: choose[1]!, purpose: choose[2] === "product" ? "NEW_PRODUCT" : "INVOICE_BATCH" };
-  const edit = /^\/m\/([0-9a-f]{64,})\/edit\/(list|item|photo)$/.exec(path);
-  if (edit) return { kind: "edit", token: edit[1]!, what: edit[2] as "list" | "item" | "photo" };
+  const edit = /^\/m\/([0-9a-f]{64,})\/edit\/(list|item|photo|save|upload)$/.exec(path);
+  if (edit) return { kind: "edit", token: edit[1]!, what: edit[2] as "list" | "item" | "photo" | "save" | "upload" };
   const inv = /^\/m\/([0-9a-f]{64,})(?:\/(invoice|finish)|\/invoice\/([0-9a-f]{32})\/delete)$/.exec(path);
   if (inv) {
     const token = inv[1]!;

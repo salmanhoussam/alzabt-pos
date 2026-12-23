@@ -80,11 +80,11 @@ describe("W4-R3 v17 comparison", () => {
       } finally { middle.close(); }
       const upgraded = openDatabase(p.dbPath, MIGRATIONS, {fileMustExist:true,
         beforeMigrations:(db,pending)=>{
-          expect(pending).toEqual({fromVersion:17,toVersion:23});
+          expect(pending).toEqual({fromVersion:17,toVersion: 24});
           createPreMigrationBackup(db,join(p.dir,"backups"),pending,new Date("2026-12-15T10:00:00Z"));
         }});
       try {
-        assertDb(upgraded,23);
+        assertDb(upgraded,24);
         expect(facts(upgraded)).toEqual(before!);
         const {service, accounts, entry} = build(upgraded);
         expect(accounts.terminalClaim()).toBeNull();
@@ -114,7 +114,7 @@ describe("W4-R3 v17 comparison", () => {
       const upgraded = openDatabase(p.dbPath,MIGRATIONS,{fileMustExist:true});
       let saleId: string;
       try {
-        assertDb(upgraded,23);
+        assertDb(upgraded,24);
         const {service, accounts, entry} = build(upgraded);
         expect(accounts.terminalClaim()?.byOperatorId).toBe("cashier-01");
         expect(preLoginScreen(entry(),null)).toBe("login");
@@ -128,7 +128,7 @@ describe("W4-R3 v17 comparison", () => {
       } finally { upgraded.close(); }
       const reopened=openDatabase(p.dbPath,MIGRATIONS,{fileMustExist:true});
       try {
-        assertDb(reopened,23);
+        assertDb(reopened,24);
         const {service}=build(reopened);
         expect(service.login("cashier-01",pin)).toMatchObject({kind:"session",session:{name,role:"owner"}});
         expect(service.getSaleHistory()).toHaveLength(1);

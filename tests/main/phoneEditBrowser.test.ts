@@ -1,7 +1,8 @@
 /**
- * Slice E1 in a real Chrome: one home page (add, with «تعديل صنف» under it), list, item, and Back.
+ * Slice E1 in a real Chrome: one home page (add, with «تعديل الأصناف» in its own box), list, item, and Back.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import { PhoneSessionBridge } from "../../src/main/phoneSessionBridge";
@@ -28,13 +29,20 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       await page.goto("about:blank");
       await page.goto(url);
       await page.getByTestId("phone-nameAr").fill("half typed");
+      // Three separate targets in the bottom bar, none touching another.
+      const save = (await page.getByTestId("phone-save").boundingBox())!;
+      const edit = (await page.getByTestId("phone-edit-open").boundingBox())!;
+      const end = (await page.getByTestId("phone-finish").boundingBox())!;
+      expect(edit.y - (save.y + save.height)).toBeGreaterThanOrEqual(12);
+      expect(Math.max(edit.x, end.x) - Math.min(edit.x + edit.width, end.x + end.width)).toBeGreaterThanOrEqual(16);
+      if (process.env.PHONE_SHOT) await page.screenshot({ path: process.env.PHONE_SHOT });
       await page.getByTestId("phone-edit-open").click();
       await page.getByTestId("phone-edit-row").first().waitFor();
       expect(await page.getByTestId("phone-nameAr").isVisible()).toBe(false);
       await page.getByTestId("phone-edit-row").first().click();
-      await page.getByTestId("phone-edit-fields").locator("dd").first().waitFor();
+      await page.getByTestId("phone-edit-price").waitFor({ state: "visible" });
       expect(await page.getByTestId("phone-edit-name").textContent()).toBe("مفك <b>x</b>");
-      expect(await page.getByTestId("phone-edit-fields").locator("dd").first().textContent()).toBe("2.50");
+      expect(await page.getByTestId("phone-edit-price").inputValue()).toBe("2.50");
 
       await page.goBack();
       await page.getByTestId("phone-edit-search").waitFor({ state: "visible" });
@@ -90,4 +98,52 @@ describe.skipIf(!existsSync(chrome))("phone edit screens in Chrome with a synthe
       tmp.cleanup();
     }
   }, 40000);
+});
+
+describe.skipIf(!existsSync(chrome))("saving an edit from the phone in Chrome", () => {
+  it("keeps a draft with a photo and a new category, and changes the product only on apply", async () => {
+    const tmp = tempDir();
+    const h = makeHarness(tmp.dbPath);
+    const token = "c".repeat(64);
+    const jpeg = readFileSync(join(__dirname, "../fixtures/photos/shelf.jpg"));
+    const bridge = new PhoneSessionBridge({
+      trialLoopback: true, service: h.service, multiProduct: true, randomToken: () => token, renderQr: async () => "<svg/>",
+      normalizePhoto: () => ({ bytes: jpeg, mime: "image/jpeg", widthPx: 10, heightPx: 10, sourceMime: "image/jpeg", sourceWidthPx: 10, sourceHeightPx: 10, exifOrientation: 1 }),
+    });
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    try {
+      const id = h.service.createProduct({ nameAr: "مفك", nameEn: null, sku: null, price: "2.50", baseUnit: "piece" }).id;
+      const opened = await bridge.start(h.service.authorizePhoneSession("NEW_PRODUCT", null));
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(`http://127.0.0.1:${opened.port}/m/${token}`);
+      await page.getByTestId("phone-edit-open").click();
+      await page.getByTestId("phone-edit-row").first().click();
+      await page.getByTestId("phone-edit-price").fill("3.25");
+      await page.getByTestId("phone-edit-brand").fill("Tolsen");
+      await page.getByTestId("phone-edit-newCategory").fill("عدد يدوية");
+      await page.getByTestId("phone-edit-photo-input").setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: jpeg });
+      await page.getByTestId("phone-edit-photo-status").getByText("الصورة وصلت", { exact: false }).waitFor();
+      if (process.env.PHONE_EDIT_SHOT) await page.screenshot({ path: process.env.PHONE_EDIT_SHOT, fullPage: true });
+      await page.getByTestId("phone-edit-save").click();
+      await page.getByTestId("phone-edit-pending").getByText("1", { exact: false }).waitFor();
+      expect(h.service.listProducts().find((p) => p.id === id)!.selling_price_minor).toBe(250n);
+
+      // Reopening shows the pending values.
+      await page.getByTestId("phone-edit-row").first().click();
+      await page.getByTestId("phone-edit-price").waitFor({ state: "visible" });
+      expect(await page.getByTestId("phone-edit-price").inputValue()).toBe("3.25");
+      expect(await page.getByTestId("phone-edit-newCategory").inputValue()).toBe("عدد يدوية");
+
+      h.service.applyPhoneEdits("apply-browser-1", h.service.previewPhoneEdits().digest);
+      const after = h.service.listProducts().find((p) => p.id === id)!;
+      expect(after).toMatchObject({ selling_price_minor: 325n, brand: "Tolsen" });
+      expect(h.service.listCategories().map((c) => c.name_ar)).toEqual(["عدد يدوية"]);
+      expect(h.service.productImageMeta(id)).not.toBeNull();
+    } finally {
+      await browser.close();
+      await bridge.appClosing();
+      h.db.close();
+      tmp.cleanup();
+    }
+  }, 60000);
 });

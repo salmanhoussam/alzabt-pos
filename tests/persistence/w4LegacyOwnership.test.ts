@@ -2,6 +2,7 @@
 // The version pins below are a DELIBERATE tripwire: every new migration must come back here and
 // re-prove that a v2 ledger with real history still routes to login after the full upgrade.
 // Moved 22 -> 23 on 2026-12-22 for the phone multi-product receipts (migration 23).
+// Moved 23 -> 24 on 2026-12-23 for the phone edit drafts (migration 24).
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ import { preLoginScreen } from '../../src/renderer/entryState';
 import { seedLegacyLedger } from '../helpers/legacyLedger';
 
 function withLegacy(check: (file: string) => void): void {
-  expect(MIGRATIONS.length).toBe(23);
+  expect(MIGRATIONS.length).toBe(24);
   const dir = mkdtempSync(join(tmpdir(), 'alzabt-w4-owner-'));
   const file = join(dir, 'synthetic.sqlite');
   try {
@@ -40,7 +41,7 @@ function facts(db: Db) {
 }
 
 function assertLegacy(db: Db) {
-  expect(schemaVersion(db)).toBe(23);
+  expect(schemaVersion(db)).toBe(24);
   expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
   // Migration 23 adds an empty receipts table and touches no legacy history.
   expect(db.prepare('SELECT count(*) AS n FROM phone_product_requests').get()).toEqual({ n: 0n });
@@ -84,7 +85,7 @@ describe('W4-B legacy ownership routing', () => {
         before = facts(db);
         const service = new OperatorService({
           operators: new OperatorRepository(db),
-          audit: new AuditRepository(db, { appVersion: 'test', schemaVersion: 23 }),
+          audit: new AuditRepository(db, { appVersion: 'test', schemaVersion: 24 }),
           transact: fn => db.transaction(fn).immediate(),
           terminal: FIXTURE_TERMINAL,
           ledgerEmpty: () => ledgerEmptiness(db).empty,
@@ -118,7 +119,7 @@ describe('W4-B legacy ownership routing', () => {
       let pending: { fromVersion: number; toVersion: number } | null = null;
       const at23 = openDatabase(file, MIGRATIONS, { fileMustExist: true, beforeMigrations: (_db, p) => { pending = p; } });
       try {
-        expect(pending).toEqual({ fromVersion: 22, toVersion: 23 });
+        expect(pending).toEqual({ fromVersion: 22, toVersion: 24 });
         assertLegacy(at23);
         expect(facts(at23)).toEqual(before!);
         assertRouting(at23);

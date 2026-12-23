@@ -16,7 +16,7 @@ describe("experimental phone migration on a synthetic historical ledger", () => 
       try { seedLegacyLedger(old); expect(schemaVersion(old)).toBe(2); } finally { old.close(); }
       const current = openDatabase(file, MIGRATIONS, { fileMustExist: true });
       try {
-        expect(schemaVersion(current)).toBe(23);
+        expect(schemaVersion(current)).toBe(24);
         expect(current.pragma("integrity_check", { simple: true })).toBe("ok");
         expect(current.pragma("foreign_key_check")).toEqual([]);
         expect(current.prepare("SELECT id, receipt_number, total_minor FROM sales ORDER BY receipt_number").all()).toEqual([
@@ -30,7 +30,7 @@ describe("experimental phone migration on a synthetic historical ledger", () => 
       } finally { current.close(); }
       const reopened = openDatabase(file, MIGRATIONS, { fileMustExist: true });
       try {
-        expect(schemaVersion(reopened)).toBe(23);
+        expect(schemaVersion(reopened)).toBe(24);
         expect(reopened.prepare("SELECT count(*) AS n FROM sales").get()).toEqual({ n: 2n });
         expect(ledgerEmptiness(reopened).empty).toBe(false);
       } finally { reopened.close(); }

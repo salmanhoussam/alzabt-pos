@@ -13,6 +13,7 @@
  */
 import { PhotoInvoiceFlow } from "./PhotoInvoiceFlow";
 import { PhoneInvoiceQueue, PhoneInvoiceSessionDialog } from "./PhoneInvoiceQueue";
+import { PhoneEditReview } from "./PhoneEditReview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BASE_UNITS, FRACTIONAL_SALE_UNITS } from "../../domain/catalog";
 import { matchesSearch } from "../../domain/arabic";
@@ -160,6 +161,16 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
   const [phoneBusy, setPhoneBusy] = useState(false);
 
   const [exporting, setExporting] = useState(false);
+  // Edits made on the phone and not yet applied.
+  const [phoneEditCount, setPhoneEditCount] = useState(0);
+  const [reviewingPhoneEdits, setReviewingPhoneEdits] = useState(false);
+  const refreshPhoneEdits = useCallback(async () => {
+    try {
+      setPhoneEditCount((await call(pos().previewPhoneEdits())).items.length);
+    } catch {
+      setPhoneEditCount(0); // not the owner, or not available here
+    }
+  }, []);
 
   /**
    * Export Online Catalogue.
@@ -221,6 +232,11 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Counted on opening the screen and again when the phone dialog closes.
+  useEffect(() => {
+    if (phone === null) void refreshPhoneEdits();
+  }, [phone, refreshPhoneEdits]);
 
   const categoryName = useCallback(
     (id: string | null) => (id === null ? null : (categories.find((c) => c.id === id)?.nameAr ?? null)),
@@ -339,6 +355,15 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
           >
             <PhoneIcon />
             {t("phone.add")}
+          </button>
+        )}
+        {isOwner && (
+          <button
+            className={phoneEditCount > 0 ? "btn primary" : "btn"}
+            onClick={() => setReviewingPhoneEdits(true)}
+            data-testid="phone-edits-open"
+          >
+            {t("phoneEdit.open").replace("{n}", String(phoneEditCount))}
           </button>
         )}
         {false && mayCreate && phoneInvoiceCount > 0 && (
@@ -565,6 +590,19 @@ export function ProductsScreen(props: { readonly operator?: CashierDto | null })
           </tbody>
         </table>
         </div>
+      )}
+
+      {reviewingPhoneEdits && (
+        <PhoneEditReview
+          onClose={() => {
+            setReviewingPhoneEdits(false);
+            void refreshPhoneEdits();
+          }}
+          onApplied={async () => {
+            await reload();
+            await refreshPhoneEdits();
+          }}
+        />
       )}
 
       {phone && phone.action === "INVOICE_BATCH" && (

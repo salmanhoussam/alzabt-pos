@@ -86,7 +86,7 @@ function health(db:Db,version:number) {
 }
 describe("W4 G historical identity and linked invoice",()=>{
   it("W4-UPGRADE-G preserves v7 ledger, operator identities and invoice link without granting ownership",()=>{
-    expect(MIGRATIONS.length).toBe(23);
+    expect(MIGRATIONS.length).toBe(24);
     const t=tempDir();
     try {
       const old=openDatabase(t.dbPath,OLD);
@@ -100,7 +100,7 @@ describe("W4 G historical identity and linked invoice",()=>{
       } finally {old.close();}
       const dir=join(t.dir,"backups");
       const verify=(db:Db)=>{
-        health(db,23);same(db,before!);
+        health(db,24);same(db,before!);
         const accounts=new OperatorRepository(db);
         expect(accounts.listAll().map(({id,name,role,must_reset_pin,is_active,may_create_products})=>({id,name,role,must_reset_pin,is_active,may_create_products}))).toEqual([
           {id:"cashier-01",name:"Cashier One",role:"owner",must_reset_pin:1,is_active:1,may_create_products:0},
@@ -119,10 +119,10 @@ describe("W4 G historical identity and linked invoice",()=>{
         same(db,before!);
       };
       const current=openDatabase(t.dbPath,MIGRATIONS,{fileMustExist:true,beforeMigrations:(db,pending)=>{
-        expect(pending).toEqual({fromVersion:7,toVersion:23});createPreMigrationBackup(db,dir,pending,NOW);
+        expect(pending).toEqual({fromVersion:7,toVersion: 24});createPreMigrationBackup(db,dir,pending,NOW);
       }});
       try {verify(current);} finally {current.close();}
-      const names=readdirSync(dir);expect(names).toEqual(["pre-migration-v7-to-v23-20261215T100000Z.sqlite"]);
+      const names=readdirSync(dir);expect(names).toEqual(["pre-migration-v7-to-v24-20261215T100000Z.sqlite"]);
       const original=join(dir,names[0]!);const bytes=readFileSync(original);const copy=join(t.dir,"backup-copy.sqlite");
       copyFileSync(original,copy);
       const restored=openDatabase(copy,OLD,{fileMustExist:true});

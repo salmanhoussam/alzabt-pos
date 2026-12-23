@@ -86,6 +86,10 @@ export const CHANNELS = {
   renameCategory: "pos:renameCategory",
   setCategoryActive: "pos:setCategoryActive",
   deleteCategory: "pos:deleteCategory",
+  previewPhoneEdits: "pos:previewPhoneEdits",
+  phoneEditPhoto: "pos:phoneEditPhoto",
+  discardPhoneEdit: "pos:discardPhoneEdit",
+  applyPhoneEdits: "pos:applyPhoneEdits",
   getProductImageMeta: "pos:getProductImageMeta",
   getProductImageBytes: "pos:getProductImageBytes",
   setProductImage: "pos:setProductImage",
@@ -918,6 +922,18 @@ export const PRODUCT_MASTER_PATCH_KEYS = [
 ] as const satisfies ReadonlyArray<keyof ProductMasterPatch>;
 
 export type ProductMasterPatchKey = (typeof PRODUCT_MASTER_PATCH_KEYS)[number];
+
+export interface PhoneEditPreviewDto {
+  readonly digest: string;
+  readonly items: ReadonlyArray<{
+    readonly productId: string;
+    readonly nameAr: string;
+    readonly outcome: "apply" | "gone" | "changed" | "duplicateBarcode" | "duplicateSku" | "category" | "invalid";
+    readonly changes: ReadonlyArray<{ readonly field: string; readonly before: string; readonly after: string }>;
+    readonly confirmPrice: boolean;
+    readonly hasNewPhoto: boolean;
+  }>;
+}
 
 export interface CreateCategoryRequest {
   readonly nameAr: string;
@@ -2146,6 +2162,11 @@ export interface PosApi {
   renameCategory(req: RenameCategoryRequest): Promise<IpcResult<CategoryDto>>;
   setCategoryActive(req: SetCategoryActiveRequest): Promise<IpcResult<CategoryDto>>;
   deleteCategory(req: CategoryIdRequest): Promise<IpcResult<{ readonly deletedId: string }>>;
+  /** Edits made on the phone, waiting for the owner. Owner only; only `applyPhoneEdits` changes products. */
+  previewPhoneEdits(): Promise<IpcResult<PhoneEditPreviewDto>>;
+  phoneEditPhoto(req: { readonly productId: string }): Promise<IpcResult<{ readonly dataUrl: string | null }>>;
+  discardPhoneEdit(req: { readonly productId: string }): Promise<IpcResult<{ readonly discardedId: string }>>;
+  applyPhoneEdits(req: { readonly applyId: string; readonly digest: string }): Promise<IpcResult<{ readonly applied: number; readonly setAside: number }>>;
 
   getProductImageMeta(req: ProductIdRequest): Promise<IpcResult<ProductImageMetaDto | null>>;
   /** Bytes, by image id, asked for on purpose. The only route to them. */

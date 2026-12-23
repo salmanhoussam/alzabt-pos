@@ -302,6 +302,11 @@ export const CHANNEL_POLICY: Readonly<Record<ChannelName, Access>> = Object.free
   renameCategory: "owner",
   setCategoryActive: "owner",
   deleteCategory: "owner",
+  // Phone edits: reviewing and applying them writes products, so the owner only.
+  previewPhoneEdits: "owner",
+  phoneEditPhoto: "owner",
+  discardPhoneEdit: "owner",
+  applyPhoneEdits: "owner",
   setProductImage: "owner",
   removeProductImage: "owner",
   // Phone entry over the LAN (slice H1).

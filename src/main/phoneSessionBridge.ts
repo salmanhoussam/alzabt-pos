@@ -12,6 +12,8 @@
  * reached. Nothing here re-decides who may do it, so there is no second, drifting copy of the rule.
  * ════════════════════════════════════════════════════════════════════════════════════════════════
  */
+import { randomBytes as editKeyBytes } from "node:crypto";
+import type { PhoneEditSaveBody } from "../domain/phoneEditRequest";
 import { randomBytes } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { DomainError } from "../domain/errors";
@@ -65,6 +67,21 @@ const SESSION_CLOSED_OUTCOME = {
  * DomainError on purpose: better-sqlite3 rolls the transaction back on any throw from its function, so
  * nothing is written, and the class lets the bridge report "refused before the write", not "unknown".
  */
+const PHONE_EDIT_REFUSAL_AR: Readonly<Record<string, string>> = {
+  PRODUCT_CHANGED: "الصنف تغيّر على الصندوق. ارجع للقائمة وافتحه من جديد.",
+  PRODUCT_NOT_FOUND: "الصنف لم يعد موجوداً على الصندوق.",
+  DUPLICATE_BARCODE: "هذا الباركود مستعمل لصنف آخر.",
+  DUPLICATE_SKU: "هذا الرمز مستعمل لصنف آخر.",
+  INVALID_AMOUNT: "السعر غير صحيح.",
+  INVALID_INPUT: "في حقل غير صحيح. الاسم العربي والسعر مطلوبان.",
+  UNSUPPORTED_UNIT: "الوحدة غير مقبولة.",
+  CATEGORY_INACTIVE: "هذا التصنيف متوقّف على الصندوق.",
+  CATEGORY_NOT_FOUND: "التصنيف لم يعد موجوداً.",
+  LIMIT: "صار في تعديلات معلّقة كثيرة. طبّقها على الصندوق أولاً.",
+  IDEMPOTENCY_CONFLICT: "هذا الطلب انبعت من قبل. ارجع للقائمة وافتح الصنف.",
+  NOT_AUTHORIZED: "انتهت صلاحية التعديل. اطلب رمزاً جديداً من الكمبيوتر.",
+};
+
 class PhoneAuthorityLapsed extends DomainError {
   constructor() {
     super("NOT_AVAILABLE", "The phone session no longer has authority to write");
@@ -533,7 +550,7 @@ export class PhoneSessionBridge {
         : {}),
       // DEC-35z17: the companion's invoice half, and its one choice. The server gates every route by the
       // LOCKED purpose, so a product-locked companion never reaches these and vice versa.
-      ...(service && editSpec ? { editRead: this.editReads(service, editSpec, session) } : {}),
+      ...(service && editSpec ? this.editCallbacks(service, editSpec, session) : {}),
       ...(companion && staging
         ? {
             ...this.invoiceCallbacks(staging, () => this.batch),
@@ -586,8 +603,61 @@ export class PhoneSessionBridge {
     return { kind: "listening", session, running, url, selection };
   }
 
-  /** Slice E1: each call re-checks ownership of the session here and owner authority in the service. */
-  private editReads(service: PosService, spec: PhoneEditBatchSpec, session: PhoneSession) {
+  /**
+   * The edit screens. Each call re-checks ownership of the session here and owner authority in the service.
+   * The one pending photo and the issued request keys live and die with this session.
+   */
+  private editCallbacks(service: PosService, spec: PhoneEditBatchSpec, session: PhoneSession) {
+    const issued = new Set<string>();
+    let staged: { readonly productId: string; readonly photo: StagedPhonePhoto } | null = null;
+    const normalize = this.deps.normalizePhoto;
+    return {
+      editRead: this.editReads(service, spec, session, issued),
+      editSave: (input: PhoneEditSaveBody, authorize: () => boolean): PhoneMediaOutcome => {
+        if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
+        if (!issued.has(input.requestKey)) return { ok: false, code: "PRODUCT_CHANGED", message: PHONE_EDIT_REFUSAL_AR["PRODUCT_CHANGED"]! };
+        const { usePhoto, ...draft } = input;
+        const photo = usePhoto && staged?.productId === input.id ? staged.photo : null;
+        if (usePhoto && photo === null) return { ok: false, code: "PHOTO_MISSING", message: "الصورة لم تصل. التقطها من جديد." };
+        try {
+          const saved = service.savePhoneEditDraft(spec, { ...draft, usePhoto }, photo, () => {
+            if (!this.owns(session) || !authorize()) throw new PhoneAuthorityLapsed();
+          });
+          return { ok: true, data: { pending: saved.pending, pendingCount: saved.pendingCount } };
+        } catch (err) {
+          if (err instanceof PhoneAuthorityLapsed) return SESSION_CLOSED_OUTCOME;
+          if (err instanceof DomainError) {
+            return { ok: false, code: err.code, message: PHONE_EDIT_REFUSAL_AR[err.code] ?? "لم ينحفظ. راجع الحقول." };
+          }
+          this.deps.logger?.error("phone-edit-save-fault", { error: err });
+          // The request is idempotent: sending the same form again cannot write it twice.
+          return { ok: false, code: "INTERNAL", message: "لم يتأكد الحفظ. اضغط حفظ مرة ثانية." };
+        }
+      },
+      ...(normalize
+        ? {
+            editPhoto: (productId: string, body: Buffer, authorize: () => boolean): PhoneMediaOutcome => {
+              if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
+              try {
+                service.phoneEditItem(spec, productId);
+                const photo = normalize(body);
+                if (!this.owns(session) || !authorize()) return SESSION_CLOSED_OUTCOME;
+                staged = { productId, photo: { bytes: photo.bytes, mime: photo.mime, widthPx: photo.widthPx, heightPx: photo.heightPx } };
+                return { ok: true, data: { staged: true } };
+              } catch (err) {
+                if (err instanceof DomainError) {
+                  return { ok: false, code: err.code, message: err.reason === undefined ? "تعذّرت معالجة الصورة." : phonePhotoRefusalText(err.reason) };
+                }
+                this.deps.logger?.error("phone-edit-photo-fault", { error: err });
+                return { ok: false, code: "INTERNAL", message: "تعذّرت معالجة الصورة." };
+              }
+            },
+          }
+        : {}),
+    };
+  }
+
+  private editReads(service: PosService, spec: PhoneEditBatchSpec, session: PhoneSession, issued: Set<string>) {
     const read = (fn: () => Record<string, unknown>): PhoneMediaOutcome => {
       if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
       try {
@@ -606,13 +676,16 @@ export class PhoneSessionBridge {
         read(() => ({ ...service.phoneEditQueue(spec, { ...q, filter: q.filter as PhoneEditFilter }) })),
       item: (id: string) =>
         read(() => {
-          const item = service.phoneEditItem(spec, id);
-          const category = service.listCategories().find((c) => c.id === item.categoryId);
-          return { item, categoryName: category ? category.name_ar : null };
+          const open = service.phoneEditOpen(spec, id);
+          const requestKey = editKeyBytes(16).toString("hex");
+          issued.add(requestKey);
+          return { ...open, requestKey };
         }),
       photo: (id: string) =>
         read(() => {
-          const photo = service.phoneEditItemPhoto(spec, id);
+          // The pending photo when there is one that will apply; otherwise the product's current one.
+          const open = service.phoneEditOpen(spec, id);
+          const photo = open.draft?.hasPhoto ? service.phoneEditDraftPhoto(id) : service.phoneEditItemPhoto(spec, id);
           return { dataUrl: photo ? `data:${photo.mime};base64,${photo.bytes.toString("base64")}` : null };
         }),
     };

@@ -33,8 +33,8 @@ describe("phone-product request receipts (migration 23)", () => {
 
     let migration: { fromVersion: number; toVersion: number } | null = null;
     const db = openDatabase(temp.dbPath, MIGRATIONS, { beforeMigrations: (_db, pending) => { migration = pending; } });
-    expect(migration).toEqual({ fromVersion: 22, toVersion: 23 });
-    expect(schemaVersion(db)).toBe(23);
+    expect(migration).toEqual({ fromVersion: 22, toVersion: 24 });
+    expect(schemaVersion(db)).toBe(24);
     expect(db.prepare("SELECT name_ar, selling_price_minor FROM catalog_products WHERE id = ?").get(receipt.productId))
       .toEqual({ name_ar: "صنف تجريبي", selling_price_minor: 1250n });
     expect(db.pragma("integrity_check", { simple: true })).toBe("ok");

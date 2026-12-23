@@ -3026,4 +3026,75 @@ CREATE TABLE phone_product_requests (
 ) STRICT;
 `,
   },
+  {
+    // Migration 24 (owner approved 2026-12-23): edits made on the phone wait here until the owner applies them.
+    // `revision` is how a change made anywhere else is noticed; `updated_at` cannot see an image replacement.
+    version: 24,
+    name: "phone_edit_drafts",
+    sql: `
+ALTER TABLE catalog_products ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+
+-- Every column except updated_at and revision itself; a rewrite of identical values is not a change.
+CREATE TRIGGER catalog_products_revision AFTER UPDATE ON catalog_products
+WHEN NEW.id IS NOT OLD.id
+  OR NEW.source IS NOT OLD.source
+  OR NEW.source_key IS NOT OLD.source_key
+  OR NEW.sku IS NOT OLD.sku
+  OR NEW.name_ar IS NOT OLD.name_ar
+  OR NEW.name_en IS NOT OLD.name_en
+  OR NEW.selling_price_minor IS NOT OLD.selling_price_minor
+  OR NEW.currency IS NOT OLD.currency
+  OR NEW.base_unit IS NOT OLD.base_unit
+  OR NEW.price_needs_review IS NOT OLD.price_needs_review
+  OR NEW.is_active IS NOT OLD.is_active
+  OR NEW.created_at IS NOT OLD.created_at
+  OR NEW.category_id IS NOT OLD.category_id
+  OR NEW.barcode IS NOT OLD.barcode
+  OR NEW.brand IS NOT OLD.brand
+  OR NEW.description_ar IS NOT OLD.description_ar
+  OR NEW.description_en IS NOT OLD.description_en
+  OR NEW.is_online_visible IS NOT OLD.is_online_visible
+BEGIN UPDATE catalog_products SET revision = OLD.revision + 1 WHERE id = NEW.id; END;
+CREATE TRIGGER catalog_product_images_revision_insert AFTER INSERT ON catalog_product_images
+BEGIN UPDATE catalog_products SET revision = revision + 1 WHERE id = NEW.product_id; END;
+CREATE TRIGGER catalog_product_images_revision_update AFTER UPDATE ON catalog_product_images
+BEGIN UPDATE catalog_products SET revision = revision + 1 WHERE id = NEW.product_id; END;
+CREATE TRIGGER catalog_product_images_revision_delete AFTER DELETE ON catalog_product_images
+BEGIN UPDATE catalog_products SET revision = revision + 1 WHERE id = OLD.product_id; END;
+
+-- One pending edit per product. Never read by sales, documents or exports.
+CREATE TABLE phone_edit_drafts (
+  product_id    TEXT PRIMARY KEY REFERENCES catalog_products(id),
+  draft_id      TEXT NOT NULL CHECK (length(draft_id) > 0),
+  draft_seq     INTEGER NOT NULL CHECK (draft_seq > 0),
+  base_revision INTEGER NOT NULL CHECK (base_revision >= 0),
+  changes_json  TEXT NOT NULL CHECK (length(changes_json) > 1),
+  photo         BLOB,
+  photo_mime    TEXT CHECK (photo_mime IN ('image/jpeg', 'image/png')),
+  photo_width   INTEGER,
+  photo_height  INTEGER,
+  operator_id   TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  CHECK ((photo IS NULL) = (photo_mime IS NULL))
+) STRICT;
+
+-- One receipt per accepted save, kept after the draft is gone: a repeated request writes nothing.
+CREATE TABLE phone_edit_requests (
+  request_key         TEXT PRIMARY KEY CHECK (length(request_key) BETWEEN 32 AND 128),
+  request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64),
+  product_id          TEXT NOT NULL REFERENCES catalog_products(id),
+  created_at          TEXT NOT NULL
+) STRICT;
+
+-- The result of each apply, so a lost answer can be asked for instead of applying again.
+CREATE TABLE phone_edit_applies (
+  apply_id        TEXT PRIMARY KEY CHECK (length(apply_id) BETWEEN 8 AND 100),
+  applied_count   INTEGER NOT NULL CHECK (applied_count >= 0),
+  set_aside_count INTEGER NOT NULL CHECK (set_aside_count >= 0),
+  operator_id     TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+) STRICT;
+`,
+  },
 ];

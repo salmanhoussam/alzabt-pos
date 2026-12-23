@@ -39,6 +39,11 @@ export interface DowngradeReport { readonly dropped: string[]; readonly recreate
 export function downgradeToV21(db: Db, pristine: ReadonlyArray<SchemaObject>): DowngradeReport {
   const series = Number((db.prepare("SELECT count(*) AS n FROM document_series").get() as { n: bigint | number }).n);
   if (series !== 0) throw new Error("legacy v21 ledger: a recovery series exists; a v21 ledger cannot have one");
+  // Migration 24 added a COLUMN to catalog_products; a table cannot be recreated, so it is removed first.
+  if ((db.prepare("SELECT count(*) AS n FROM pragma_table_info('catalog_products') WHERE name = 'revision'").get() as { n: bigint | number }).n) {
+    for (const t of ["catalog_products_revision", "catalog_product_images_revision_insert", "catalog_product_images_revision_update", "catalog_product_images_revision_delete"]) db.exec(`DROP TRIGGER ${t}`);
+    db.exec("ALTER TABLE catalog_products DROP COLUMN revision");
+  }
   const key = (o: SchemaObject) => `${o.type}:${o.name}`;
   const want = new Map(pristine.map((o) => [key(o), o]));
   const have = schemaOf(db);

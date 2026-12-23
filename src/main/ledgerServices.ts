@@ -1,3 +1,4 @@
+import { PhoneEditRepository } from "../persistence/phoneEditRepository";
 import { ledgerEmptiness } from "../persistence/ledgerEmptiness";
 import type { SeedActor } from "../application/seedActor";
 import { MAX_HISTORY, PosService } from "../application/posService";
@@ -70,6 +71,7 @@ export function createLedgerServices(db: Db, ports: LedgerServicePorts) {
     fallbackCatalog: ports.fallbackCatalog,
     catalogStore,
     phoneProductRequests: new PhoneProductRequestRepository(db),
+    phoneEdits: new PhoneEditRepository(db),
     categories: categoryStore,
     productImages: productImageStore,
     // 🔴 THE FIXTURE IS NO LONGER THE AUTHORITY. Migration 8 created real `operators` rows — both

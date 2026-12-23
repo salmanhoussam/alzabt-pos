@@ -27,7 +27,7 @@
  */
 import type { PhoneFormData } from "../application/posService";
 import { categoryChoices } from "../shared/productMasterForm";
-import { PHONE_BACK_SCRIPT, PHONE_EDIT_CSS, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
+import { PHONE_BACK_SCRIPT, PHONE_EDIT_CSS, PHONE_EDIT_ENTRY, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
 import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 
 /** HTML-escape. Every injected value goes through it — names, brands, descriptions, ids. */
@@ -191,7 +191,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
             --accent:#4ea87a; --danger:#ef7b7e; }
   }
   * { box-sizing: border-box; }
-  body { margin:0; padding:0 0 7rem; background:var(--bg); color:var(--fg); line-height:1.6;
+  body { margin:0; padding:0 0 11rem; background:var(--bg); color:var(--fg); line-height:1.6;
          font-family: system-ui, -apple-system, "Segoe UI", "Noto Naskh Arabic", sans-serif;
          -webkit-text-size-adjust:100%; }
   header { padding:1rem 1rem .5rem; }
@@ -232,6 +232,11 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
            font-size:1.05rem; font-weight:600; font-family:inherit; color:#fff;
            background:var(--accent); border:0; border-radius:12px; }
   button[disabled] { opacity:.55; }
+  button[hidden] { display:none; }
+  /* Edit and End are two separate boxes under Save, spaced so neither is hit by accident. */
+  .foot-row { display:flex; gap:1.25rem; max-width:34rem; margin:1rem auto 0; }
+  .foot-row button { flex:1; margin:0; padding:.75rem .5rem; font-size:.95rem; }
+  .foot-row #finish { background:var(--card); color:var(--danger); border:1px solid var(--line); }
   #msg { margin:1rem 0 0; padding:.8rem 1rem; border-radius:10px; font-weight:500; display:none; }
   #msg.err { display:block; background:rgba(164,40,43,.12); color:var(--danger); }
   #done { display:none; padding:1rem; }
@@ -359,7 +364,10 @@ ${opts.canEdit ? PHONE_EDIT_MARKUP : ""}
 
 <footer>
   <button id="save" type="button" data-testid="phone-save">${esc(AR.save)}</button>
-  <button id="finish" type="button" data-testid="phone-finish" hidden>إنهاء الجلسة</button>
+  <div class="foot-row">
+    ${opts.canEdit ? PHONE_EDIT_ENTRY : ""}
+    <button id="finish" type="button" data-testid="phone-finish" hidden>إنهاء الجلسة</button>
+  </div>
 </footer>
 
 <script>
@@ -398,6 +406,8 @@ ${opts.canEdit ? PHONE_EDIT_MARKUP : ""}
     window.scrollTo(0, 0);
   }
   function sessionEnded(text) { terminal("ended", text || DATA.sessionEnded); }
+  window.phoneEnded = sessionEnded;
+  window.phoneProductKey = function () { return productKey || ""; };
   function saveUncertain() { terminal("uncertain", DATA.saveUncertain); }
   // The page ends ITSELF at the deadline: a listener that has already closed cannot tell it so. A Save in
   // flight at that moment is left to the till's own answer, which decides at the moment of saving.

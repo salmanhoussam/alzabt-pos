@@ -1471,6 +1471,26 @@ export function createIpcHandlers(service: PosService, options: IpcHandlerOption
       return result;
     }),
 
+    previewPhoneEdits: wrap("previewPhoneEdits", () => service.previewPhoneEdits()),
+    phoneEditPhoto: wrap("phoneEditPhoto", (p) => {
+      const o = exactObject(p, ["productId"]);
+      const photo = service.phoneEditDraftPhoto(str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH));
+      return { dataUrl: photo ? `data:${photo.mime};base64,${photo.bytes.toString("base64")}` : null };
+    }),
+    discardPhoneEdit: wrap("discardPhoneEdit", (p) => {
+      const o = exactObject(p, ["productId"]);
+      const id = str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH);
+      service.discardPhoneEdit(id);
+      log.info("phone-edit-discarded", { id });
+      return { discardedId: id };
+    }),
+    applyPhoneEdits: wrap("applyPhoneEdits", (p) => {
+      const o = exactObject(p, ["applyId", "digest"]);
+      const result = service.applyPhoneEdits(str(o.applyId, "applyId", 100), str(o.digest, "digest", 64));
+      log.info("phone-edits-applied", { ...result });
+      return result;
+    }),
+
     getProductImageMeta: wrap("getProductImageMeta", (p) => {
       const o = exactObject(p, ["productId"]);
       const meta = service.productImageMeta(str(o.productId, "productId", MAX_PRODUCT_ID_LENGTH));

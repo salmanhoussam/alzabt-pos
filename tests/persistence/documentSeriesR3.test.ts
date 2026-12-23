@@ -161,7 +161,7 @@ describe("O5b SER-O5: migration 22 backfills real legacy documents of all five k
   it("O5b every legacy document gets exactly one issuance row, per kind in number order, before every later document", () => {
     const { before } = legacyLedger();
     const h = makeHarness(t.dbPath); // migration 22 runs on the populated v21 ledger
-    expect(schemaVersion(h.db)).toBe(23);
+    expect(schemaVersion(h.db)).toBe(24);
     expect(numbersOf(h.db)).toEqual(before); // no issued number changed
     for (const kind of KINDS) expect(val(h.db, "SELECT count(*) FROM document_issue_order WHERE kind = ?", kind)).toBe(before[kind].length);
     owner(h); const later = sell(h); // a document issued after the migration
@@ -228,7 +228,7 @@ describe("P SER-PREFLIGHT: every range term, per kind, at its endpoint", () => {
       withTableTriggersLifted(v21, table, () => v21.prepare(sql).run(accepted));
       if (companion) { const [ct, csql, cv] = companion; withTableTriggersLifted(v21, ct, () => v21.prepare(csql).run(cv)); }
       const ok = { n: numbersOf(v21), c: legacyCounters(v21) }; v21.close();
-      const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(23); expect({ n: numbersOf(db), c: legacyCounters(db) }).toEqual(ok);
+      const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(24); expect({ n: numbersOf(db), c: legacyCounters(db) }).toEqual(ok);
       db.close();
     });
   }
@@ -408,7 +408,7 @@ describe("C D2 (decided 2026-12-11): a counter BEHIND its issued numbers, or mis
     const v21 = openDatabase(t.dbPath, MIGRATIONS.slice(0, 21));
     tamper(v21);
     const before = { n: numbersOf(v21), c: legacyCounters(v21) }; v21.close();
-    const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(23);
+    const db = openDatabase(t.dbPath); expect(schemaVersion(db)).toBe(24);
     expect({ n: numbersOf(db), c: legacyCounters(db) }).toEqual(before); // migrating changes no number or counter
     db.close();
   };

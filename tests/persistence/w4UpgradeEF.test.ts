@@ -61,7 +61,7 @@ function health(db:Db,version:number) {
   expect(db.pragma("integrity_check",{simple:true})).toBe("ok");expect(db.pragma("foreign_key_check")).toEqual([]);
 }
 function journey(version:OldVersion) {
-  expect(MIGRATIONS.length).toBe(23);
+  expect(MIGRATIONS.length).toBe(24);
   const t=tempDir();
   try {
     const old=openDatabase(t.dbPath,MIGRATIONS.slice(0,version));
@@ -73,7 +73,7 @@ function journey(version:OldVersion) {
     } finally {old.close();}
     const dir=join(t.dir,"backups");
     const check=(db:Db)=>{
-      health(db,23);expect(facts(db,true)).toEqual(before!);
+      health(db,24);expect(facts(db,true)).toEqual(before!);
       expect(new OperatorRepository(db).terminalClaim()).toBeNull();
       expect(db.prepare("SELECT source_type,invoice_id,payment_status,paid_minor,balance_due_minor,payment_method FROM sales ORDER BY receipt_number").all()).toEqual([
         {source_type:"pos",invoice_id:null,payment_status:"paid",paid_minor:1000n,balance_due_minor:0n,payment_method:"cash"},
@@ -87,10 +87,10 @@ function journey(version:OldVersion) {
       expect(facts(db,true)).toEqual(before!);
     };
     const upgraded=openDatabase(t.dbPath,MIGRATIONS,{fileMustExist:true,beforeMigrations:(db,pending)=>{
-      expect(pending).toEqual({fromVersion:version,toVersion:23});createPreMigrationBackup(db,dir,pending,NOW);
+      expect(pending).toEqual({fromVersion:version,toVersion:24});createPreMigrationBackup(db,dir,pending,NOW);
     }});
     try {check(upgraded);} finally {upgraded.close();}
-    const files=readdirSync(dir);expect(files).toEqual([`pre-migration-v${version}-to-v23-20261215T100000Z.sqlite`]);
+    const files=readdirSync(dir);expect(files).toEqual([`pre-migration-v${version}-to-v24-20261215T100000Z.sqlite`]);
     const snapshot=join(dir,files[0]!);const original=readFileSync(snapshot);
     const copy=join(t.dir,"backup-copy.sqlite");copyFileSync(snapshot,copy);
     const saved=openDatabase(copy,MIGRATIONS.slice(0,version),{fileMustExist:true});

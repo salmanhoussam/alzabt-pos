@@ -165,6 +165,10 @@ const CH = {
   renameCategory: "pos:renameCategory",
   setCategoryActive: "pos:setCategoryActive",
   deleteCategory: "pos:deleteCategory",
+  previewPhoneEdits: "pos:previewPhoneEdits",
+  phoneEditPhoto: "pos:phoneEditPhoto",
+  discardPhoneEdit: "pos:discardPhoneEdit",
+  applyPhoneEdits: "pos:applyPhoneEdits",
   getProductImageMeta: "pos:getProductImageMeta",
   getProductImageBytes: "pos:getProductImageBytes",
   setProductImage: "pos:setProductImage",
@@ -345,6 +349,10 @@ const api: PosApi = {
   setCategoryActive: (req) =>
     ipcRenderer.invoke(CH.setCategoryActive, { categoryId: req.categoryId, isActive: req.isActive }),
   deleteCategory: (req) => ipcRenderer.invoke(CH.deleteCategory, { categoryId: req.categoryId }),
+  previewPhoneEdits: () => ipcRenderer.invoke(CH.previewPhoneEdits),
+  phoneEditPhoto: (req) => ipcRenderer.invoke(CH.phoneEditPhoto, { productId: req.productId }),
+  discardPhoneEdit: (req) => ipcRenderer.invoke(CH.discardPhoneEdit, { productId: req.productId }),
+  applyPhoneEdits: (req) => ipcRenderer.invoke(CH.applyPhoneEdits, { applyId: req.applyId, digest: req.digest }),
   getProductImageMeta: (req) => ipcRenderer.invoke(CH.getProductImageMeta, { productId: req.productId }),
   getProductImageBytes: (req) => ipcRenderer.invoke(CH.getProductImageBytes, { imageId: req.imageId }),
   // A product id and nothing else. Main owns the dialog, the file and the normalization; no path

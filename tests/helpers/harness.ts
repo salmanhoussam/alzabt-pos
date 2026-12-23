@@ -1,3 +1,4 @@
+import { PhoneEditRepository } from "../../src/persistence/phoneEditRepository";
 import { TEST_CREDENTIALS, TEST_OWNER_PIN } from "./testCredentials";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -173,6 +174,7 @@ export function makeHarness(
       ...(opts.fallbackCatalog ? { fallbackCatalog: opts.fallbackCatalog } : {}),
       catalogStore: new CatalogRepository(db),
       phoneProductRequests: new PhoneProductRequestRepository(db),
+      phoneEdits: new PhoneEditRepository(db),
       // Wired by DEFAULT, matching main.ts. A test that wants the fail-closed shape asks for it.
       ...(opts.productMaster === null
         ? {}

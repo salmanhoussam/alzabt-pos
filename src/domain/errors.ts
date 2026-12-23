@@ -33,6 +33,10 @@ export type DomainErrorCode =
   | "NOT_AVAILABLE"
   | "PRODUCT_NOT_FOUND"
   | "DUPLICATE_SKU"
+  // Migration 24, phone edits: the till changed under the phone; a stated cap; a review that no longer holds.
+  | "PRODUCT_CHANGED"
+  | "LIMIT"
+  | "PREVIEW_STALE"
   // Migration 9, Product Master. Each is a business refusal the UI acts on, not an internal
   // error: a duplicate barcode names the product that holds it, and an inactive category is
   // refused only when newly ASSIGNED — a product that already carries one keeps it.

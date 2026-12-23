@@ -635,9 +635,10 @@ describe("🔴 P0 — after a restore is staged, nothing can change the data unt
     // TRANSITION 2026-12-22 (phone multi-product, migration 23): savePhoneProductWithReceipt is the
     // receipt-carrying save. It must reach the SAME guarded write path as savePhoneProduct.
     // TRANSITION 2026-12-23 (phone edit, slice E1): four owner-only reads and the category names. No new write.
+    // TRANSITION (phone edit saving, migration 24): one new write, `savePhoneEditDraft`, which writes drafts only.
     expect(calls).toEqual([
-      "authorizePhoneEditBatch", "listCategories", "phoneEditItem", "phoneEditItemPhoto", "phoneEditQueue",
-      "phoneSessionForm", "savePhoneProduct", "savePhoneProductWithReceipt",
+      "authorizePhoneEditBatch", "phoneEditDraftPhoto", "phoneEditItem", "phoneEditItemPhoto", "phoneEditOpen",
+      "phoneEditQueue", "phoneSessionForm", "savePhoneEditDraft", "savePhoneProduct", "savePhoneProductWithReceipt",
     ]);
     const pos = strip(readFileSync("src/application/posService.ts", "utf8"));
     const body = (name: string) => { const i = pos.indexOf(`  ${name}(`); expect(i, name).toBeGreaterThanOrEqual(0); return pos.slice(i, pos.indexOf("\n  }\n", i)); };
@@ -645,6 +646,9 @@ describe("🔴 P0 — after a restore is staged, nothing can change the data unt
     expect(body("savePhoneProductWithReceipt")).toContain("this.performPhoneSave(");
     const perform = pos.slice(pos.indexOf("private performPhoneSave("), pos.indexOf("private performPhoneSave(") + 6000);
     expect(perform).toContain("this.requireAuditedStack()");
+    // The draft save joins the guarded transaction and never reaches a product write path.
+    expect(body("savePhoneEditDraft")).toContain("this.requireAuditedStack()");
+    expect(body("savePhoneEditDraft")).not.toMatch(/createProduct|updateProduct|createCategory|setProductPrimaryImage/);
     for (const read of ["authorizePhoneEditBatch", "phoneEditQueue", "phoneEditItem", "phoneEditItemPhoto"]) {
       expect(body(read), read).not.toMatch(/transact|guardMutation|auditStore|create|update|setPrimary|setActive/);
     }
@@ -788,7 +792,16 @@ describe("🔴 P0 — a write already IN FLIGHT when the owner confirms the rest
     try {
       // Step one happened before staging (the photo is held in memory, nothing written); staging
       // then engages the lock; step two is the write, and it goes through the provider.
+      const id = h.service.createProduct({ nameAr: "قبل", nameEn: "Before", sku: "SYN-BEFORE", price: "4.00", baseUnit: "piece" }).id;
       lock.engage();
+      // The edit screens' draft save is the same kind of write, and is refused at the same place.
+      const spec = h.service.authorizePhoneEditBatch();
+      const open = h.service.phoneEditOpen(spec, id);
+      expect(() => h.service.savePhoneEditDraft(spec, {
+        id, requestKey: "k".repeat(43), draftId: null, draftSeq: 0, revision: open.revision,
+        values: { ...open.values, price: "9.00" }, newCategory: "", confirmPrice: false, usePhoto: false,
+      }, null, () => {})).toThrow(/restore is waiting/);
+      expect(Number((h.db.prepare("SELECT count(*) AS c FROM phone_edit_drafts").get() as { c: bigint }).c)).toBe(0);
       expect(() => h.service.createProduct({ nameAr: "صنف", nameEn: "Item", sku: "SYN-PHONE", price: "4.00", baseUnit: "piece" })).toThrow(/restore is waiting/);
       expect(Number((h.db.prepare("SELECT count(*) AS c FROM catalog_products WHERE sku = 'SYN-PHONE'").get() as { c: bigint }).c)).toBe(0);
     } finally {

@@ -85,6 +85,11 @@ describe("IPC surface", () => {
         // 🔴 S1B adds five CUSTOMER channels and no supplier one. Listed here by name, with every
         // earlier entry untouched, because this list failing on each addition is what proves no
         // channel was added without a reviewer seeing it.
+        // Phone edits (migration 24): owner only.
+        "previewPhoneEdits",
+        "phoneEditPhoto",
+        "discardPhoneEdit",
+        "applyPhoneEdits",
         "createCustomer",
         "getCustomer",
         "searchCustomers",
@@ -277,7 +282,8 @@ describe("IPC surface", () => {
     // TRANSITION (M5 LBP display): 106 -> 108 — setDisplayCurrency, setLbpRate (settings.json only). The old value was 106.
     // TRANSITION (O-1 Phase 1, owner R9, 2026-11-25): 108 -> 109 — enrollOwner (public, refused unless unclaimed AND empty). The old value was 108.
     // PHONE-SERVICE r5: three named catalog-state/recovery/review channels (109 -> 112).
-    expect(CHANNEL_NAMES).toHaveLength(112);
+    // TRANSITION (phone edit, migration 24): 112 -> 116 — the owner's review, photo, discard and apply.
+    expect(CHANNEL_NAMES).toHaveLength(116);
     for (const ch of Object.values(CHANNELS)) expect(ch).toMatch(/^pos:[a-zA-Z]+$/);
 
     // Still nothing that would let the renderer speak SQL, name a path or invoke anything generic.
