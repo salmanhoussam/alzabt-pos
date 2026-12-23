@@ -1,5 +1,5 @@
 # Phone edit session E1 (read only) validation (Abu Hussein, 2026-12-23). Owner authorization of 2026-12-23:
-# commit + push of branch hussein/phone-edit-session-e1 to get CI green before Abbas's review. No installer job.
+# commit + push of branch hussein/phone-edit-session-e1 to get CI green for Abbas's review, and (same day) an UNSIGNED installer for the owner's own test.
 # Bound to ONE repository and ONE branch. Read-only token; synthetic tests only.
 name: hussein-phone-edit-session-e1
 
@@ -82,3 +82,57 @@ jobs:
           name: phone-edit-session-e1-evidence
           path: evidence/
           retention-days: 30
+
+  # Runs only after every validation step passed. Unsigned NSIS, --publish never; installs and releases nothing.
+  installer:
+    needs: validate
+    if: github.repository == 'salmanhoussam/alzabt-pos' && github.ref == 'refs/heads/hussein/phone-edit-session-e1'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Identity, approved lockfile, build SHA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong source identity' }
+          $lock = (Get-FileHash -LiteralPath package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($lock -cne $env:APPROVED_LOCK_SHA256) { throw 'Lockfile changed; dependency review required' }
+          $sha = (git rev-parse --short=7 HEAD).Trim()
+          "ALZABT_BUILD_SHA=$sha" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force out | Out-Null
+      - name: Install
+        shell: pwsh
+        run: npm ci; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+      - name: Build (main + renderer + build-info)
+        shell: pwsh
+        run: |
+          npm run build; if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          $info = Get-Content dist/build-info.json -Raw | ConvertFrom-Json
+          if ($info.build -cne $env:ALZABT_BUILD_SHA) { throw "build-info carries '$($info.build)', expected $env:ALZABT_BUILD_SHA" }
+          Get-Content dist/build-info.json
+      - name: Package NSIS installer (unsigned, never published)
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --x64 --publish never "-c.nsis.artifactName=Alzabt-POS-Setup-`${version}-$($env:ALZABT_BUILD_SHA).`${ext}"
+          if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
+      - name: Inspect installer
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release/standard -Filter "*Setup*.exe" | Select-Object -First 1
+          if (-not $installer) { throw 'No installer produced' }
+          if ($installer.Name -notlike "*-$($env:ALZABT_BUILD_SHA).exe") { throw 'Installer name does not carry the build SHA' }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash
+          $sig = Get-AuthenticodeSignature $installer.FullName
+          Copy-Item $installer.FullName out/
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii out/SHA256SUMS.txt
+          [ordered]@{ installer = $installer.Name; bytes = $installer.Length; sha256 = $hash; commit = $env:GITHUB_SHA; build = $env:ALZABT_BUILD_SHA; authenticode = "$($sig.Status)"; runId = $env:GITHUB_RUN_ID } |
+            ConvertTo-Json | Tee-Object out/installer-identity.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phone-edit-session-e1-installer
+          path: out/
+          retention-days: 14
