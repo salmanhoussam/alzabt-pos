@@ -77,6 +77,12 @@ export interface PhoneSessionServerDeps {
   readonly stagePhoto?: (body: Buffer, authorize: () => boolean) => PhoneMediaOutcome;
   /** Slice I1. Read a barcode out of a photograph. Stores nothing at all. */
   readonly scanBarcode?: (body: Buffer) => Promise<PhoneMediaOutcome>;
+  /** Slice E1. Reads for the edit screens. Absent unless the session was opened by an owner. */
+  readonly editRead?: {
+    readonly list: (query: { filter: string; search: string; page: number }) => PhoneMediaOutcome;
+    readonly item: (id: string) => PhoneMediaOutcome;
+    readonly photo: (id: string) => PhoneMediaOutcome;
+  };
   /**
    * DEC-35z16 (PILOT). INVOICE_BATCH sessions only: stage one supplier-invoice photo. `captureKey` is
    * the phone's per-photo retry key (header `X-Capture-Key`), so a retry is recognised, not stored twice.
@@ -466,6 +472,16 @@ export async function startPhoneSessionServer(
       return;
     }
 
+    if (route.kind === "edit") {
+      if (method !== "POST" || !deps.editRead || purpose !== "NEW_PRODUCT") {
+        drain(req);
+        spendMalformed(res, "edit");
+        return;
+      }
+      handleEditRead(req, res, route.what, deps.editRead);
+      return;
+    }
+
     if (method === "POST") {
       if (route.kind === "photo") {
         handleMedia(req, res, deps.stagePhoto ? (b, authorize) => deps.stagePhoto!(b, authorize) : undefined, "photo");
@@ -502,6 +518,35 @@ export async function startPhoneSessionServer(
     });
     if (method === "HEAD") res.end();
     else res.end(body);
+  }
+
+  /** Slice E1. A read: authority is re-checked after the body arrives, and nothing is written. */
+  function handleEditRead(
+    req: IncomingMessage,
+    res: ServerResponse,
+    what: "list" | "item" | "photo",
+    reads: NonNullable<PhoneSessionServerDeps["editRead"]>,
+  ): void {
+    readCappedBody(req, res, (body) => {
+      if (!authorityHolds()) {
+        json(res, 404, { ok: false, code: "SESSION_CLOSED", message: SESSION_CLOSED_AR });
+        return;
+      }
+      let input: Record<string, unknown>;
+      try {
+        input = Object(JSON.parse(body.toString("utf8"))) as Record<string, unknown>;
+      } catch {
+        spendMalformed(res, "edit-body");
+        return;
+      }
+      const text = (v: unknown): string => (typeof v === "string" ? v.slice(0, 200) : "");
+      const outcome =
+        what === "list"
+          ? reads.list({ filter: text(input["filter"]), search: text(input["search"]), page: Number(input["page"]) || 0 })
+          : reads[what](text(input["id"]));
+      if (outcome.ok) json(res, 200, { ok: true, ...outcome.data });
+      else json(res, 422, { ok: false, code: outcome.code, message: outcome.message });
+    });
   }
 
   /**

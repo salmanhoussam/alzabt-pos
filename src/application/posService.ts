@@ -1,3 +1,11 @@
+import { normalizeBarcode } from "../domain/barcode";
+import {
+  isPhoneEditFilter,
+  phoneEditPage,
+  type PhoneEditCandidate,
+  type PhoneEditFilter,
+  type PhoneEditPage,
+} from "../domain/phoneEditQueue";
 import type { SeedActor } from "./seedActor";
 /**
  * PosService — the business operations the UI may ask for. Nothing else is exposed over IPC.
@@ -403,6 +411,44 @@ const PHONE_PROVENANCE: ProductWriteProvenance = Object.freeze({ origin: "phone_
  * typed. A phone that hard-coded a unit list would be a second contract the moment `BASE_UNITS`
  * changed.
  */
+/** Authority for the phone EDIT session's reads. */
+export interface PhoneEditBatchSpec {
+  readonly kind: "EDIT_BATCH";
+  readonly operatorId: string;
+}
+
+/**
+ * 🔴 AN ALLOWLIST OF FIELDS, built one by one. Never costs, sales, customers or operators; a column
+ * added to the product table does not reach the phone unless someone adds it here.
+ */
+export interface PhoneEditItem extends PhoneEditCandidate {
+  readonly priceDecimal: string;
+  readonly baseUnit: string;
+  readonly descriptionAr: string | null;
+  readonly descriptionEn: string | null;
+  readonly isOnlineVisible: boolean;
+}
+
+function phoneEditItemOf(row: AdminProductRow, hasPhoto: boolean): PhoneEditItem {
+  const dto = toAdminProductDto(row);
+  return {
+    id: dto.id,
+    nameAr: dto.nameAr,
+    nameEn: dto.nameEn,
+    sku: dto.sku,
+    barcode: dto.barcode,
+    brand: dto.brand,
+    categoryId: dto.categoryId,
+    priceNeedsReview: dto.priceNeedsReview,
+    hasPhoto,
+    priceDecimal: dto.priceDecimal,
+    baseUnit: dto.baseUnit,
+    descriptionAr: dto.descriptionAr,
+    descriptionEn: dto.descriptionEn,
+    isOnlineVisible: dto.isOnlineVisible,
+  };
+}
+
 /**
  * A photo the phone uploaded and the POS has normalized, waiting for Save. Slice I1.
  *
@@ -1654,6 +1700,64 @@ export class PosService {
     const existing = this.requireStore().findById(productId);
     if (!existing) throw new DomainError("PRODUCT_NOT_FOUND", "That product no longer exists");
     return { action, productId: existing.id, operatorId: owner.id };
+  }
+
+  /* ── Phone EDIT session, slice E1: READ ONLY ──────────────────────────────────────────────────
+   *
+   * 🔴 DELIBERATELY NOT A `PhoneSessionSpec`. No channel, bridge or route can reach these yet, and the
+   * existing listener cannot be handed this authorization by mistake: the types do not fit.
+   * Owner only, re-asserted on EVERY read, so a logout or an operator change ends the access. */
+
+  authorizePhoneEditBatch(): PhoneEditBatchSpec {
+    const owner = this.requireOwner();
+    this.requireStore();
+    return { kind: "EDIT_BATCH", operatorId: owner.id };
+  }
+
+  private requirePhoneEditOwner(spec: PhoneEditBatchSpec): void {
+    if (this.requireOwner().id !== spec.operatorId) {
+      throw new DomainError("NOT_AUTHORIZED", "This phone session was opened by a different operator; ask for a new code");
+    }
+  }
+
+  /** ACTIVE products only: an inactive product is not something a phone completes. */
+  phoneEditQueue(
+    spec: PhoneEditBatchSpec,
+    query: { readonly filter: PhoneEditFilter; readonly search: string; readonly page: number },
+  ): PhoneEditPage<PhoneEditItem> {
+    this.requirePhoneEditOwner(spec);
+    if (!isPhoneEditFilter(query.filter)) throw new DomainError("INVALID_INPUT", "Unknown list filter");
+    const photos = this.requireImages().primaryMetaByProduct();
+    const items = this.requireStore()
+      .listAll()
+      .filter((row) => row.is_active === 1n)
+      .map((row) => phoneEditItemOf(row, photos.has(row.id)));
+    return phoneEditPage(items, query);
+  }
+
+  phoneEditItem(spec: PhoneEditBatchSpec, productId: string): PhoneEditItem {
+    this.requirePhoneEditOwner(spec);
+    const row = this.requireStore().findById(productId);
+    if (!row || row.is_active !== 1n) throw new DomainError("PRODUCT_NOT_FOUND", "That product no longer exists");
+    return phoneEditItemOf(row, this.requireImages().primaryMetaByProduct().has(row.id));
+  }
+
+  /** The one product's photo, or null. Owner first; the bytes are checksum-verified by `productImageBytes`. */
+  phoneEditItemPhoto(spec: PhoneEditBatchSpec, productId: string): { readonly mime: string; readonly bytes: Buffer } | null {
+    this.phoneEditItem(spec, productId);
+    const meta = this.productImageMeta(productId);
+    if (!meta) return null;
+    return { mime: meta.mime, bytes: this.productImageBytes(meta.id).bytes };
+  }
+
+  /** The canonical barcode form is used, so a 12-digit UPC-A finds its stored EAN-13. */
+  phoneEditItemByBarcode(spec: PhoneEditBatchSpec, barcode: string): PhoneEditItem | null {
+    this.requirePhoneEditOwner(spec);
+    const wanted = normalizeBarcode(barcode);
+    if (wanted === null) return null;
+    const row = this.requireStore().findByBarcode(wanted.value);
+    if (!row || row.is_active !== 1n) return null;
+    return phoneEditItemOf(row, this.requireImages().primaryMetaByProduct().has(row.id));
   }
 
   /**

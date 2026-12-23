@@ -33,6 +33,7 @@ import { renderSessionQrSvg } from "./phoneSessionQr";
 import {
   startPhoneSessionServer,
   type PhoneSaveOutcome,
+  type PhoneMediaOutcome,
   type RunningPhoneSessionServer,
 } from "./phoneSessionServer";
 import { renderPhoneFormPage } from "./phonePage";
@@ -42,7 +43,8 @@ import type { PhoneInvoiceStaging } from "./phoneInvoiceStaging";
 import { parsePhoneSubmission } from "../domain/phoneSubmission";
 import { phoneProductFingerprint } from "../domain/phoneProductFingerprint";
 import type { MasterForm } from "../shared/productMasterForm";
-import type { PhoneFormData, PosService, StagedPhonePhoto } from "../application/posService";
+import type { PhoneEditBatchSpec, PhoneFormData, PosService, StagedPhonePhoto } from "../application/posService";
+import type { PhoneEditFilter } from "../domain/phoneEditQueue";
 import type { BarcodeScan } from "./phoneBarcode";
 import type { NormalizedPhoto } from "./photoNormalize";
 import type { Logger } from "./logger";
@@ -368,6 +370,16 @@ export class PhoneSessionBridge {
       servedMaster = form.master;
     }
     const staging = this.deps.invoiceStaging;
+    // Slice E1: the edit screens exist only when an OWNER opened the session; a granted cashier gets none.
+    let editSpec: PhoneEditBatchSpec | null = null;
+    if (service && this.deps.multiProduct === true && productSpec.action === "NEW_PRODUCT") {
+      try {
+        editSpec = service.authorizePhoneEditBatch();
+      } catch (err) {
+        if (!(err instanceof DomainError)) throw err;
+      }
+      if (editSpec && editSpec.operatorId !== spec.operatorId) editSpec = null;
+    }
 
     const running = await startPhoneSessionServer({
       session,
@@ -385,7 +397,7 @@ export class PhoneSessionBridge {
           // rather than a half-page with dead inputs.
           return PAIRED_WITHOUT_FORM_HTML;
         }
-        return renderPhoneFormPage(form, { msLeft: view.msLeft, productRequestKey: view.productRequestKey, productSavedCount: view.productSavedCount });
+        return renderPhoneFormPage(form, { msLeft: view.msLeft, productRequestKey: view.productRequestKey, productSavedCount: view.productSavedCount, canEdit: editSpec !== null });
       },
       // 🔴 ONE CLOSURE, BOUND TO THIS SESSION'S SPEC. The product id and the action come from
       // `spec`; nothing a request contains can change either, because neither is a parameter the
@@ -521,6 +533,7 @@ export class PhoneSessionBridge {
         : {}),
       // DEC-35z17: the companion's invoice half, and its one choice. The server gates every route by the
       // LOCKED purpose, so a product-locked companion never reaches these and vice versa.
+      ...(service && editSpec ? { editRead: this.editReads(service, editSpec, session) } : {}),
       ...(companion && staging
         ? {
             ...this.invoiceCallbacks(staging, () => this.batch),
@@ -571,6 +584,35 @@ export class PhoneSessionBridge {
       : sessionUrl(running.host, running.port, session.token);
     // r4: the QR is drawn by `finishWithQr`, after the lifecycle queue has been released.
     return { kind: "listening", session, running, url, selection };
+  }
+
+  /** Slice E1: each call re-checks ownership of the session here and owner authority in the service. */
+  private editReads(service: PosService, spec: PhoneEditBatchSpec, session: PhoneSession) {
+    const read = (fn: () => Record<string, unknown>): PhoneMediaOutcome => {
+      if (!this.owns(session)) return SESSION_CLOSED_OUTCOME;
+      try {
+        return { ok: true, data: fn() };
+      } catch (err) {
+        if (err instanceof DomainError) return { ok: false, code: err.code, message: "تعذّر التحميل. تأكد من الصندوق." };
+        this.deps.logger?.error("phone-edit-read-fault", { error: err });
+        return { ok: false, code: "INTERNAL", message: "تعذّر التحميل." };
+      }
+    };
+    return {
+      list: (q: { filter: string; search: string; page: number }) =>
+        read(() => ({ ...service.phoneEditQueue(spec, { ...q, filter: q.filter as PhoneEditFilter }) })),
+      item: (id: string) =>
+        read(() => {
+          const item = service.phoneEditItem(spec, id);
+          const category = service.listCategories().find((c) => c.id === item.categoryId);
+          return { item, categoryName: category ? category.name_ar : null };
+        }),
+      photo: (id: string) =>
+        read(() => {
+          const photo = service.phoneEditItemPhoto(spec, id);
+          return { dataUrl: photo ? `data:${photo.mime};base64,${photo.bytes.toString("base64")}` : null };
+        }),
+    };
   }
 
   /**

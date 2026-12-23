@@ -634,13 +634,20 @@ describe("🔴 P0 — after a restore is staged, nothing can change the data unt
     const calls = [...new Set([...phone.matchAll(/\bservice\.([a-zA-Z]+)\(/g)].map((m) => m[1]))].sort();
     // TRANSITION 2026-12-22 (phone multi-product, migration 23): savePhoneProductWithReceipt is the
     // receipt-carrying save. It must reach the SAME guarded write path as savePhoneProduct.
-    expect(calls).toEqual(["phoneSessionForm", "savePhoneProduct", "savePhoneProductWithReceipt"]);
+    // TRANSITION 2026-12-23 (phone edit, slice E1): four owner-only reads and the category names. No new write.
+    expect(calls).toEqual([
+      "authorizePhoneEditBatch", "listCategories", "phoneEditItem", "phoneEditItemPhoto", "phoneEditQueue",
+      "phoneSessionForm", "savePhoneProduct", "savePhoneProductWithReceipt",
+    ]);
     const pos = strip(readFileSync("src/application/posService.ts", "utf8"));
     const body = (name: string) => { const i = pos.indexOf(`  ${name}(`); expect(i, name).toBeGreaterThanOrEqual(0); return pos.slice(i, pos.indexOf("\n  }\n", i)); };
     expect(body("savePhoneProduct")).toContain("this.performPhoneSave(");
     expect(body("savePhoneProductWithReceipt")).toContain("this.performPhoneSave(");
     const perform = pos.slice(pos.indexOf("private performPhoneSave("), pos.indexOf("private performPhoneSave(") + 6000);
     expect(perform).toContain("this.requireAuditedStack()");
+    for (const read of ["authorizePhoneEditBatch", "phoneEditQueue", "phoneEditItem", "phoneEditItemPhoto"]) {
+      expect(body(read), read).not.toMatch(/transact|guardMutation|auditStore|create|update|setPrimary|setActive/);
+    }
   });
 
   it("🔴 shared service assembly checks the restore lock in EVERY transaction provider", () => {

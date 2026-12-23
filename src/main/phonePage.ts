@@ -27,6 +27,7 @@
  */
 import type { PhoneFormData } from "../application/posService";
 import { categoryChoices } from "../shared/productMasterForm";
+import { PHONE_EDIT_CSS, PHONE_EDIT_MARKUP, PHONE_EDIT_SCRIPT } from "./phoneEditView";
 import { PHONE_SAVE_UNCERTAIN_AR, PHONE_SESSION_ENDED_AR } from "./phoneTerminalText";
 
 /** HTML-escape. Every injected value goes through it — names, brands, descriptions, ids. */
@@ -131,7 +132,7 @@ const UNIT_AR: Readonly<Record<string, string>> = Object.freeze({
   other: "أخرى",
 });
 
-export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft?: number; readonly productRequestKey?: string; readonly productSavedCount?: number } = {}): string {
+export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft?: number; readonly productRequestKey?: string; readonly productSavedCount?: number; readonly canEdit?: boolean } = {}): string {
   // r2 (P-4): the session's remaining time as a DURATION, not a clock time — the phone's clock is not the
   // till's. -1 means "not supplied" (older callers, unit tests), and the page then never ends itself early.
   const msLeft = typeof opts.msLeft === "number" && Number.isFinite(opts.msLeft) ? Math.max(0, Math.floor(opts.msLeft)) : -1;
@@ -243,7 +244,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   #ended { background:rgba(127,127,127,.12); }
   #uncertain { background:rgba(164,40,43,.12); color:var(--danger); }
   body.final form, body.final footer, body.final header .sub { display:none; }
-</style>
+${opts.canEdit ? PHONE_EDIT_CSS : ""}</style>
 
 <header>
   <h1>${esc(title)}</h1>
@@ -353,6 +354,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
       </div>
     </fieldset>
   </form>
+${opts.canEdit ? PHONE_EDIT_MARKUP : ""}
 </main>
 
 <footer>
@@ -712,6 +714,7 @@ export function renderPhoneFormPage(data: PhoneFormData, opts: { readonly msLeft
   if (form) form.addEventListener("submit", function (e) { e.preventDefault(); });
 })();
 </script>
+${opts.canEdit ? `<script>${PHONE_EDIT_SCRIPT}</script>` : ""}
 </html>
 `;
 }
